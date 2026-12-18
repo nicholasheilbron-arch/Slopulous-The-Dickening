@@ -1,0 +1,74 @@
+# SHAMAN: project guide for Claude
+
+Single-player, third-person fantasy god-game, mechanically inspired by Populous: The Beginning. The full design spec is [Handoffs/Original Prompt to Claude.txt](Handoffs/Original%20Prompt%20to%20Claude.txt). It is the source of truth for design intent. PM decisions recorded below and in `Handoffs/` override it where they differ.
+
+**Central fantasy:** "I am a powerful Shaman personally exploring a living world while building and commanding my tribe." The Shaman is the star. The tribe supports the Shaman.
+
+## Role and working agreement
+- Claude is the lead gameplay programmer. The user is the human project manager (PM) and owns design decisions.
+- Do not redesign core mechanics or rebalance existing spells unprompted. Report any balance change.
+- Work one milestone at a time. Stop after the requested milestone and report: what was built, how existing behaviour was preserved, assets/classes added, tests run, known bugs, performance notes, architecture decisions, recommended next step.
+- Each milestone gets a handoff doc in `Handoffs/SHAMAN_<Milestone>.md` with in-editor acceptance steps.
+- If a feature depends on an unfinished system, add an interface or stub. Don't block.
+- Priorities, in order: playability, faithful systemic gameplay, game feel, performance, modularity, easy iteration, visual fidelity.
+- Tie-breakers: fun over realism, systemic gameplay over visual detail, accessibility over complexity, counterplay over spell power, a stable shared system over new content.
+
+## Build systems, not features
+Spells, units, buildings, tribes and hazards are each one shared system with data-driven definitions. TAKA is a row in the spell system, a House is a row in the building system, and the enemy tribe runs on the same tribe framework as the player. Never hard-code a spell into the Shaman or a unit kind into AI.
+
+## Engine and stack (UE 5.9)
+- Ported from UE 4.27 in Dec 2026 (branch `ue5/port`). `C:\Shaman 4.27` is the untouched UE4 backup.
+- C++ for all authoritative rules. Blueprints only for asset assignment, animation, VFX, sound and tuning.
+- One runtime module, `Source/Shaman`, with system boundaries kept as folders (the spec allows this).
+- Data: DataTables imported from `Content/Data/*.csv` (Spells, Units, Buildings, Resources, Monuments) plus `UShamanGameData` (DA_ShamanGameData) for tuning. Tables are found by row type, so asset names are flexible. **After changing a CSV, the DataTable must be reimported in the editor**, or the tests that read production data fail.
+- Gameplay Tags in `Config/DefaultGameplayTags.ini` (Damage, Faction, Spell, State, Target, Task, Unit).
+- Git LFS covers `.uasset/.umap/.fbx/.png/.wav/.psd`. Source text files use LF.
+- Saves: the F2 save system (`Source/Shaman/Public/Save`, `Handoffs/SHAMAN_F2_Save_System.md`). Every new stateful system implements `IShamanSaveable`.
+- Not yet on the spec's UE5 stack: input is legacy (not Enhanced Input), the HUD is a canvas HUD (not UMG), and VFX use Cascade (not Niagara). See `Handoffs/SHAMAN_UE5_Foundation_Plan.md`.
+
+## Source layout (`Source/Shaman`)
+| Folder | Contents |
+|---|---|
+| root `Public/`/`Private/` | Original spell code: `SpellRow`, `SpellComponent` (known spells, mana, charges; the single source of truth for spell state), `SpellProjectile`, `SpellEffect*` (effect id -> handler), hit reactions, ragdoll, monuments, progression, `TribeComponent`, `TribeMemberComponent`, `TribeRegistrySubsystem` |
+| `Core/` | Interfaces, target rules (`FShamanTargetRules`), debug cvars, log, placeholder visuals |
+| `World/` | Seeded world generator, flat terrain and water actors, resource nodes, guard flags |
+| `Terrain/` | Terrain backend interface, spherical planet height field (the source of truth for planet terrain), queries, `FShamanSpace` |
+| `Characters/` | Shaman, unit base, movement, health, AI controller, guard rules |
+| `Tribes/` | Tribe definitions, `UTribeSubsystem`, tribe mana, tasks and task execution, economy |
+| `Buildings/`, `Spells/`, `Game/` (GameModes, GameData), `Player/` (controller, RTS camera, selection), `Navigation/`, `UI/` (canvas HUD, spell panel) | |
+| `Save/` | Save system: `IShamanSaveable` (one serialize function for save and load), `UShamanSaveSubsystem`, `UShamanSaveGame`. New stateful systems implement `IShamanSaveable`; see the F2 handoff checklist |
+| `Private/Tests/` | Automation tests (`Shaman.*`) |
+
+`Tools/*Harness`: engine-free g++ harnesses for world gen, Convert and terrain logic (`build.sh`).
+
+## Build and test (Windows, PowerShell)
+Build the editor target (close the editor first, or the DLL is locked):
+```powershell
+& "C:\Program Files\Epic Games\UE_5.9\Engine\Build\BatchFiles\Build.bat" ShamanEditor Win64 Development "-Project=C:\Shaman UE5\Shaman.uproject" -WaitMutex -NoHotReload
+```
+Run automation tests headless (filter `Shaman.` for everything, or narrower, e.g. `Shaman.Economy`):
+```powershell
+& "C:\Program Files\Epic Games\UE_5.9\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "C:\Shaman UE5\Shaman.uproject" -ExecCmds="Automation RunTests Shaman.; Quit" -unattended -nopause -nosplash -nullrhi -NoSound -TestExit="Automation Test Queue Empty" "-ReportExportPath=<dir>"
+```
+Read results from `<dir>\index.json` (`succeeded`, `failed`, per-test `entries`). `Saved/Logs/Shaman.log` may be stale, so don't trust it for a headless run.
+
+Calling `Build.bat` from Git Bash breaks on the space in the path. Use PowerShell.
+
+## UE5 gotchas found so far
+- Headless editor runs rewrite `Config/DefaultEngine.ini` (adds an AndroidFileServer block with a SecurityToken) and `Config/DefaultInput.ini`. Don't commit that churn. Restore with `git checkout -- Config/...`.
+- `FVector` is double (LWC). Cast to float for `TestEqual` with float tolerances, and watch mixed float/double in `FMath::Min/Max/Clamp`.
+- Cascade lives in the `CascadeRuntime` plugin module. `UGameplayStatics::SpawnEmitterAtLocation` is deprecated.
+- A timer set in a frame the timer manager hasn't ticked yet stays pending until that frame's timer tick ends. Tests that step `FTimerManager::Tick` must tick one frame first.
+- `IsPendingKill()` is gone. Use `IsValid()` / `IsPendingKillPending()`.
+- `FTimerManager::Tick(0)` fires nothing: a timer fires only once internal time is strictly past its expiry. Step timers by a small positive delta (the fixtures use 0.01).
+
+## PM decisions that differ from the original spec
+- **Mana:** a Populous-style tribe mana economy with spell charges (`Handoffs/SHAMAN_Mana_Economy.md`, `SHAMAN_SpellPanel_Charges.md`) refines the spec's regen formula. It is still follower-driven.
+- **Controls:** there is an RTS mode (Enter toggles it) with selection, move, guard and patrol flags, alongside third-person Shaman mode (`SHAMAN_RTS_*`). Keep Shaman mode first-class.
+- **Terrain:** a runtime procedural mesh instead of Landscape (Landscape can't be generated from a seed at runtime), plus a spherical planet mode where the height field is the source of truth (`SHAMAN_Spherical_Terrain_Handoff.md`). The UE4-only voxel render backend is parked; planet maps fall back to the analytic backend.
+- **Monuments:** Vault of Knowledge, Stone Head, Obelisk, Gargoyle (see `HANDOFF.md`). Super spells use charges from Stone Heads.
+- **Blast = TAKA.** Spell range/mana keep the 0-100 reference scale; world units = RangeRaw x RangeUnitsPerPoint (default 50).
+- Tribe ids: player 0, enemy 1, Wildmen -1.
+
+## Status (Dec 2026)
+Phase 1 slice, Convert, Phase 2.1 tribe simulation, 2.2 Brave AI/tasks, RTS stages A/B, guard/patrol flags, spell panel with charges, tribe mana economy and Slice 3.1 gathering/stockpile are in. Next feature milestone: **3.2 Construction**, which has open PM questions in `Handoffs/SHAMAN_Slice3_M3_1_Gathering_Stockpile.md`. The UE5 foundation run (`Handoffs/SHAMAN_UE5_Foundation_Plan.md`) was approved to go first: F1 editor check (PM), F2 save system (done, awaiting PM check), F3 Enhanced Input, F4 Niagara + deprecations, then 3.2.

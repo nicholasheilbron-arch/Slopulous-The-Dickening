@@ -1,4 +1,5 @@
 #include "Characters/ShamanUnitBase.h"
+#include "Engine/OverlapResult.h"
 #include "Characters/HealthComponent.h"
 #include "Characters/ShamanCharacterMovementComponent.h"
 #include "Terrain/ShamanSpace.h"

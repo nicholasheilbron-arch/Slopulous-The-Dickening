@@ -59,13 +59,13 @@ UDataTable* UShamanGameData::FindTable(const TCHAR* DefaultPath, const UScriptSt
 	FAssetRegistryModule& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 	if (Registry.Get().IsLoadingAssets()) Registry.Get().SearchAllAssets(true); // e.g. automation right after editor start
 	TArray<FAssetData> Assets;
-	Registry.Get().GetAssetsByClass(UDataTable::StaticClass()->GetFName(), Assets, true);
+	Registry.Get().GetAssetsByClass(UDataTable::StaticClass()->GetClassPathName(), Assets, true);
 	for (const FAssetData& A : Assets)
 	{
 		UDataTable* T = Cast<UDataTable>(A.GetAsset());
 		if (T && T->GetRowStruct() == RowStruct)
 		{
-			UE_LOG(LogShaman, Log, TEXT("Using %s for %s rows."), *A.ObjectPath.ToString(), *RowStruct->GetName());
+			UE_LOG(LogShaman, Log, TEXT("Using %s for %s rows."), *A.GetObjectPathString(), *RowStruct->GetName());
 			return T;
 		}
 	}

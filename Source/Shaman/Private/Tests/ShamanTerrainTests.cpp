@@ -442,7 +442,7 @@ bool FShamanTerrainMovementTest::RunTest(const FString&)
 	};
 	const FVector BeforeFall = U->GetActorLocation();
 	Step(120); // 2 s: fall and land
-	TestFalse(TEXT("Unit still alive (not killed by world bounds)"), U->IsPendingKill());
+	TestFalse(TEXT("Unit still alive (not killed by world bounds)"), !IsValid(U));
 	TestTrue(TEXT("Movement component simulates (unit moved while falling)"), FVector::Dist(BeforeFall, U->GetActorLocation()) > 50.f);
 	const float Half = U->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 	auto Clearance = [&]() { return F.GetDistanceFromCenter(U->GetActorLocation()) - Half - (S.Radius + T->GetTerrainHeight(U->GetActorLocation())); };

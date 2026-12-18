@@ -1,4 +1,5 @@
 #include "Characters/ShamanCharacter.h"
+#include "Engine/OverlapResult.h"
 #include "Characters/HealthComponent.h"
 #include "Terrain/ShamanSpace.h"
 #include "SpellComponent.h"
@@ -231,8 +232,7 @@ void AShamanCharacter::InputTurn(float V)
 {
 	if (!bPlanetCamera) { AddControllerYawInput(V); return; }
 	if (V == 0.f) return;
-	const APlayerController* PC = Cast<APlayerController>(GetController());
-	const float Deg = V * (PC ? PC->InputYawScale : 2.5f);
+	const float Deg = V * 2.5f; // UE4 default InputYawScale (removed from APlayerController in UE5)
 	PlanetViewForward = PlanetViewForward.RotateAngleAxis(Deg, FShamanSpace::GetUp(this, GetActorLocation()));
 }
 
@@ -240,8 +240,7 @@ void AShamanCharacter::InputLookUp(float V)
 {
 	if (!bPlanetCamera) { AddControllerPitchInput(V); return; }
 	if (V == 0.f) return;
-	const APlayerController* PC = Cast<APlayerController>(GetController());
-	PlanetViewPitch = FMath::Clamp(PlanetViewPitch + V * (PC ? PC->InputPitchScale : -2.5f), PlanetPitchMin, PlanetPitchMax);
+	PlanetViewPitch = FMath::Clamp(PlanetViewPitch + V * -2.5f /* UE4 default InputPitchScale */, PlanetPitchMin, PlanetPitchMax);
 }
 
 // --- Interaction ---------------------------------------------------------------------------------------------

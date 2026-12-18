@@ -92,7 +92,7 @@ bool FShamanCameraRigTest::RunTest(const FString& Parameters)
 	R.GetView(nullptr, Loc, Rot);
 	TestTrue(TEXT("Flat: camera above the focus"), Loc.Z > R.Focus.Z + 3000.f);
 	TestTrue(TEXT("Flat: camera behind the focus (opposite the heading)"), Loc.X < -2000.f);
-	TestEqual(TEXT("Flat: camera at the zoom distance"), FVector::Dist(Loc, R.Focus), 4000.f, 1.f);
+	TestEqual(TEXT("Flat: camera at the zoom distance"), (float)FVector::Dist(Loc, R.Focus), 4000.f, 1.f);
 	TestTrue(TEXT("Flat: camera looks at the focus"), FVector::DotProduct(Rot.Vector(), (R.Focus - Loc).GetSafeNormal()) > 0.999f);
 
 	R.Pan(nullptr, 100.f, 0.f);
@@ -103,7 +103,7 @@ bool FShamanCameraRigTest::RunTest(const FString& Parameters)
 	R.Orbit(nullptr, 90.f, 0.f, S);
 	TestTrue(TEXT("Yaw +90 turns the heading right"), R.Forward.Equals(FVector(0.f, 1.f, 0.f), 1e-3f));
 	R.GetView(nullptr, Loc, Rot);
-	TestEqual(TEXT("Orbit keeps the distance"), FVector::Dist(Loc, R.Focus), 4000.f, 1.f);
+	TestEqual(TEXT("Orbit keeps the distance"), (float)FVector::Dist(Loc, R.Focus), 4000.f, 1.f);
 	R.Orbit(nullptr, 0.f, 100.f, S);
 	TestEqual(TEXT("Pitch clamped to MaxPitch"), R.PitchDeg, S.MaxPitch);
 	R.Orbit(nullptr, 0.f, -200.f, S);

@@ -1,4 +1,5 @@
 #include "Characters/ShamanUnitAIController.h"
+#include "Engine/OverlapResult.h"
 #include "Characters/ShamanUnitBase.h"
 #include "Characters/ShamanCharacter.h"
 #include "Characters/ShamanGuardRules.h"

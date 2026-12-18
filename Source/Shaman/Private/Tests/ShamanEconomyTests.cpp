@@ -380,6 +380,10 @@ bool FShamanEconomyNodeDepletionTest::RunTest(const FString& Parameters)
 
 	// Regrowth on the world clock: 90 s per bundle.
 	Tree->Harvest(1);
+	// A timer set in a frame the timer manager has not ticked yet stays pending and only starts counting at the end
+	// of that frame's tick (UE5 FTimerManager), so run one frame first, as the game loop would.
+	F.W.AdvanceTimers(0.f);
+	TestEqual(TEXT("No regrowth within the same frame"), Tree->Remaining, 3);
 	F.W.AdvanceTimers(91.f);
 	TestEqual(TEXT("Timer regrew the bundle after 90 s"), Tree->Remaining, 4);
 	return true;

@@ -1,6 +1,6 @@
 {
 	"FileVersion": 3,
-	"EngineAssociation": "4.27",
+	"EngineAssociation": "5.9",
 	"Category": "",
 	"Description": "SHAMAN - single-player god-game prototype",
 	"Modules": [

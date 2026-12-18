@@ -5,6 +5,11 @@
 #include "Game/ShamanGameData.h"
 #include "Terrain/ShamanSpace.h"
 #include "Core/ShamanLog.h"
+#include "Tribes/TribeEconomy.h"
+#include "Tribes/TribeSubsystem.h"
+#include "Buildings/BuildingActor.h"
+#include "World/ResourceNode.h"
+#include "EngineUtils.h"
 #include "GameFramework/Actor.h"
 #include "Engine/World.h"
 
@@ -19,6 +24,8 @@ ETaskExecKind FTribeTaskExecutionRules::KindOf(const FGameplayTag& Type)
 	if (MoveTo.IsValid() && Type == MoveTo) return ETaskExecKind::MoveToLocation;
 	if (MoveToActor.IsValid() && Type == MoveToActor) return ETaskExecKind::MoveToActor;
 	if (Guard.IsValid() && Type == Guard) return ETaskExecKind::Guard;
+	EResourceType Res;
+	if (FGatherRules::ResourceOfTag(Type, Res)) return ETaskExecKind::Gather;
 	return ETaskExecKind::None;
 }
 
@@ -34,6 +41,13 @@ bool FTribeTaskExecutionRules::HasValidTarget(const FTribeTask& Task, ETaskExecK
 		const AActor* A = Task.TargetActor.Get();
 		return A && !A->IsPendingKillPending();
 	}
+	case ETaskExecKind::Gather:
+	{
+		// A node to start at, or at least a place to look for one.
+		const AActor* A = Task.TargetActor.Get();
+		if (A && !A->IsPendingKillPending()) return true;
+		return Task.bHasTargetLocation && !Task.TargetLocation.ContainsNaN() && Task.TargetLocation.GetAbsMax() < 1.0e7f;
+	}
 	default:
 		return false;
 	}
@@ -45,6 +59,7 @@ float FTribeTaskExecutionRules::AcceptanceFor(const FTribeTask& Task, ETaskExecK
 	switch (Kind)
 	{
 	case ETaskExecKind::MoveToActor: return Config.ActorArrivalRadius;
+	case ETaskExecKind::Gather:      return Config.ActorArrivalRadius;
 	case ETaskExecKind::Guard:       return Config.GuardRadius;
 	default:                         return Config.ArrivalRadius;
 	}
@@ -119,6 +134,7 @@ const TCHAR* FTribeTaskExecutionRules::KindName(ETaskExecKind Kind)
 	case ETaskExecKind::MoveToLocation: return TEXT("MoveTo");
 	case ETaskExecKind::MoveToActor:    return TEXT("MoveToActor");
 	case ETaskExecKind::Guard:          return TEXT("Guard");
+	case ETaskExecKind::Gather:         return TEXT("Gather");
 	default:                            return TEXT("None");
 	}
 }
@@ -289,6 +305,30 @@ void FUnitTaskExecutor::Begin(int32 InTaskId)
 		if (const AActor* Target = T->TargetActor.Get())
 			Acceptance += FMath::Clamp(Target->GetSimpleCollisionRadius(), 0.f, 2000.f); // reach the edge of big targets, not their centre
 
+	if (Kind == ETaskExecKind::Gather)
+	{
+		// Slice 3: the gather loop picks its own goals (node, then drop-off) every leg.
+		GatherNode = Cast<AResourceNode>(T->TargetActor.Get());
+		GatherGoalActor = nullptr;
+		bHoldingSlot = false;
+		GatherTrips = 0;
+		HarvestEndsAt = 0.0;
+		const bool bTypeKnown = FGatherRules::ResourceOfTag(T->Type, GatherType);
+		const bool bNodeMatches = !GatherNode.IsValid() || GatherNode->GetResourceType() == GatherType;
+		if (!bTypeKnown || !bNodeMatches || !FTribeTaskExecutionRules::HasValidTarget(*T, Kind))
+		{
+			Finish(ETribeTaskState::Failed, bNodeMatches ? FName(TEXT("InvalidTarget")) : FName(TEXT("WrongResource")), ETaskMoveResult::InvalidTarget);
+			return;
+		}
+		GatherOrigin = GatherNode.IsValid() ? GatherNode->GetActorLocation() : T->TargetLocation;
+		Goal = GatherOrigin;
+		GatherPhase = M->IsCarrying() ? EGatherPhase::ToDropOff : EGatherPhase::ToNode; // a load from an earlier trip goes home first
+		UE_LOG(LogShaman, Log, TEXT("[Task] %s started task #%d Gather %s (%s) at %s."), *Unit, InTaskId, FGatherRules::ResourceName(GatherType),
+			FTribeTaskRules::PriorityName(T->Priority), GatherNode.IsValid() ? *GatherNode->GetName() : *GatherOrigin.ToCompactString());
+		Mover->StopTaskMove();
+		Update(Progress.StartTime);
+		return;
+	}
 	if (!ResolveGoal(*T, Goal))
 	{
 		Finish(ETribeTaskState::Failed, TEXT("InvalidTarget"), ETaskMoveResult::InvalidTarget);
@@ -322,8 +362,15 @@ void FUnitTaskExecutor::Update(double Now)
 		const double Paused = FMath::Max(0.0, Now - PausedSince);
 		Progress.StartTime += Paused;
 		Progress.LastProgressTime += Paused;
+		HarvestEndsAt += Paused; // knocked down mid-harvest: the work resumes where it stopped
 		PausedSince = -1.0;
 		LastRequestTime = -1000.0; // the movement layer may have dropped the move meanwhile: allow an immediate re-issue
+	}
+
+	if (Kind == ETaskExecKind::Gather)
+	{
+		UpdateGather(Now);
+		return;
 	}
 
 	FVector NewGoal;
@@ -370,7 +417,8 @@ bool FUnitTaskExecutor::IssueMove(double Now)
 	LastRequestTime = Now;
 	// Ask the movement layer to stop a little inside the arrival radius so arrival is detected reliably.
 	const FTribeTask* T = FindRunningTask();
-	AActor* GoalActor = (Kind == ETaskExecKind::MoveToActor && T) ? T->TargetActor.Get() : nullptr;
+	AActor* GoalActor = (Kind == ETaskExecKind::MoveToActor && T) ? T->TargetActor.Get()
+		: (Kind == ETaskExecKind::Gather ? GatherGoalActor.Get() : nullptr);
 	const ETaskMoveRequest Answer = Mover->RequestTaskMove(Goal, GoalActor, Acceptance * 0.75f);
 	if (Answer == ETaskMoveRequest::Failed) { Finish(ETribeTaskState::Failed, TEXT("NoPath"), ETaskMoveResult::RequestFailed); return false; }
 	if (Answer == ETaskMoveRequest::Unreachable) { Finish(ETribeTaskState::Failed, TEXT("Unreachable"), ETaskMoveResult::Unreachable); return false; }
@@ -416,6 +464,8 @@ void FUnitTaskExecutor::Finish(ETribeTaskState Final, FName Reason, ETaskMoveRes
 void FUnitTaskExecutor::Release(bool bStopMovement)
 {
 	const bool bWasRunning = TaskId != INDEX_NONE;
+	ReleaseNodeSlot(); // a gatherer that stops frees its place at the node
+	GatherGoalActor = nullptr;
 	TaskId = INDEX_NONE;
 	TaskTribe = nullptr;
 	Kind = ETaskExecKind::None;
@@ -428,6 +478,12 @@ void FUnitTaskExecutor::Release(bool bStopMovement)
 
 FString FUnitTaskExecutor::Describe() const
 {
+	if (HasControl() && Kind == ETaskExecKind::Gather)
+	{
+		static const TCHAR* PhaseNames[] = { TEXT("to node"), TEXT("harvesting"), TEXT("carrying home") };
+		return FString::Printf(TEXT("exec Gather %s #%d: %s, %d trip(s)"), FGatherRules::ResourceName(GatherType), TaskId,
+			PhaseNames[FMath::Clamp((int32)GatherPhase, 0, 2)], GatherTrips);
+	}
 	if (HasControl())
 		return FString::Printf(TEXT("exec %s #%d: %s"), FTribeTaskExecutionRules::KindName(Kind), TaskId, FTribeTaskExecutionRules::MoveResultName(LastResult));
 	if (PendingTaskId != INDEX_NONE) return FString::Printf(TEXT("exec: #%d assigned, waiting for start"), PendingTaskId);
@@ -435,4 +491,221 @@ FString FUnitTaskExecutor::Describe() const
 		return FString::Printf(TEXT("exec last #%d: %s%s%s"), LastTaskId, FTribeTaskExecutionRules::MoveResultName(LastResult),
 			LastReason.IsNone() ? TEXT("") : TEXT(" "), LastReason.IsNone() ? TEXT("") : *LastReason.ToString());
 	return TEXT("exec: idle");
+}
+
+// ---- Gather (Slice 3 milestone 3.1) ----------------------------------------------------------------------------------
+
+void FUnitTaskExecutor::EnterGatherPhase(EGatherPhase NewPhase, double Now)
+{
+	GatherPhase = NewPhase;
+	Progress.Reset(Now);
+	bMoveIssued = false;
+	LastRequestedGoal = FVector(FLT_MAX);
+	LastRequestTime = -1000.0;
+	GatherGoalActor = nullptr;
+}
+
+bool FUnitTaskExecutor::IsUsableNode(const AResourceNode* Node) const
+{
+	return Node && !Node->IsPendingKillPending() && !Node->IsDepleted() && Node->GetResourceType() == GatherType
+		&& Node->HasFreeSlotFor(Member.Get());
+}
+
+AResourceNode* FUnitTaskExecutor::FindNextNode() const
+{
+	// Runs only when a node runs out or fills up (not per frame): a plain scan of the world's resource nodes.
+	const UTribeMemberComponent* M = Member.Get();
+	UWorld* W = M ? M->GetWorld() : nullptr;
+	if (!W) return nullptr;
+	const FVector Here = M->GetOwner()->GetActorLocation();
+	TArray<AResourceNode*> Nodes;
+	TArray<FGatherNodeCandidate> Candidates;
+	for (TActorIterator<AResourceNode> It(W); It; ++It)
+	{
+		AResourceNode* N = *It;
+		if (!N || N->IsPendingKillPending()) continue;
+		FGatherNodeCandidate C;
+		C.DistanceFromUnit = FShamanSpace::HorizontalDistance(M, Here, N->GetActorLocation());
+		C.DistanceFromOrigin = FShamanSpace::HorizontalDistance(M, GatherOrigin, N->GetActorLocation());
+		C.bTypeMatches = N->GetResourceType() == GatherType;
+		C.bDepleted = N->IsDepleted();
+		C.bHasFreeSlot = N->HasFreeSlotFor(M);
+		Candidates.Add(C);
+		Nodes.Add(N);
+	}
+	const int32 Pick = FGatherRules::PickNode(Candidates, UShamanGameData::Get(M)->Economy.NodeSearchRadius);
+	return Pick == INDEX_NONE ? nullptr : Nodes[Pick];
+}
+
+bool FUnitTaskExecutor::ResolveDropOff(FVector& OutLocation, float& OutAcceptance)
+{
+	const UTribeMemberComponent* M = Member.Get();
+	const UWorld* W = M ? M->GetWorld() : nullptr;
+	const UTribeSubsystem* Tribes = W ? W->GetSubsystem<UTribeSubsystem>() : nullptr;
+	if (!Tribes) return false;
+	const FVector Here = M->GetOwner()->GetActorLocation();
+	const FTribeTaskExecutionConfig& C = Config();
+	ABuildingActor* Best = nullptr;
+	float BestDist = TNumericLimits<float>::Max();
+	for (ABuildingActor* B : Tribes->GetBuildings(M->TribeId))
+	{
+		if (!B || B->IsPendingKillPending() || !B->IsResourceDropOff()) continue;
+		const float D = FShamanSpace::HorizontalDistance(M, Here, B->GetActorLocation());
+		if (D < BestDist) { BestDist = D; Best = B; }
+	}
+	if (Best)
+	{
+		OutLocation = Best->GetActorLocation();
+		OutAcceptance = C.ActorArrivalRadius + FMath::Clamp(Best->GetSimpleCollisionRadius(), 0.f, 2000.f);
+		GatherGoalActor = Best;
+		return true;
+	}
+	// No drop-off building (e.g. the table has no bIsResourceDropOff column yet): the settlement anchor (Campfire, else circle).
+	if (!Tribes->GetSettlementAnchor(M->TribeId, OutLocation)) return false;
+	OutAcceptance = C.ActorArrivalRadius;
+	GatherGoalActor = nullptr;
+	return true;
+}
+
+void FUnitTaskExecutor::ReleaseNodeSlot()
+{
+	if (bHoldingSlot)
+		if (AResourceNode* N = GatherNode.Get()) N->ReleaseSlot(Member.Get());
+	bHoldingSlot = false;
+}
+
+void FUnitTaskExecutor::DepositCarried()
+{
+	UTribeMemberComponent* M = Member.Get();
+	UTribeComponent* Tribe = TaskTribe.Get();
+	if (!M || !Tribe || !M->IsCarrying()) return;
+	const EResourceType Type = M->GetCarriedType();
+	const int32 Amount = M->GetCarriedAmount();
+	M->ClearCarried();
+	Tribe->AddResource(Type, Amount, FName(*GetNameSafe(M->GetOwner())));
+	++GatherTrips;
+}
+
+AResourceNode* FUnitTaskExecutor::GetGatherNode() const
+{
+	return GatherNode.Get();
+}
+
+void FUnitTaskExecutor::ContinueGather(double Now)
+{
+	if (GatherDepth >= 3 || !HasControl() || Kind != ETaskExecKind::Gather || !Member.IsValid()) return;
+	++GatherDepth;
+	UpdateGather(Now);
+	--GatherDepth;
+}
+
+void FUnitTaskExecutor::UpdateGather(double Now)
+{
+	UTribeMemberComponent* M = Member.Get();
+	const AActor* Owner = M->GetOwner();
+	const FTribeTaskExecutionConfig& C = Config();
+	M->SetTaskActivity(EUnitSimState::Gathering); // the whole trip is Brave work (mana: working rate)
+
+	// A bundle in hand always goes home before anything else.
+	if (GatherPhase == EGatherPhase::ToNode && M->IsCarrying()) EnterGatherPhase(EGatherPhase::ToDropOff, Now);
+
+	switch (GatherPhase)
+	{
+	case EGatherPhase::ToDropOff:
+	{
+		FVector DropAt;
+		float DropAcceptance = C.ActorArrivalRadius;
+		if (!ResolveDropOff(DropAt, DropAcceptance))
+		{
+			Finish(ETribeTaskState::Failed, TEXT("NoDropOff"), ETaskMoveResult::InvalidTarget);
+			return;
+		}
+		Goal = DropAt;
+		Acceptance = DropAcceptance;
+		const float Dist = FShamanSpace::HorizontalDistance(M, Owner->GetActorLocation(), Goal);
+		const FTaskStepResult S = FTribeTaskExecutionRules::Step(ETaskExecKind::MoveToLocation, Progress, Dist, Acceptance, true, Now, C);
+		if (S.Action == ETaskStepAction::Complete)
+		{
+			Mover->StopTaskMove();
+			DepositCarried();
+			LastResult = ETaskMoveResult::Arrived;
+			EnterGatherPhase(EGatherPhase::ToNode, Now);
+			ContinueGather(Now);
+			return;
+		}
+		if (S.Action == ETaskStepAction::Fail) { Finish(ETribeTaskState::Failed, S.Reason, S.Result); return; }
+		IssueMove(Now);
+		return;
+	}
+	case EGatherPhase::ToNode:
+	{
+		AResourceNode* Node = GatherNode.Get();
+		if (!IsUsableNode(Node))
+		{
+			Node = FindNextNode();
+			const bool bChanged = Node != GatherNode.Get();
+			GatherNode = Node;
+			if (!Node)
+			{
+				UE_LOG(LogShaman, Log, TEXT("[Task] %s task #%d: no %s left within %.0f uu of the order."), *GetNameSafe(Owner), TaskId,
+					FGatherRules::ResourceName(GatherType), UShamanGameData::Get(M)->Economy.NodeSearchRadius);
+				Finish(ETribeTaskState::Completed, TEXT("NothingLeft"), ETaskMoveResult::Arrived);
+				return;
+			}
+			if (bChanged) EnterGatherPhase(EGatherPhase::ToNode, Now);
+		}
+		GatherGoalActor = Node;
+		Goal = Node->GetActorLocation();
+		Acceptance = C.ActorArrivalRadius + FMath::Clamp(Node->GetSimpleCollisionRadius(), 0.f, 2000.f);
+		const float Dist = FShamanSpace::HorizontalDistance(M, Owner->GetActorLocation(), Goal);
+		const FTaskStepResult S = FTribeTaskExecutionRules::Step(ETaskExecKind::MoveToLocation, Progress, Dist, Acceptance, true, Now, C);
+		if (S.Action == ETaskStepAction::Complete)
+		{
+			if (!Node->ReserveSlot(M))
+			{
+				GatherNode = nullptr; // filled up while we walked: pick another next decision
+				return;
+			}
+			bHoldingSlot = true;
+			Mover->StopTaskMove();
+			EnterGatherPhase(EGatherPhase::Harvesting, Now);
+			GatherGoalActor = Node;
+			HarvestEndsAt = Now + Node->GetHarvestSeconds();
+			LastResult = ETaskMoveResult::OnStation;
+			return;
+		}
+		if (S.Action == ETaskStepAction::Fail) { Finish(ETribeTaskState::Failed, S.Reason, S.Result); return; }
+		IssueMove(Now);
+		return;
+	}
+	case EGatherPhase::Harvesting:
+	default:
+	{
+		AResourceNode* Node = GatherNode.Get();
+		if (!Node || Node->IsPendingKillPending() || Node->IsDepleted())
+		{
+			ReleaseNodeSlot();
+			GatherNode = nullptr;
+			EnterGatherPhase(EGatherPhase::ToNode, Now);
+			ContinueGather(Now);
+			return;
+		}
+		Progress.LastProgressTime = Now; // working in place is not being stuck
+		if (Now < HarvestEndsAt) return;
+		ReleaseNodeSlot(); // before Harvest: the last bundle of a stone outcrop removes the node
+		const int32 Got = Node->Harvest(Node->GetBundlesPerTrip());
+		if (Got > 0)
+		{
+			M->SetCarried(GatherType, Got);
+			EnterGatherPhase(EGatherPhase::ToDropOff, Now);
+		}
+		else
+		{
+			GatherNode = nullptr;
+			EnterGatherPhase(EGatherPhase::ToNode, Now);
+		}
+		ContinueGather(Now);
+		return;
+	}
+	}
 }

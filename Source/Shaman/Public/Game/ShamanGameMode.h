@@ -58,6 +58,10 @@ public:
 	 * The last created task is the one Assign/Start/Go/Complete/Fail/Cancel/Info act on.
 	 */
 	UFUNCTION(Exec) void ShamanTaskTest(const FString& Action);
+	/** Slice 3: each tribe's stockpile, gatherers at work and resource nodes left in the world. */
+	UFUNCTION(Exec) void ShamanEconomyReport();
+	/** Developer: adds resources to the player's tribe, e.g. "ShamanGiveResources 10 5 2 0" (wood stone ore food). */
+	UFUNCTION(Exec) void ShamanGiveResources(int32 Wood, int32 Stone, int32 Ore, int32 Food);
 	/** Developer test: moves the player's Brave nearest to the player into tribe NewTribeId (membership transfer). */
 	UFUNCTION(Exec) void ShamanTribeTransfer(int32 NewTribeId);
 

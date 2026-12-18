@@ -3,6 +3,7 @@
 #include "Components/ActorComponent.h"
 #include "TribeTypes.h"
 #include "Tribes/TribeTaskTypes.h"
+#include "Tribes/TribeEconomy.h"
 #include "TribeComponent.generated.h"
 
 class UTribeMemberComponent;
@@ -10,6 +11,7 @@ class UTribeMemberComponent;
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnTribeFollowersChanged, int32, TribeId, int32, FollowerCount);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnTribeTaskChanged, int32, TribeId, int32, TaskId, ETribeTaskState, NewState);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnTribeWorkersChanged, int32, TribeId);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnTribeStockpileChanged, int32, TribeId, EResourceType, Type, int32, NewAmount);
 
 /**
  * Smallest tribe: identity, follower roster and population capacity. Put one on each tribe's Shaman (BP_Shaman).
@@ -20,7 +22,9 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnTribeWorkersChanged, int32, Tribe
  * fail / cancel) and answers worker-pool queries. Phase 2.2: every state change of a held task is also relayed to the
  * assignee (UTribeMemberComponent::OnTaskStateChanged), which is how the unit's executor learns to start or stop. Leaving the roster (death, conversion, tribe change, destruction)
  * fails the member's task, so no task can be held by a unit that is no longer a living follower of this tribe.
- * Food, housing, growth etc. arrive with later Phase 2 milestones.
+ * Slice 3 milestone 3.1: the tribe also owns its resource stockpile (wood, food, stone, ore). Braves add to it when they
+ * deliver a gathered bundle; construction and training spend from it in later milestones (all or nothing).
+ * Housing, growth, happiness etc. arrive with later Slice 3 milestones.
  */
 UCLASS(ClassGroup=(Shaman), meta=(BlueprintSpawnableComponent))
 class SHAMAN_API UTribeComponent : public UActorComponent
@@ -91,6 +95,18 @@ public:
 	/** Ended tasks kept for inspection (debug, tests); older ones are forgotten. */
 	UPROPERTY(EditAnywhere, Category="Tribe|Simulation", meta=(ClampMin="0")) int32 MaxEndedTasksKept = 64;
 
+	// ---- Stockpile (Slice 3 milestone 3.1) -------------------------------------------------------------------------
+	/** Bundles of Type the tribe holds. */
+	UFUNCTION(BlueprintCallable, Category="Tribe|Economy") int32 GetResourceAmount(EResourceType Type) const { return Stockpile.Get(Type); }
+	const FTribeStockpile& GetStockpile() const { return Stockpile; }
+	/** Adds delivered resources. Returns what was added (0 for Amount <= 0). Source is for the log. */
+	UFUNCTION(BlueprintCallable, Category="Tribe|Economy") int32 AddResource(EResourceType Type, int32 Amount, FName Source);
+	UFUNCTION(BlueprintCallable, Category="Tribe|Economy") bool CanAfford(const FResourceCost& Cost) const { return Stockpile.CanAfford(Cost); }
+	/** Takes Cost if all of it is in stock (all or nothing). Reason is for the log. */
+	UFUNCTION(BlueprintCallable, Category="Tribe|Economy") bool SpendResources(const FResourceCost& Cost, FName Reason);
+	/** Fired once per resource type whose amount changed. */
+	UPROPERTY(BlueprintAssignable, Category="Tribe|Economy") FOnTribeStockpileChanged OnStockpileChanged;
+
 	/** The tribe an actor acts for: its own UTribeComponent, else the tribe of its UTribeMemberComponent. */
 	UFUNCTION(BlueprintCallable, Category="Tribe") static UTribeComponent* FindTribeFor(const AActor* Actor);
 
@@ -106,6 +122,7 @@ private:
 	void ForgetOldEndedTasks();
 	float Now() const;
 	TArray<TWeakObjectPtr<UTribeMemberComponent>> Followers;
+	UPROPERTY(VisibleInstanceOnly, Category="Tribe|Economy") FTribeStockpile Stockpile;
 	TMap<int32, FTribeTask> Tasks;
 	TArray<int32> EndedTaskOrder;
 	int32 NextTaskId = 1;

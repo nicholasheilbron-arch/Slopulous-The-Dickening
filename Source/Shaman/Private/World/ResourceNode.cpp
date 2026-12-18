@@ -2,9 +2,13 @@
 #include "Game/ShamanGameData.h"
 #include "Core/ShamanVisuals.h"
 #include "Core/ShamanLog.h"
+#include "Tribes/TribeEconomy.h"
+#include "TribeMemberComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/DataTable.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
 
 #define LOCTEXT_NAMESPACE "ShamanResources"
@@ -30,20 +34,116 @@ void AResourceNode::BeginPlay()
 	else
 		if (ShamanLog::FirstTime(TEXT("ResourceRow:") + ResourceId.ToString()))
 			UE_LOG(LogShaman, Warning, TEXT("Resource row '%s' not found; using defaults (logged once)."), *ResourceId.ToString());
-	Remaining = Row.Amount;
-	ShamanVisuals::ApplyMesh(Mesh, Row.Mesh, FallbackMesh, Row.MeshScale, Row.Tint);
+	Remaining = GetMaxAmount();
 	if (!Row.bBlocksMovement)
 	{
 		Mesh->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
 		Mesh->SetCanEverAffectNavigation(false);
 	}
+	UpdateVisual();
+}
+
+void AResourceNode::EndPlay(const EEndPlayReason::Type Reason)
+{
+	if (UWorld* W = GetWorld()) W->GetTimerManager().ClearTimer(RegrowTimer);
+	Gatherers.Reset();
+	Super::EndPlay(Reason);
+}
+
+void AResourceNode::ApplyRow(const FResourceRow& NewRow, bool bRefill)
+{
+	Row = NewRow;
+	if (bRefill) Remaining = GetMaxAmount();
+	Remaining = FMath::Clamp(Remaining, 0, GetMaxAmount());
+	UpdateVisual();
+	UpdateRegrowTimer();
+}
+
+void AResourceNode::PruneGatherers() const
+{
+	Gatherers.RemoveAll([](const TWeakObjectPtr<UTribeMemberComponent>& G)
+	{
+		const UTribeMemberComponent* M = G.Get();
+		return !M || !M->IsAlive();
+	});
+}
+
+int32 AResourceNode::GetGathererCount() const
+{
+	PruneGatherers();
+	return Gatherers.Num();
+}
+
+bool AResourceNode::HasFreeSlotFor(const UTribeMemberComponent* Member) const
+{
+	PruneGatherers();
+	for (const TWeakObjectPtr<UTribeMemberComponent>& G : Gatherers)
+		if (G.Get() == Member) return true;
+	return Gatherers.Num() < GetMaxGatherers();
+}
+
+bool AResourceNode::ReserveSlot(UTribeMemberComponent* Member)
+{
+	if (!Member || IsDepleted() || IsPendingKillPending() || !HasFreeSlotFor(Member)) return false;
+	for (const TWeakObjectPtr<UTribeMemberComponent>& G : Gatherers)
+		if (G.Get() == Member) return true;
+	Gatherers.Add(Member);
+	return true;
+}
+
+void AResourceNode::ReleaseSlot(const UTribeMemberComponent* Member)
+{
+	Gatherers.RemoveAll([Member](const TWeakObjectPtr<UTribeMemberComponent>& G) { return !G.IsValid() || G.Get() == Member; });
+}
+
+int32 AResourceNode::Harvest(int32 Want)
+{
+	const int32 Taken = FResourceStock::Take(Remaining, Want);
+	if (Taken <= 0) return 0;
+	UpdateVisual();
+	if (IsDepleted() && !CanRegrow() && Row.bDestroyWhenDepleted)
+	{
+		UE_LOG(LogShaman, Log, TEXT("[Economy] %s is used up and removed."), *GetName());
+		Gatherers.Reset();
+		Destroy();
+		return Taken;
+	}
+	UpdateRegrowTimer();
+	return Taken;
+}
+
+int32 AResourceNode::RegrowStep()
+{
+	const int32 Added = FResourceStock::Regrow(Remaining, GetMaxAmount(), Row.RegrowAmount);
+	if (Added > 0) UpdateVisual();
+	UpdateRegrowTimer();
+	return Added;
+}
+
+void AResourceNode::UpdateRegrowTimer()
+{
+	UWorld* W = GetWorld();
+	if (!W) return;
+	FTimerManager& TM = W->GetTimerManager();
+	const bool bWants = CanRegrow() && Remaining < GetMaxAmount() && !IsPendingKillPending();
+	if (bWants && !TM.IsTimerActive(RegrowTimer))
+		TM.SetTimer(RegrowTimer, this, &AResourceNode::RegrowRepeat, Row.RegrowSeconds, true);
+	else if (!bWants && TM.IsTimerActive(RegrowTimer))
+		TM.ClearTimer(RegrowTimer);
+}
+
+void AResourceNode::UpdateVisual()
+{
+	// Shrinks toward 45% of its size as it empties, so a tired forest reads at a glance.
+	const float Max = (float)FMath::Max(1, GetMaxAmount());
+	const float Fill = FMath::Clamp((float)Remaining / Max, 0.f, 1.f);
+	ShamanVisuals::ApplyMesh(Mesh, Row.Mesh, FallbackMesh, Row.MeshScale * FMath::Lerp(0.45f, 1.f, Fill), Row.Tint);
 }
 
 FText AResourceNode::GetInteractionText(const AActor*) const
 {
-	static const FText TypeNames[] = { LOCTEXT("Wood", "wood"), LOCTEXT("Food", "food"), LOCTEXT("Stone", "stone"), LOCTEXT("Ore", "ore") };
-	const int32 TypeIdx = FMath::Clamp((int32)Row.Type, 0, 3);
-	return FText::Format(LOCTEXT("Res", "{0}: {1} {2} (gathering arrives in Phase 2)"), Row.DisplayName, FText::AsNumber(Remaining), TypeNames[TypeIdx]);
+	return FText::Format(LOCTEXT("Res", "{0}: {1} / {2} {3} (RTS: select Braves, right-click to gather)"), Row.DisplayName,
+		FText::AsNumber(Remaining), FText::AsNumber(GetMaxAmount()), FText::FromString(FGatherRules::ResourceName(Row.Type)));
 }
 
 #undef LOCTEXT_NAMESPACE

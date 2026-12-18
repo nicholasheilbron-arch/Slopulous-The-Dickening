@@ -50,7 +50,7 @@ enum class EUnitSimState : uint8
 	Moving,      // executing a move (Phase 2.2)
 	Working,     // holds an Assigned/Active task
 	Building,    // reserved
-	Gathering,   // reserved
+	Gathering,   // executing a gather task (Slice 3 milestone 3.1): walking, working and carrying home
 	Eating,      // reserved
 	Drinking,    // reserved
 	Sleeping,    // reserved

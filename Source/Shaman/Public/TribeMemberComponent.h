@@ -2,6 +2,7 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "TribeTypes.h"
+#include "ShamanTypes.h"
 #include "Tribes/TribeTaskTypes.h"
 #include "TribeMemberComponent.generated.h"
 
@@ -80,6 +81,15 @@ public:
 	/** Fired by the owning tribe for the task this unit holds; the unit's FUnitTaskExecutor listens (Phase 2.2). */
 	FOnMemberTaskStateChanged OnTaskStateChanged;
 
+	// ---- Carried resources (Slice 3 milestone 3.1) ----------------------------------------------------------------
+	/** The unit carries a gathered bundle home. Kept across task changes (the next gather trip delivers it first);
+	 *  lost when the unit dies. */
+	UFUNCTION(BlueprintCallable, Category="Tribe|Economy") bool IsCarrying() const { return CarriedAmount > 0; }
+	UFUNCTION(BlueprintCallable, Category="Tribe|Economy") EResourceType GetCarriedType() const { return CarriedType; }
+	UFUNCTION(BlueprintCallable, Category="Tribe|Economy") int32 GetCarriedAmount() const { return CarriedAmount; }
+	void SetCarried(EResourceType Type, int32 Amount) { CarriedType = Type; CarriedAmount = FMath::Max(0, Amount); }
+	void ClearCarried() { CarriedAmount = 0; }
+
 	/** Bookkeeping hooks for UTribeComponent only. */
 	void SetCurrentTaskId(int32 TaskId) { CurrentTaskId = TaskId; }
 	void NotifyTaskState(int32 TaskId, ETribeTaskState NewState) { OnTaskStateChanged.Broadcast(this, TaskId, NewState); }
@@ -99,4 +109,6 @@ private:
 	UPROPERTY(VisibleInstanceOnly, Category="Tribe|Simulation") int32 CurrentTaskId = INDEX_NONE;
 	UPROPERTY(VisibleInstanceOnly, Category="Tribe|Simulation") EUnitSimState Activity = EUnitSimState::Idle;
 	UPROPERTY(VisibleInstanceOnly, Category="Tribe|Simulation") EUnitSimState TaskActivity = EUnitSimState::Working;
+	UPROPERTY(VisibleInstanceOnly, Category="Tribe|Economy") EResourceType CarriedType = EResourceType::Wood;
+	UPROPERTY(VisibleInstanceOnly, Category="Tribe|Economy") int32 CarriedAmount = 0;
 };

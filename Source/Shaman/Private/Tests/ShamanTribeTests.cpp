@@ -23,7 +23,7 @@
 using namespace ShamanTribeTestsPrivate;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FShamanFollowerCountOnDeathTest, "Shaman.Tribes.FollowerCountOnDeath",
-	EAutomationTestFlags::ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 bool FShamanFollowerCountOnDeathTest::RunTest(const FString& Parameters)
 {
 	FTribeTestWorld W;
@@ -66,7 +66,7 @@ bool FShamanFollowerCountOnDeathTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FShamanTribeEliminationTest, "Shaman.Tribes.Elimination",
-	EAutomationTestFlags::ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 bool FShamanTribeEliminationTest::RunTest(const FString& Parameters)
 {
 	{

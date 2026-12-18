@@ -2,10 +2,13 @@
 #include "CoreMinimal.h"
 #include "GameplayTagContainer.h"
 #include "Tribes/TribeTaskTypes.h"
+#include "ShamanTypes.h"
 #include "TribeTaskExecution.generated.h"
 
 class UTribeComponent;
 class UTribeMemberComponent;
+class AResourceNode;
+class AActor;
 
 /**
  * Phase 2.2: task execution. The tribe's task book (UTribeComponent) stays the single owner of task state; this file
@@ -15,8 +18,9 @@ class UTribeMemberComponent;
  *     planet-surface movement). No second movement system.
  *   - FUnitTaskExecutor: per-unit glue. Listens to its member's task events, asks the mover to move, and reports the
  *     outcome back to the task book (Complete / Fail). It never changes task state directly.
- * Only Task.MoveTo, Task.MoveToActor and Task.Guard are executable; every other type (Task.Debug, reserved gather /
- * build tags) remains bookkeeping-only.
+ * Executable: Task.MoveTo, Task.MoveToActor, Task.Guard (Phase 2.2) and Task.Gather.Wood / Food / Stone / Ore (Slice 3
+ * milestone 3.1: walk to a node, work it, carry the bundle to the nearest drop-off, repeat). Every other type
+ * (Task.Debug, reserved build tags) remains bookkeeping-only.
  */
 
 /** Executable task kinds (from the task's Task.* tag). */
@@ -26,7 +30,17 @@ enum class ETaskExecKind : uint8
 	None,            // not executable here: bookkeeping only
 	MoveToLocation,  // Task.MoveTo: go to TargetLocation, complete on arrival
 	MoveToActor,     // Task.MoveToActor: go to TargetActor, complete within reach, fail if it disappears
-	Guard            // Task.Guard: go to TargetLocation and stay there until cancelled
+	Guard,           // Task.Guard: go to TargetLocation and stay there until cancelled
+	Gather           // Task.Gather.*: gather from TargetActor (a resource node; TargetLocation = search origin) until cancelled or nothing is left
+};
+
+/** Where a gathering unit is in its trip (Task.Gather.*). */
+UENUM(BlueprintType)
+enum class EGatherPhase : uint8
+{
+	ToNode,      // walking to a node of the ordered kind
+	Harvesting,  // working at the node (holds one of its slots)
+	ToDropOff    // carrying a bundle to the nearest drop-off (Campfire, else the settlement anchor)
 };
 
 /** What the executor last saw happen to its movement (debug / inspection). */
@@ -97,7 +111,7 @@ struct SHAMAN_API FTaskStepResult
 struct SHAMAN_API FTribeTaskExecutionRules
 {
 	static ETaskExecKind KindOf(const FGameplayTag& Type);
-	/** The task carries what its kind needs (finite location / live actor). */
+	/** The task carries what its kind needs (finite location / live actor; Gather: a live node or a finite search origin). */
 	static bool HasValidTarget(const FTribeTask& Task, ETaskExecKind Kind);
 	static float AcceptanceFor(const FTribeTask& Task, ETaskExecKind Kind, const FTribeTaskExecutionConfig& Config);
 	/** One decision step. Distance = ground distance to the goal; bTargetValid = false when a MoveToActor target is gone. */
@@ -155,6 +169,10 @@ public:
 	FName GetLastReason() const { return LastReason; }
 	int32 GetLastTaskId() const { return LastTaskId; }
 	FVector GetGoal() const { return Goal; }
+	// Gather inspection (Task.Gather.*)
+	EGatherPhase GetGatherPhase() const { return GatherPhase; }
+	int32 GetGatherTrips() const { return GatherTrips; }
+	AResourceNode* GetGatherNode() const;
 	bool IsOnStation() const { return HasControl() && Progress.bOnStation; }
 	FString Describe() const;
 
@@ -166,6 +184,17 @@ private:
 	/** Forget the running task locally (stops task-driven movement). Never touches the task book. */
 	void Release(bool bStopMovement);
 	bool ResolveGoal(const FTribeTask& Task, FVector& OutGoal) const;
+	// Gather (Slice 3 milestone 3.1)
+	void UpdateGather(double Now);
+	/** Run the next leg in the same decision (a few legs at most), so a unit never stands idle for a tick between legs. */
+	void ContinueGather(double Now);
+	void EnterGatherPhase(EGatherPhase NewPhase, double Now);
+	bool IsUsableNode(const AResourceNode* Node) const;
+	AResourceNode* FindNextNode() const;
+	/** Nearest drop-off building of the unit's tribe, else the settlement anchor. False if the tribe has neither. */
+	bool ResolveDropOff(FVector& OutLocation, float& OutAcceptance);
+	void ReleaseNodeSlot();
+	void DepositCarried();
 	bool IssueMove(double Now);
 	const FTribeTask* FindRunningTask() const;
 	const FTribeTaskExecutionConfig& Config() const;
@@ -186,6 +215,16 @@ private:
 	float Acceptance = 0.f;
 	double LastRequestTime = -1000.0;
 	bool bMoveIssued = false;
+
+	EGatherPhase GatherPhase = EGatherPhase::ToNode;
+	EResourceType GatherType = EResourceType::Wood;
+	TWeakObjectPtr<AResourceNode> GatherNode;
+	TWeakObjectPtr<AActor> GatherGoalActor; // node or drop-off building the current leg walks to (navmesh: its edge)
+	FVector GatherOrigin = FVector::ZeroVector;
+	double HarvestEndsAt = 0.0;
+	bool bHoldingSlot = false;
+	int32 GatherTrips = 0;
+	int32 GatherDepth = 0;
 
 	// Inspection (survives the end of a task)
 	ETaskMoveResult LastResult = ETaskMoveResult::None;

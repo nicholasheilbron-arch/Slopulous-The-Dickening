@@ -19,7 +19,7 @@ namespace ShamanWorldGenTestsPrivate
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FShamanWorldGenDeterminismTest, "Shaman.World.Determinism",
-	EAutomationTestFlags::ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 bool FShamanWorldGenDeterminismTest::RunTest(const FString& Parameters)
 {
 	using namespace ShamanWorldGenTestsPrivate;
@@ -49,7 +49,7 @@ bool FShamanWorldGenDeterminismTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FShamanWorldGenStartAreaTest, "Shaman.World.StartAreaConstraints",
-	EAutomationTestFlags::ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 bool FShamanWorldGenStartAreaTest::RunTest(const FString& Parameters)
 {
 	using namespace ShamanWorldGenTestsPrivate;

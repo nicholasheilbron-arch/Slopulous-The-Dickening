@@ -26,7 +26,7 @@ namespace ShamanRuleTestsPrivate
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FShamanSpellManaRangeTest, "Shaman.Spells.ManaCooldownRange",
-	EAutomationTestFlags::ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 bool FShamanSpellManaRangeTest::RunTest(const FString& Parameters)
 {
 	using namespace ShamanRuleTestsPrivate;
@@ -54,7 +54,7 @@ bool FShamanSpellManaRangeTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FShamanTargetFilterTest, "Shaman.Spells.TargetFiltering",
-	EAutomationTestFlags::ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 bool FShamanTargetFilterTest::RunTest(const FString& Parameters)
 {
 	using R = FShamanTargetRules;
@@ -82,7 +82,7 @@ bool FShamanTargetFilterTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FShamanFriendlyFireTest, "Shaman.Spells.FriendlyFire",
-	EAutomationTestFlags::ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 bool FShamanFriendlyFireTest::RunTest(const FString& Parameters)
 {
 	using R = FShamanTargetRules;
@@ -97,7 +97,7 @@ bool FShamanFriendlyFireTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FShamanPopulationFormulasTest, "Shaman.Tribes.PopulationFormulas",
-	EAutomationTestFlags::ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 bool FShamanPopulationFormulasTest::RunTest(const FString& Parameters)
 {
 	// Mana regen = BaseRegen * (1 + RegenPerFollower * followers) * TemporaryModifier.
@@ -124,7 +124,7 @@ bool FShamanPopulationFormulasTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FShamanTakaPreservedTest, "Shaman.Data.TakaPreserved",
-	EAutomationTestFlags::ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 bool FShamanTakaPreservedTest::RunTest(const FString& Parameters)
 {
 	// Guards against silent rebalancing of TAKA (spec: report any change first). Checks the table production play

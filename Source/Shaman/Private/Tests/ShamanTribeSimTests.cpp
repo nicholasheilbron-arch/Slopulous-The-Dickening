@@ -53,7 +53,7 @@ namespace ShamanTribeSimTestsPrivate
 using namespace ShamanTribeSimTestsPrivate;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FShamanTribeMemberLifecycleTest, "Shaman.Tribes.MemberLifecycle",
-	EAutomationTestFlags::ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 bool FShamanTribeMemberLifecycleTest::RunTest(const FString& Parameters)
 {
 	FSimFixture F(3);
@@ -102,7 +102,7 @@ bool FShamanTribeMemberLifecycleTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FShamanTribeTaskLifecycleTest, "Shaman.Tribes.TaskLifecycle",
-	EAutomationTestFlags::ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 bool FShamanTribeTaskLifecycleTest::RunTest(const FString& Parameters)
 {
 	using S = ETribeTaskState;
@@ -166,7 +166,7 @@ bool FShamanTribeTaskLifecycleTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FShamanTribeTaskAssignmentTest, "Shaman.Tribes.TaskAssignment",
-	EAutomationTestFlags::ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 bool FShamanTribeTaskAssignmentTest::RunTest(const FString& Parameters)
 {
 	using S = ETribeTaskState;
@@ -222,7 +222,7 @@ bool FShamanTribeTaskAssignmentTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FShamanTribeWorkerPoolTest, "Shaman.Tribes.WorkerPool",
-	EAutomationTestFlags::ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 bool FShamanTribeWorkerPoolTest::RunTest(const FString& Parameters)
 {
 	FSimFixture F(3);
@@ -264,7 +264,7 @@ bool FShamanTribeWorkerPoolTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FShamanTribeSettlementTest, "Shaman.Tribes.SettlementAnchor",
-	EAutomationTestFlags::ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 bool FShamanTribeSettlementTest::RunTest(const FString& Parameters)
 {
 	FTribeTestWorld W;

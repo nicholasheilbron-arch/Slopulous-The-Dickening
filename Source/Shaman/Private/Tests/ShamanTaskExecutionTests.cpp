@@ -101,7 +101,7 @@ namespace ShamanTaskExecTestsPrivate
 }
 using namespace ShamanTaskExecTestsPrivate;
 
-#define SHAMAN_TASK_TEST(Class, Name) IMPLEMENT_SIMPLE_AUTOMATION_TEST(Class, Name, EAutomationTestFlags::ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+#define SHAMAN_TASK_TEST(Class, Name) IMPLEMENT_SIMPLE_AUTOMATION_TEST(Class, Name, EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
 SHAMAN_TASK_TEST(FShamanTaskExecRulesTest, "Shaman.Tasks.ExecutionRules")
 bool FShamanTaskExecRulesTest::RunTest(const FString& Parameters)
@@ -114,8 +114,9 @@ bool FShamanTaskExecRulesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Executable kinds"), R::KindOf(MoveTo) == ETaskExecKind::MoveToLocation && R::KindOf(MoveToActor) == ETaskExecKind::MoveToActor
 		&& R::KindOf(Guard) == ETaskExecKind::Guard);
 	TestTrue(TEXT("Task.Debug stays bookkeeping-only"), R::KindOf(FExecFixture::Tag(TEXT("Task.Debug"))) == ETaskExecKind::None);
-	TestTrue(TEXT("Reserved tags are not executed"), R::KindOf(FExecFixture::Tag(TEXT("Task.Gather.Wood"))) == ETaskExecKind::None
-		&& R::KindOf(FExecFixture::Tag(TEXT("Task.Build"))) == ETaskExecKind::None && R::KindOf(FGameplayTag()) == ETaskExecKind::None);
+	// Slice 3 (3.1): Task.Gather.* became executable (Shaman.Economy.* covers it); Task.Build is still reserved.
+	TestTrue(TEXT("Reserved tags are not executed"), R::KindOf(FExecFixture::Tag(TEXT("Task.Build"))) == ETaskExecKind::None
+		&& R::KindOf(FGameplayTag()) == ETaskExecKind::None);
 
 	FTribeTaskExecutionConfig C;
 	FTribeTask Task;

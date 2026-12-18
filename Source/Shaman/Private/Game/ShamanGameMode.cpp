@@ -405,6 +405,54 @@ void AShamanGameMode::ShamanTribeReport()
 	}
 }
 
+void AShamanGameMode::ShamanEconomyReport()
+{
+	const UTribeSubsystem* Tribes = GetWorld()->GetSubsystem<UTribeSubsystem>();
+	if (!Tribes) return;
+	for (int32 Id = 0; Id < Tribes->GetNumTribes(); ++Id)
+	{
+		const UTribeComponent* TC = Tribes->GetTribeComponent(Id);
+		if (!TC) continue;
+		int32 Gathering = 0, Carrying = 0;
+		for (const UTribeMemberComponent* M : TC->GetFollowers())
+		{
+			if (M->GetSimState() == EUnitSimState::Gathering) ++Gathering;
+			if (M->IsCarrying()) ++Carrying;
+		}
+		const FString Msg = FString::Printf(TEXT("Tribe %d stockpile: %s   gathering %d, carrying %d"), Id, *TC->GetStockpile().ToString(), Gathering, Carrying);
+		UE_LOG(LogShaman, Log, TEXT("%s"), *Msg);
+		if (GEngine) GEngine->AddOnScreenDebugMessage(-1, 8.f, Tribes->GetTribeColor(Id).ToFColor(true), Msg);
+	}
+	int32 Nodes[4] = { 0, 0, 0, 0 }, Bundles[4] = { 0, 0, 0, 0 };
+	for (TActorIterator<AResourceNode> It(GetWorld()); It; ++It)
+	{
+		if (It->IsPendingKillPending()) continue;
+		const int32 T = FMath::Clamp((int32)It->GetResourceType(), 0, 3);
+		++Nodes[T];
+		Bundles[T] += It->Remaining;
+	}
+	const FString World = FString::Printf(TEXT("World nodes: wood %d (%d bundles), food %d (%d), stone %d (%d), ore %d (%d)"),
+		Nodes[(int32)EResourceType::Wood], Bundles[(int32)EResourceType::Wood], Nodes[(int32)EResourceType::Food], Bundles[(int32)EResourceType::Food],
+		Nodes[(int32)EResourceType::Stone], Bundles[(int32)EResourceType::Stone], Nodes[(int32)EResourceType::Ore], Bundles[(int32)EResourceType::Ore]);
+	UE_LOG(LogShaman, Log, TEXT("%s"), *World);
+	if (GEngine) GEngine->AddOnScreenDebugMessage(-1, 8.f, FColor::White, World);
+}
+
+void AShamanGameMode::ShamanGiveResources(int32 Wood, int32 Stone, int32 Ore, int32 Food)
+{
+	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	const APawn* Player = PC ? PC->GetPawn() : nullptr;
+	const int32 MyTribe = Player ? FShamanTargetRules::GetTribeOf(Player) : 0;
+	const UTribeSubsystem* Tribes = GetWorld()->GetSubsystem<UTribeSubsystem>();
+	UTribeComponent* TC = Tribes ? Tribes->GetTribeComponent(MyTribe) : nullptr;
+	if (!TC) return;
+	TC->AddResource(EResourceType::Wood, Wood, TEXT("Console"));
+	TC->AddResource(EResourceType::Stone, Stone, TEXT("Console"));
+	TC->AddResource(EResourceType::Ore, Ore, TEXT("Console"));
+	TC->AddResource(EResourceType::Food, Food, TEXT("Console"));
+	ShamanEconomyReport();
+}
+
 void AShamanGameMode::ShamanTaskTest(const FString& Action)
 {
 	UTribeSubsystem* Tribes = GetWorld()->GetSubsystem<UTribeSubsystem>();

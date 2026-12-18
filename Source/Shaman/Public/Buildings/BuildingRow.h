@@ -17,6 +17,8 @@ struct SHAMAN_API FBuildingRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 PopulationCapacity = 0;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bIsReincarnationSite = false;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bIsGatheringPoint = false;   // Campfire: interacting calls followers here
+	/** Braves bring gathered resources here (Slice 3 milestone 3.1). With none, the settlement anchor is used. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bIsResourceDropOff = false;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bTerrainLocked = false;      // spells may never modify terrain under it
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bInvulnerable = false;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MaxHealth = 500.f;

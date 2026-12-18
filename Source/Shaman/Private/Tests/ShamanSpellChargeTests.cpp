@@ -139,7 +139,7 @@ namespace ShamanSpellChargeTestsPrivate
 		Swarm(TEXT("Swarm")), Armageddon(TEXT("Armageddon"));
 }
 
-#define SHAMAN_CHARGE_TEST(Class, Name) IMPLEMENT_SIMPLE_AUTOMATION_TEST(Class, Name, EAutomationTestFlags::ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+#define SHAMAN_CHARGE_TEST(Class, Name) IMPLEMENT_SIMPLE_AUTOMATION_TEST(Class, Name, EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
 // 2, 3: right-click toggling; only learned, implemented, chargeable permanent spells can charge.
 SHAMAN_CHARGE_TEST(FShamanChargeToggleTest, "Shaman.Spells.Charges.ToggleCharging")

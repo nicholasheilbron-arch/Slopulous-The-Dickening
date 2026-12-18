@@ -81,7 +81,7 @@ namespace ShamanTerrainTestsPrivate
 }
 using namespace ShamanTerrainTestsPrivate;
 
-#define SHAMAN_TERRAIN_TEST(Class, Name) IMPLEMENT_SIMPLE_AUTOMATION_TEST(Class, Name, EAutomationTestFlags::ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+#define SHAMAN_TERRAIN_TEST(Class, Name) IMPLEMENT_SIMPLE_AUTOMATION_TEST(Class, Name, EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
 
 SHAMAN_TERRAIN_TEST(FShamanTerrainPlanetFrameTest, "Shaman.Terrain.PlanetCenterRadius")
 bool FShamanTerrainPlanetFrameTest::RunTest(const FString&)

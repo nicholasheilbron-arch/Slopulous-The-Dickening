@@ -5,6 +5,7 @@
 #include "GameFramework/Actor.h"
 #include "Engine/World.h"
 #include "Core/ShamanLog.h"
+#include "Game/ShamanGameData.h"
 
 UTribeComponent::UTribeComponent() { PrimaryComponentTick.bCanEverTick = false; }
 
@@ -14,6 +15,36 @@ void UTribeComponent::BeginPlay()
 	if (TribeId < 0) return; // -1 is reserved for unaligned units (Wildmen); such a component stays inactive
 	if (UTribeRegistrySubsystem* R = UTribeRegistrySubsystem::Get(this)) R->RegisterTribe(this);
 	NotifyChanged();
+	// Slice 3: every tribe starts with the configured stockpile (nothing by default).
+	const FResourceCost& Start = UShamanGameData::Get(this)->Economy.StartingStockpile;
+	const EResourceType All[] = { EResourceType::Wood, EResourceType::Food, EResourceType::Stone, EResourceType::Ore };
+	for (EResourceType T : All) AddResource(T, Start.Get(T), TEXT("StartingStockpile"));
+}
+
+int32 UTribeComponent::AddResource(EResourceType Type, int32 Amount, FName Source)
+{
+	const int32 Added = Stockpile.Add(Type, Amount);
+	if (Added <= 0) return 0;
+	UE_LOG(LogShaman, Log, TEXT("[Economy] tribe %d +%d %s (%s): %s"), TribeId, Added, FGatherRules::ResourceName(Type),
+		Source.IsNone() ? TEXT("?") : *Source.ToString(), *Stockpile.ToString());
+	OnStockpileChanged.Broadcast(TribeId, Type, Stockpile.Get(Type));
+	return Added;
+}
+
+bool UTribeComponent::SpendResources(const FResourceCost& Cost, FName Reason)
+{
+	if (!Stockpile.Spend(Cost))
+	{
+		UE_LOG(LogShaman, Log, TEXT("[Economy] tribe %d cannot afford %s (%s): has %s"), TribeId, *Cost.ToString(),
+			Reason.IsNone() ? TEXT("?") : *Reason.ToString(), *Stockpile.ToString());
+		return false;
+	}
+	UE_LOG(LogShaman, Log, TEXT("[Economy] tribe %d spent %s (%s): %s"), TribeId, *Cost.ToString(),
+		Reason.IsNone() ? TEXT("?") : *Reason.ToString(), *Stockpile.ToString());
+	const EResourceType All[] = { EResourceType::Wood, EResourceType::Food, EResourceType::Stone, EResourceType::Ore };
+	for (EResourceType T : All)
+		if (Cost.Get(T) > 0) OnStockpileChanged.Broadcast(TribeId, T, Stockpile.Get(T));
+	return true;
 }
 
 void UTribeComponent::EndPlay(const EEndPlayReason::Type Reason)

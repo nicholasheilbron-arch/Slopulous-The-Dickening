@@ -147,3 +147,10 @@ FText AResourceNode::GetInteractionText(const AActor*) const
 }
 
 #undef LOCTEXT_NAMESPACE
+
+void AResourceNode::PostLoadSaveState(const FShamanSaveContext& Ctx)
+{
+	Remaining = FMath::Clamp(Remaining, 0, GetMaxAmount());
+	UpdateVisual();
+	UpdateRegrowTimer();
+}

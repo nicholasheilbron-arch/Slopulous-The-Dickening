@@ -65,6 +65,18 @@ public:
 	/** Developer test: moves the player's Brave nearest to the player into tribe NewTribeId (membership transfer). */
 	UFUNCTION(Exec) void ShamanTribeTransfer(int32 NewTribeId);
 
+	// ---- Save system (F2) ----------------------------------------------------------------------------------------
+	/** Saves the game to a slot (default "Quick"), e.g. "ShamanSave" or "ShamanSave Before_Raid". */
+	UFUNCTION(Exec) void ShamanSave(const FString& Slot);
+	/** Loads a slot written by ShamanSave (default "Quick"). */
+	UFUNCTION(Exec) void ShamanLoad(const FString& Slot);
+	/** False (with a reason) where this GameMode can't save yet. */
+	virtual bool SupportsSaveGame(FString& OutWhy) const { return true; }
+	/** Rebuilds the world from all five seeds (a save's world), unlike ShamanRegenerate, which derives four of them. */
+	void RegenerateWorldFromSeeds(const FWorldSeeds& Seeds);
+	/** Actors the save system respawned, so a later regenerate clears them with the rest of the world. */
+	void TrackSpawnedActor(AActor* Actor) { if (Actor) SpawnedActors.Add(Actor); }
+
 	/** Per-unit tribe simulation labels (tribe, state, task, priority, target, availability). Debug mode only. */
 	void DrawTribeSimDebug() const;
 
@@ -96,4 +108,5 @@ protected:
 	TWeakObjectPtr<AActor> DebugTargetActor;                 // ShamanTaskTest Marker / MoveActor / DestroyTarget
 	int32 SeedOverride = 0;
 	bool bHasSeedOverride = false;
+	TOptional<FWorldSeeds> FullSeedOverride; // RegenerateWorldFromSeeds; wins over SeedOverride
 };

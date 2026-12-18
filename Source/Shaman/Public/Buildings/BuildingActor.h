@@ -2,6 +2,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Core/ShamanInterfaces.h"
+#include "Save/ShamanSaveable.h"
 #include "Buildings/BuildingRow.h"
 #include "BuildingActor.generated.h"
 
@@ -12,7 +13,8 @@ class UStaticMeshComponent;
  * not subclasses. Spawn deferred, set BuildingId + TribeId, then finish spawning.
  */
 UCLASS()
-class SHAMAN_API ABuildingActor : public AActor, public ITribeOwned, public IShamanInteractable, public IShamanDamageReceiver
+class SHAMAN_API ABuildingActor : public AActor, public ITribeOwned, public IShamanInteractable, public IShamanDamageReceiver,
+	public IShamanSaveable
 {
 	GENERATED_BODY()
 public:
@@ -34,6 +36,10 @@ public:
 
 	// ITribeOwned
 	virtual int32 GetTribeId() const override { return TribeId; }
+	// IShamanSaveable (F2): identity = BuildingId + tribe. No other building state exists yet (damage, construction
+	// progress and occupants arrive with 3.2 Construction).
+	virtual void SerializeSaveIdentity(FArchive& Ar) override { Ar << BuildingId; Ar << TribeId; }
+	virtual void SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx) override {}
 	// IShamanInteractable
 	virtual FText GetInteractionText(const AActor* Interactor) const override;
 	virtual void Interact(AActor* Interactor) override;

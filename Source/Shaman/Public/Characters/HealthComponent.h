@@ -1,6 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "Save/ShamanSaveable.h"
 #include "HealthComponent.generated.h"
 
 class UDamageType;
@@ -12,10 +13,13 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnDied, AActor*, Killer, AControll
 /** Health for any actor. Listens to the owner's OnTakeAnyDamage, so every existing damage source
  *  (UGameplayStatics::ApplyDamage from Blast, melee, drowning) works without knowing about this component. */
 UCLASS(ClassGroup=(Shaman), meta=(BlueprintSpawnableComponent))
-class SHAMAN_API UHealthComponent : public UActorComponent
+class SHAMAN_API UHealthComponent : public UActorComponent, public IShamanSaveable
 {
 	GENERATED_BODY()
 public:
+	// IShamanSaveable (F2): current and max health. Death itself is replayed by the owning unit.
+	virtual void SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx) override { Ar << MaxHealth; Ar << Health; }
+	virtual void PostLoadSaveState(const FShamanSaveContext& Ctx) override { OnHealthChanged.Broadcast(Health, MaxHealth, 0.f); }
 	UHealthComponent();
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MaxHealth = 100.f;

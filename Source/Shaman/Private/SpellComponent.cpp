@@ -420,3 +420,59 @@ bool USpellComponent::CastSpell(FName SpellId, FVector AimTarget)
 	else if (Row->bSuperSpell && --SpellCharges.FindOrAdd(SpellId) <= 0) { SpellCharges.Remove(SpellId); KnownSpellIds.Remove(SpellId); }
 	return true;
 }
+
+// --------------------------------------------------------------------------------------------------------
+// Save system (F2)
+
+void USpellComponent::SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx)
+{
+	Ar << Mana;
+	Ar << TemporaryModifier;
+	Ar << KnownSpellIds;
+	Ar << SpellCharges;
+	Ar << MapSpellIds;
+	Ar << ChargeTimeAccumulator;
+
+	// Charge states field by field (only the persistent ones; LastManaPerSecond is a per-step readout).
+	int32 NumStates = ChargeStates.Num();
+	Ar << NumStates;
+	if (Ar.IsSaving())
+	{
+		for (TPair<FName, FSpellChargeState>& P : ChargeStates)
+		{
+			Ar << P.Key;
+			Ar << P.Value.bPermanent << P.Value.bCharging << P.Value.StoredCharges << P.Value.ProgressMana;
+		}
+	}
+	else
+	{
+		ChargeStates.Reset();
+		for (int32 I = 0; I < NumStates; ++I)
+		{
+			FName Id;
+			FSpellChargeState S;
+			Ar << Id;
+			Ar << S.bPermanent << S.bCharging << S.StoredCharges << S.ProgressMana;
+			ChargeStates.Add(Id, S);
+		}
+	}
+
+	// Cooldowns as time left: world time restarts with every session.
+	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	TMap<FName, float> Left;
+	if (Ar.IsSaving())
+		for (const TPair<FName, double>& P : CooldownEnd)
+			if (P.Value > Now) Left.Add(P.Key, (float)(P.Value - Now));
+	Ar << Left;
+	if (Ar.IsLoading())
+	{
+		CooldownEnd.Reset();
+		for (const TPair<FName, float>& P : Left) CooldownEnd.Add(P.Key, Now + P.Value);
+	}
+}
+
+void USpellComponent::PostLoadSaveState(const FShamanSaveContext& Ctx)
+{
+	Mana = FMath::Clamp(Mana, 0.f, MaxMana);
+	NotifySpellbookChanged(NAME_None); // HUD and the Shaman's selection refresh from the loaded spellbook
+}

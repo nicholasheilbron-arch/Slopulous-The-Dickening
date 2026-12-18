@@ -1,6 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "Save/ShamanSaveable.h"
 #include "TribeTypes.h"
 #include "ShamanTypes.h"
 #include "Tribes/TribeTaskTypes.h"
@@ -19,10 +20,16 @@ DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnMemberTaskStateChanged, UTribeMemberCo
  * the Shaman (Kind = Shaman) and buildings (Kind = Building). Targeting never looks at class names or collision channels.
  */
 UCLASS(ClassGroup=(Shaman), meta=(BlueprintSpawnableComponent))
-class SHAMAN_API UTribeMemberComponent : public UActorComponent
+class SHAMAN_API UTribeMemberComponent : public UActorComponent, public IShamanSaveable
 {
 	GENERATED_BODY()
 public:
+	// IShamanSaveable (F2): conversion flags and the carried bundle. Tribe and kind come from the unit's identity;
+	// task state is not saved yet (the unit is idle after a load).
+	virtual void SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx) override
+	{
+		Ar << bConvertible; Ar << PopulationCost; SerializeSaveEnum(Ar, CarriedType); Ar << CarriedAmount;
+	}
 	UTribeMemberComponent();
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tribe") int32 TribeId = ShamanTribes::NoTribe;

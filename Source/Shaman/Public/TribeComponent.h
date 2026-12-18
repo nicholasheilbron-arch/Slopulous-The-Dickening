@@ -1,6 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "Save/ShamanSaveable.h"
 #include "TribeTypes.h"
 #include "Tribes/TribeTaskTypes.h"
 #include "Tribes/TribeEconomy.h"
@@ -27,10 +28,14 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnTribeStockpileChanged, int32, 
  * Housing, growth, happiness etc. arrive with later Slice 3 milestones.
  */
 UCLASS(ClassGroup=(Shaman), meta=(BlueprintSpawnableComponent))
-class SHAMAN_API UTribeComponent : public UActorComponent
+class SHAMAN_API UTribeComponent : public UActorComponent, public IShamanSaveable
 {
 	GENERATED_BODY()
 public:
+	// IShamanSaveable (F2): stockpile and the task id counter. Open tasks are dropped on load (their units were
+	// respawned); task persistence is a follow-up.
+	virtual void SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx) override;
+	virtual void PostLoadSaveState(const FShamanSaveContext& Ctx) override;
 	UTribeComponent();
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tribe") int32 TribeId = 0;

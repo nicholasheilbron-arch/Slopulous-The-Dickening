@@ -447,3 +447,24 @@ void AShamanCharacter::ShamanSpellDump()
 	for (const FName& Id : Spells->GetMapSpellIds())
 		UE_LOG(LogShaman, Log, TEXT("[Spells]   on this map: %s%s"), *Id.ToString(), Spells->IsPermanentSpell(Id) ? TEXT(" (learned)") : TEXT(" (undiscovered)"));
 }
+
+// --------------------------------------------------------------------------------------------------------
+// Save system (F2)
+
+void AShamanCharacter::SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx)
+{
+	Super::SerializeSaveState(Ar, Ctx);
+	FName Selected = Ar.IsSaving() ? GetSelectedSpellId() : NAME_None;
+	Ar << Selected;
+	if (Ar.IsLoading()) LoadedSelectedSpellId = Selected;
+}
+
+void AShamanCharacter::PostLoadSaveState(const FShamanSaveContext& Ctx)
+{
+	// Components (the spellbook) are post-loaded before their actor, so KnownSpellIds is final here.
+	const int32 I = LoadedSelectedSpellId.IsNone() ? INDEX_NONE : Spells->KnownSpellIds.IndexOfByKey(LoadedSelectedSpellId);
+	SelectedSpellIndex = I != INDEX_NONE ? I : FMath::Clamp(SelectedSpellIndex, 0, FMath::Max(0, Spells->KnownSpellIds.Num() - 1));
+	LoadedSelectedSpellId = NAME_None;
+	CacheSelectedSpell();
+	Super::PostLoadSaveState(Ctx);
+}

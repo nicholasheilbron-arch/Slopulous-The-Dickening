@@ -2,6 +2,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Core/ShamanInterfaces.h"
+#include "Save/ShamanSaveable.h"
 #include "World/ResourceRow.h"
 #include "ResourceNode.generated.h"
 
@@ -17,7 +18,7 @@ class UTribeMemberComponent;
  * Gathering itself (walking, working, carrying home) is the unit's task executor (FUnitTaskExecutor, Task.Gather.*).
  */
 UCLASS()
-class SHAMAN_API AResourceNode : public AActor, public IShamanInteractable
+class SHAMAN_API AResourceNode : public AActor, public IShamanInteractable, public IShamanSaveable
 {
 	GENERATED_BODY()
 public:
@@ -56,6 +57,10 @@ public:
 
 	virtual FText GetInteractionText(const AActor* Interactor) const override;
 	virtual void Interact(AActor* Interactor) override {}
+	// IShamanSaveable (F2): identity = ResourceId; state = bundles left. Regrowth restarts its interval on load.
+	virtual void SerializeSaveIdentity(FArchive& Ar) override { Ar << ResourceId; }
+	virtual void SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx) override { Ar << Remaining; }
+	virtual void PostLoadSaveState(const FShamanSaveContext& Ctx) override;
 
 protected:
 	virtual void BeginPlay() override;

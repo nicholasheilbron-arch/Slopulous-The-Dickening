@@ -5,6 +5,7 @@
 #include "GameplayTagAssetInterface.h"
 #include "Characters/UnitRow.h"
 #include "TribeTypes.h"
+#include "Save/ShamanSaveable.h"
 #include "ShamanUnitBase.generated.h"
 
 class UHealthComponent;
@@ -22,7 +23,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnMeleeAttack, AActor*, Target);
  */
 UCLASS()
 class SHAMAN_API AShamanUnitBase : public ACharacter, public ITribeOwned, public IShamanInteractable,
-	public IShamanDamageReceiver, public ISpellTarget, public IGameplayTagAssetInterface
+	public IShamanDamageReceiver, public ISpellTarget, public IGameplayTagAssetInterface, public IShamanSaveable
 {
 	GENERATED_BODY()
 public:
@@ -101,6 +102,13 @@ public:
 	virtual bool IsAlive() const override;
 	// IGameplayTagAssetInterface: Faction.*, Unit.*, State.Dead / State.Ragdoll / State.InWater (derived, not stored)
 	virtual void GetOwnedGameplayTags(FGameplayTagContainer& TagContainer) const override;
+	// IShamanSaveable (F2): identity = UnitId + tribe; state = standing orders and alive/dead. Follower corpses aren't saved;
+	// a dead Shaman is (its corpse stays until rebirth) and is killed again on load with the saved rebirth time.
+	virtual bool ShouldSave() const override;
+	virtual int32 GetSaveSpawnPhase() const override;
+	virtual void SerializeSaveIdentity(FArchive& Ar) override;
+	virtual void SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx) override;
+	virtual void PostLoadSaveState(const FShamanSaveContext& Ctx) override;
 
 protected:
 	virtual void BeginPlay() override;
@@ -132,6 +140,7 @@ protected:
 	double LastMeleeTime = -1000.0;
 	float DrownTimer = 0.f;
 	FTransform PlaceholderRestTransform;
+	bool bLoadedDead = false; // save restore: replay the death in PostLoadSaveState
 
 	UPROPERTY() UStaticMesh* PlaceholderMesh = nullptr;
 };

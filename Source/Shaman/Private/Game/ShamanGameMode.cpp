@@ -22,6 +22,7 @@
 #include "UI/ShamanHUD.h"
 #include "Core/ShamanDebug.h"
 #include "Core/ShamanLog.h"
+#include "Save/ShamanSaveSubsystem.h"
 #include "ProceduralMeshComponent.h"
 #include "Engine/DataTable.h"
 #include "SpellRow.h"
@@ -82,7 +83,11 @@ void AShamanGameMode::EnsureWorldGenerated()
 	ResolveGameData();
 
 	FWorldSeeds Seeds = ActiveData->Seeds;
-	if (bHasSeedOverride)
+	if (FullSeedOverride.IsSet())
+	{
+		Seeds = FullSeedOverride.GetValue(); // a save's world: all five seeds as they were
+	}
+	else if (bHasSeedOverride)
 	{
 		Seeds = FWorldSeeds(); // sub-seeds re-derived from the override
 		Seeds.WorldSeed = SeedOverride;
@@ -290,7 +295,36 @@ void AShamanGameMode::DestroyWorld()
 
 void AShamanGameMode::ShamanRegenerate(int32 Seed)
 {
+	FullSeedOverride.Reset();
 	RegenerateWorld(Seed);
+}
+
+void AShamanGameMode::RegenerateWorldFromSeeds(const FWorldSeeds& Seeds)
+{
+	FullSeedOverride = Seeds;
+	RegenerateWorld(Seeds.WorldSeed);
+}
+
+void AShamanGameMode::ShamanSave(const FString& Slot)
+{
+	const FString Name = Slot.IsEmpty() ? FString(UShamanSaveSubsystem::DefaultSlot) : Slot;
+	FString Error;
+	UShamanSaveSubsystem* Saves = UShamanSaveSubsystem::Get(this);
+	const bool bOk = Saves && Saves->SaveToSlot(Name, &Error);
+	const FString Msg = bOk ? FString::Printf(TEXT("Saved to '%s'."), *Name) : FString::Printf(TEXT("Save failed: %s"), *Error);
+	UE_LOG(LogShaman, Log, TEXT("%s"), *Msg);
+	if (GEngine) GEngine->AddOnScreenDebugMessage(-1, 4.f, bOk ? FColor::Green : FColor::Red, Msg);
+}
+
+void AShamanGameMode::ShamanLoad(const FString& Slot)
+{
+	const FString Name = Slot.IsEmpty() ? FString(UShamanSaveSubsystem::DefaultSlot) : Slot;
+	FString Error;
+	UShamanSaveSubsystem* Saves = UShamanSaveSubsystem::Get(this);
+	const bool bOk = Saves && Saves->LoadFromSlot(Name, &Error);
+	const FString Msg = bOk ? FString::Printf(TEXT("Loaded '%s'."), *Name) : FString::Printf(TEXT("Load failed: %s"), *Error);
+	UE_LOG(LogShaman, Log, TEXT("%s"), *Msg);
+	if (GEngine) GEngine->AddOnScreenDebugMessage(-1, 4.f, bOk ? FColor::Green : FColor::Red, Msg);
 }
 
 void AShamanGameMode::RegenerateWorld(int32 Seed)

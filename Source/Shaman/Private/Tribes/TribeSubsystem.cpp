@@ -1,4 +1,5 @@
 #include "Tribes/TribeSubsystem.h"
+#include "Save/ShamanSaveGame.h"
 #include "Characters/ShamanUnitBase.h"
 #include "Buildings/BuildingActor.h"
 #include "TribeComponent.h"
@@ -162,7 +163,12 @@ void UTribeSubsystem::ResolveShamanDeath(int32 TribeId)
 	if (!bPlayer && !Rebirth.bEnemyShamansReincarnate) { EliminateTribe(*T, TEXT("enemy reincarnation disabled")); return; }
 	if (!bPlayer && Followers == 0) { EliminateTribe(*T, TEXT("Shaman died with 0 followers")); return; }
 
-	const float Delay = ComputeRebirthTime(Rebirth, Followers);
+	float Delay = ComputeRebirthTime(Rebirth, Followers);
+	if (T->RestoredRebirthDelay >= 0.f) // death replayed by a save restore: keep the saved time left
+	{
+		Delay = FMath::Max(T->RestoredRebirthDelay, KINDA_SMALL_NUMBER);
+		T->RestoredRebirthDelay = -1.f;
+	}
 	T->RebirthAt = GetWorld()->GetTimeSeconds() + Delay;
 	FTimerDelegate D = FTimerDelegate::CreateUObject(this, &UTribeSubsystem::DoRebirth, T->TribeId);
 	GetWorld()->GetTimerManager().SetTimer(T->RebirthTimer, D, Delay, false);
@@ -206,6 +212,39 @@ void UTribeSubsystem::CheckLevelWon()
 	bLevelWon = true;
 	UE_LOG(LogShaman, Log, TEXT("Level won: all %d enemy tribe(s) eliminated."), Enemies);
 	OnLevelWon.Broadcast();
+}
+
+void UTribeSubsystem::GetSaveStates(TArray<FShamanSavedTribe>& Out, bool& bOutLevelWon) const
+{
+	Out.Reset();
+	for (const FTribeState& T : Tribes)
+	{
+		FShamanSavedTribe& S = Out.AddDefaulted_GetRef();
+		S.TribeId = T.TribeId;
+		S.bEliminated = T.bShamanEliminated;
+		S.RebirthRemaining = GetRebirthRemaining(T.TribeId);
+	}
+	bOutLevelWon = bLevelWon;
+}
+
+void UTribeSubsystem::RestoreSaveStates(const TArray<FShamanSavedTribe>& States, bool bInLevelWon)
+{
+	FTimerManager& TM = GetWorld()->GetTimerManager();
+	for (FTribeState& T : Tribes)
+	{
+		TM.ClearTimer(T.RebirthTimer);
+		TM.ClearTimer(T.DeathCheckTimer);
+		T.RebirthAt = -1.0;
+		T.RestoredRebirthDelay = -1.f;
+		T.bShamanEliminated = false;
+	}
+	for (const FShamanSavedTribe& S : States)
+		if (FTribeState* T = Find(S.TribeId))
+		{
+			T->bShamanEliminated = S.bEliminated;
+			T->RestoredRebirthDelay = S.bEliminated ? -1.f : S.RebirthRemaining;
+		}
+	bLevelWon = bInLevelWon; // no broadcast: a loaded win is not a new win
 }
 
 void UTribeSubsystem::DoRebirth(int32 TribeId)

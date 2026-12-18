@@ -1,0 +1,42 @@
+#pragma once
+#include "CoreMinimal.h"
+#include "Subsystems/WorldSubsystem.h"
+#include "ShamanSaveSubsystem.generated.h"
+
+class UShamanSaveGame;
+
+/**
+ * Captures and restores the gameplay state of a world (F2 save system).
+ *
+ * Capture: world seeds, every actor implementing IShamanSaveable (and its saveable components), tribe flags and
+ * rebirth timers. Refused while the player's Shaman is dead, or on a GameMode that doesn't support saves.
+ *
+ * Restore: regenerates the world if the seeds differ, destroys every saveable actor except the player's pawn,
+ * respawns the saved ones (buildings and world objects, then Shamans, then other units), loads their state,
+ * resolves actor references, restores tribe flags and pending rebirths, and finally moves the player's Shaman.
+ *
+ * Not saved yet (see Handoffs/SHAMAN_F2_Save_System.md): in-flight tribe tasks (Braves resume idle), projectiles,
+ * ragdolls, planet terrain edits.
+ */
+UCLASS()
+class SHAMAN_API UShamanSaveSubsystem : public UWorldSubsystem
+{
+	GENERATED_BODY()
+public:
+	/** Version 1: first format (F2). */
+	static constexpr int32 CurrentVersion = 1;
+	static const TCHAR* DefaultSlot;
+
+	static UShamanSaveSubsystem* Get(const UObject* WorldContext);
+
+	/** Builds a save of the current world. Null on failure, with the reason in OutError. */
+	UShamanSaveGame* CaptureWorld(FString* OutError = nullptr);
+	/** Replaces the current world state with Save. False on failure, with the reason in OutError. */
+	bool RestoreWorld(const UShamanSaveGame* Save, FString* OutError = nullptr);
+
+	bool SaveToSlot(const FString& Slot, FString* OutError = nullptr);
+	bool LoadFromSlot(const FString& Slot, FString* OutError = nullptr);
+
+private:
+	AActor* GetPlayerPawn() const;
+};

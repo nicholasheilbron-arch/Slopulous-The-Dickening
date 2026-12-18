@@ -569,3 +569,48 @@ void AShamanUnitBase::GetOwnedGameplayTags(FGameplayTagContainer& TagContainer) 
 }
 
 #undef LOCTEXT_NAMESPACE
+
+// --------------------------------------------------------------------------------------------------------
+// Save system (F2)
+
+bool AShamanUnitBase::ShouldSave() const
+{
+	return IsShaman() || IsAlive(); // follower corpses are cosmetic; a Shaman's corpse waits for rebirth
+}
+
+int32 AShamanUnitBase::GetSaveSpawnPhase() const
+{
+	return IsShaman() ? 1 : 2; // Shamans own the tribe roster, so they exist before followers register
+}
+
+void AShamanUnitBase::SerializeSaveIdentity(FArchive& Ar)
+{
+	if (Ar.IsSaving()) TribeId = GetTribeId(); // the live tribe (conversion changes it)
+	Ar << UnitId;
+	Ar << TribeId;
+}
+
+void AShamanUnitBase::SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx)
+{
+	bool bDead = Ar.IsSaving() ? !IsAlive() : false;
+	Ar << bDead;
+	SerializeSaveEnum(Ar, Order);
+	Ar << OrderLocation;
+	Ctx.SerializeActorRef(Ar, OrderTarget);
+	Ar << GuardRadius;
+	Ar << GuardSlot;
+	Ar << GuardSlotCount;
+	Ar << PatrolPoints;
+	Ar << PatrolIndex;
+	Ar << HomeLocation;
+	if (Ar.IsLoading()) bLoadedDead = bDead;
+}
+
+void AShamanUnitBase::PostLoadSaveState(const FShamanSaveContext& Ctx)
+{
+	if (bLoadedDead)
+	{
+		bLoadedDead = false;
+		Health->Kill(nullptr); // the normal death path; the tribe subsystem applies the saved rebirth time
+	}
+}

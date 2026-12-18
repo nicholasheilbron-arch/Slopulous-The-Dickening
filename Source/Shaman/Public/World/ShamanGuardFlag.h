@@ -2,6 +2,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Core/ShamanInterfaces.h"
+#include "Save/ShamanSaveable.h"
 #include "ShamanGuardFlag.generated.h"
 
 class UStaticMeshComponent;
@@ -16,7 +17,7 @@ class UStaticMesh;
  * damage receiver and not a building.
  */
 UCLASS()
-class SHAMAN_API AShamanGuardFlag : public AActor, public ITribeOwned
+class SHAMAN_API AShamanGuardFlag : public AActor, public ITribeOwned, public IShamanSaveable
 {
 	GENERATED_BODY()
 public:
@@ -37,6 +38,10 @@ public:
 
 	// ITribeOwned
 	virtual int32 GetTribeId() const override { return TribeId; }
+	// IShamanSaveable (F2): identity = tribe and size (BeginPlay builds the flag from them). Units guarding it
+	// reference it through their saved OrderTarget.
+	virtual void SerializeSaveIdentity(FArchive& Ar) override { Ar << TribeId; Ar << Height; Ar << GuardRadius; }
+	virtual void SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx) override {}
 
 protected:
 	virtual void BeginPlay() override;

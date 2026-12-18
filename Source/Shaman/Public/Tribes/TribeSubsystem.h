@@ -8,6 +8,7 @@ class AShamanUnitBase;
 class ABuildingActor;
 class UTribeComponent;
 class UTribeMemberComponent;
+struct FShamanSavedTribe;
 
 /**
  * Where a tribe lives. Phase 2.1 only records anchors from the buildings that already exist; storage, food sources,
@@ -31,6 +32,7 @@ struct FTribeState
 	TWeakObjectPtr<ABuildingActor> Circle;
 	FTribeSettlement Settlement;
 	double RebirthAt = -1.0;                              // world time of pending rebirth, -1 = none
+	float RestoredRebirthDelay = -1.f;                    // save restore: next death check uses this delay once
 	bool bShamanEliminated = false;
 	FTimerHandle RebirthTimer;
 	FTimerHandle DeathCheckTimer;
@@ -100,6 +102,13 @@ public:
 	UPROPERTY(BlueprintAssignable) FOnLevelWon OnLevelWon;
 
 	static float ComputeRebirthTime(const FReincarnationConfig& Config, int32 Followers);
+
+	// ---- Save system (F2) ----
+	/** Per-tribe elimination and pending rebirth, plus the level-won flag. */
+	void GetSaveStates(TArray<FShamanSavedTribe>& Out, bool& bOutLevelWon) const;
+	/** Restores elimination flags and the level-won flag and cancels running rebirths. A tribe with RebirthRemaining
+	 *  >= 0 keeps that delay for its Shaman's next death check (the Shaman's own restore kills it). */
+	void RestoreSaveStates(const TArray<FShamanSavedTribe>& States, bool bInLevelWon);
 
 	UPROPERTY(BlueprintAssignable) FOnShamanEvent OnShamanDied;
 	UPROPERTY(BlueprintAssignable) FOnShamanEvent OnShamanReborn;

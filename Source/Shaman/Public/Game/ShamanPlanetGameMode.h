@@ -39,6 +39,8 @@ public:
 	virtual void StartPlay() override;
 	virtual void RestartPlayer(AController* NewPlayer) override;
 	virtual void Tick(float DeltaSeconds) override;
+	/** Planet saves need the terrain edit log in the save; not part of F2. */
+	virtual bool SupportsSaveGame(FString& OutWhy) const override { OutWhy = TEXT("planet maps can't be saved yet (terrain edits are not in the save format)"); return false; }
 
 	UFUNCTION(Exec) void ShamanTerrainRaise(float Radius, float Strength);
 	UFUNCTION(Exec) void ShamanTerrainLower(float Radius, float Strength);

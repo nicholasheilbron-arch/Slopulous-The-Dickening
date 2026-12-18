@@ -286,3 +286,25 @@ int32 UTribeComponent::GetOpenTaskCount() const
 	for (const TPair<int32, FTribeTask>& P : Tasks) if (P.Value.IsOpen()) ++N;
 	return N;
 }
+
+// --------------------------------------------------------------------------------------------------------
+// Save system (F2)
+
+void UTribeComponent::SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx)
+{
+	Ar << Stockpile.Wood << Stockpile.Food << Stockpile.Stone << Stockpile.Ore;
+	Ar << NextTaskId;
+	if (Ar.IsLoading())
+	{
+		// The units that held these tasks were destroyed and respawned by the restore. Drop the tasks quietly.
+		Tasks.Reset();
+		EndedTaskOrder.Reset();
+	}
+}
+
+void UTribeComponent::PostLoadSaveState(const FShamanSaveContext& Ctx)
+{
+	for (EResourceType T : {EResourceType::Wood, EResourceType::Food, EResourceType::Stone, EResourceType::Ore})
+		OnStockpileChanged.Broadcast(TribeId, T, Stockpile.Get(T));
+	NotifyChanged();
+}

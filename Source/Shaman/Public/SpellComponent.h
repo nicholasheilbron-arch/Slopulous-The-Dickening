@@ -1,6 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "Save/ShamanSaveable.h"
 #include "SpellRow.h"
 #include "Tribes/TribeMana.h"
 #include "SpellComponent.generated.h"
@@ -65,10 +66,13 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FOnSpellbookChanged, FName /*SpellId (None =
  *  before.
  */
 UCLASS(ClassGroup=(Shaman), meta=(BlueprintSpawnableComponent))
-class SHAMAN_API USpellComponent : public UActorComponent
+class SHAMAN_API USpellComponent : public UActorComponent, public IShamanSaveable
 {
 	GENERATED_BODY()
 public:
+	// IShamanSaveable (F2): mana, spellbook, charges, charging toggles, map spells and cooldowns (as time left).
+	virtual void SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx) override;
+	virtual void PostLoadSaveState(const FShamanSaveContext& Ctx) override;
 	USpellComponent();
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) UDataTable* SpellTable = nullptr;       // rows of FSpellRow

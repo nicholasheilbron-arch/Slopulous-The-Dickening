@@ -49,6 +49,9 @@ public:
 	UFUNCTION(BlueprintCallable) bool SelectSpell(FName SpellId);
 
 	virtual void Reincarnate(const FVector& Location, const FRotator& Rotation) override;
+	// IShamanSaveable (F2): adds the selected spell (by id, so a reordered spellbook keeps the same spell).
+	virtual void SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx) override;
+	virtual void PostLoadSaveState(const FShamanSaveContext& Ctx) override;
 
 	/** Console (playtests): ShamanLearnSpell Convert */
 	UFUNCTION(Exec) void ShamanLearnSpell(FName SpellId);
@@ -98,6 +101,7 @@ protected:
 	int32 SelectedSpellIndex = 0;
 	/** Selected spell by id, so the selection survives spells being added / removed from KnownSpellIds. */
 	FName SelectedSpellIdCache;
+	FName LoadedSelectedSpellId; // save restore: applied once the spellbook is loaded
 	void HandleSpellbookChanged(FName SpellId);
 	void CacheSelectedSpell();
 	bool bChargeDataMissing = false;

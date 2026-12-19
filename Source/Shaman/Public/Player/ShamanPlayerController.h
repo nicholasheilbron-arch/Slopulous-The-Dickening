@@ -11,16 +11,18 @@ class AShamanGuardFlag;
 class AResourceNode;
 class UShamanSelectionComponent;
 class UInputComponent;
+class UEnhancedInputComponent;
+class UInputMappingContext;
 
 /**
  * Hybrid controls (RTS milestone, Stage A). The controller always possesses the player Shaman (so reincarnation,
  * spells, HUD and every system that asks "who is the player's pawn" are unchanged); the control mode only decides
  * the view target and which input layer is active:
- *   - RTS (default at start): view through AShamanRTSCamera; an RTS input layer (pushed, bBlockInput) takes all keys,
- *     so the Shaman's own bindings (WASD, mouse look, cast, melee, interact) never fire. Mouse cursor shown.
- *   - Shaman: the RTS layer is popped; the Shaman's Phase 1 bindings work exactly as before.
- * Enter toggles (bound on the RTS layer and on the controller's own layer; only one is ever active, so one press
- * toggles once). Keys held during a switch are flushed so nothing carries over.
+ *   - RTS (default at start): view through AShamanRTSCamera; the IMC_RTS mapping context is active and IMC_Shaman is
+ *     not, so the Shaman's own bindings (WASD, mouse look, cast, melee, interact) never fire. Mouse cursor shown.
+ *   - Shaman: IMC_Shaman replaces IMC_RTS; the Shaman's Phase 1 bindings work exactly as before.
+ * Enter (toggle) and F3 (debug overlay) are in IMC_Global, active in both modes (UShamanInputConfig, F3 milestone).
+ * Keys held during a switch are flushed so nothing carries over.
  *
  * RTS keys: LMB click select / drag box (Shift adds), RMB command (ground: move there and hold; your Shaman, a guard
  * flag or one of your buildings: the selected Braves walk circles around it and guard it), G guard the Shaman,
@@ -46,6 +48,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Controls") EShamanControlMode GetControlMode() const { return Mode; }
 	UFUNCTION(BlueprintCallable, Category="Controls") void SetControlMode(EShamanControlMode NewMode);
 	UFUNCTION(BlueprintCallable, Category="Controls") void ToggleControlMode();
+	/** Binds the global and RTS Enhanced Input actions to this controller. Public for tests. */
+	void BindControllerInput(UEnhancedInputComponent* Input);
+	/** Mapping contexts the current mode wants active (applied to the local player when there is one). */
+	const TArray<const UInputMappingContext*>& GetActiveInputContexts() const { return ActiveContexts; }
 	/** Console: ShamanControlMode (toggle). */
 	UFUNCTION(Exec) void ShamanControlMode();
 	/** Console: ShamanSelectionDump - logs the player tribe, roster and screen candidates ([SelectDiag]). */
@@ -125,6 +131,8 @@ protected:
 	bool IsOnVisibleSide(const FVector& WorldLocation) const;
 	void PlaceCameraAtStart();
 	void UpdateRTSInput(float DeltaTime);
+	/** Swaps the local player's mapping contexts to match Mode. */
+	void ApplyInputContexts();
 
 	// Input handlers
 	void OnToggleModePressed();
@@ -163,12 +171,11 @@ protected:
 	void OnClearSelection();
 	void OnToggleDebug();
 
-	UPROPERTY(Transient) UInputComponent* RTSInput = nullptr;
 	UPROPERTY(Transient) AShamanRTSCamera* RTSCamera = nullptr;
 
 	EShamanControlMode Mode = EShamanControlMode::RTS;
 	bool bModeInitialized = false;
-	bool bRTSInputPushed = false;
+	TArray<const UInputMappingContext*> ActiveContexts; // owned by the rooted UShamanInputConfig
 	bool bSelectPressed = false;
 	bool bDragging = false;
 	bool bOrbiting = false;

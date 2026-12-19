@@ -9,6 +9,8 @@ class USpellComponent;
 class UProgressionComponent;
 class UTribeComponent;
 class USpellEffectDispatcherComponent;
+class UEnhancedInputComponent;
+struct FInputActionValue;
 
 /**
  * The Shaman: a unit with spells, a third-person camera and player input. Enemy Shamans are the same class
@@ -74,6 +76,9 @@ public:
 	/** True when this Shaman should use spell charges but the spell table has no charge columns (HUD warning). */
 	bool IsSpellChargeDataMissing() const { return bChargeDataMissing; }
 
+	/** Binds the Shaman-mode Enhanced Input actions (UShamanInputConfig) to this Shaman. Public for tests. */
+	void BindShamanInput(UEnhancedInputComponent* Input);
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
@@ -95,7 +100,9 @@ protected:
 	void InputNextSpell();
 	void InputPrevSpell();
 	void InputRally();
-	void InputToggleDebug();
+	void OnMoveInput(const FInputActionValue& Value);
+	void OnLookInput(const FInputActionValue& Value);
+	void OnLookRateInput(const FInputActionValue& Value);
 	void UpdateFocus();
 
 	int32 SelectedSpellIndex = 0;

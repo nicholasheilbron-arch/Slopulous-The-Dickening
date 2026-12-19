@@ -10,7 +10,11 @@
 #include "Core/ShamanDebug.h"
 #include "Core/ShamanLog.h"
 #include "Components/CapsuleComponent.h"
-#include "Components/InputComponent.h"
+#include "EnhancedInputComponent.h"
+#include "EnhancedInputSubsystems.h"
+#include "InputMappingContext.h"
+#include "Engine/LocalPlayer.h"
+#include "Player/ShamanInputConfig.h"
 #include "Engine/World.h"
 #include "InputCoreTypes.h"
 #include "HAL/IConsoleManager.h"
@@ -88,16 +92,49 @@ void AShamanPlayerController::RefreshPlayerTribe()
 void AShamanPlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
-	// Controller layer (active in Shaman mode; blocked by the RTS layer in RTS mode).
-	InputComponent->BindKey(EKeys::Enter, IE_Pressed, this, &AShamanPlayerController::OnToggleModePressed);
+	if (UEnhancedInputComponent* EI = Cast<UEnhancedInputComponent>(InputComponent)) BindControllerInput(EI);
+	else UE_LOG(LogShaman, Error, TEXT("[Input] the controller input component is not an EnhancedInputComponent: set DefaultInputComponentClass in DefaultInput.ini"));
+	ApplyInputContexts(); // the local player exists now (SetupInputComponent runs from InitInputSystem)
 }
 
-static UInputComponent* MakeRTSInput(AShamanPlayerController* PC)
+void AShamanPlayerController::BindControllerInput(UEnhancedInputComponent* Input)
 {
-	UInputComponent* In = NewObject<UInputComponent>(PC, TEXT("ShamanRTSInput"));
-	In->bBlockInput = true; // the Shaman's bindings and the controller layer never see RTS-mode input
-	In->RegisterComponent();
-	return In;
+	// F3: the UE4 controller layer + RTS layer, 1:1. Pressed = Started, released = Completed. The mapping contexts
+	// decide which of these can fire: IMC_Global always, IMC_RTS only in RTS mode.
+	const UShamanInputConfig* In = UShamanInputConfig::Get();
+	Input->BindAction(In->ToggleMode, ETriggerEvent::Started, this, &AShamanPlayerController::OnToggleModePressed);
+	Input->BindAction(In->ToggleDebug, ETriggerEvent::Started, this, &AShamanPlayerController::OnToggleDebug);
+	Input->BindAction(In->RTSSelect, ETriggerEvent::Started, this, &AShamanPlayerController::OnSelectPressed);
+	Input->BindAction(In->RTSSelect, ETriggerEvent::Completed, this, &AShamanPlayerController::OnSelectReleased);
+	Input->BindAction(In->RTSCommand, ETriggerEvent::Started, this, &AShamanPlayerController::OnCommandPressed);
+	Input->BindAction(In->RTSGuardShaman, ETriggerEvent::Started, this, &AShamanPlayerController::OnGuardShamanPressed);
+	Input->BindAction(In->RTSPlaceFlag, ETriggerEvent::Started, this, &AShamanPlayerController::OnPlaceFlagPressed);
+	Input->BindAction(In->RTSRemoveFlag, ETriggerEvent::Started, this, &AShamanPlayerController::OnRemoveFlagPressed);
+	Input->BindAction(In->RTSOrbit, ETriggerEvent::Started, this, &AShamanPlayerController::OnOrbitPressed);
+	Input->BindAction(In->RTSOrbit, ETriggerEvent::Completed, this, &AShamanPlayerController::OnOrbitReleased);
+	Input->BindAction(In->RTSZoomIn, ETriggerEvent::Started, this, &AShamanPlayerController::OnZoomIn);
+	Input->BindAction(In->RTSZoomOut, ETriggerEvent::Started, this, &AShamanPlayerController::OnZoomOut);
+	Input->BindAction(In->RTSFocusSelection, ETriggerEvent::Started, this, &AShamanPlayerController::OnFocusSelection);
+	Input->BindAction(In->RTSFocusShaman, ETriggerEvent::Started, this, &AShamanPlayerController::OnFocusShaman);
+	Input->BindAction(In->RTSClearSelection, ETriggerEvent::Started, this, &AShamanPlayerController::OnClearSelection);
+	Input->BindActionValue(In->RTSPan);    // read every frame in UpdateRTSInput
+	Input->BindActionValue(In->RTSRotate);
+}
+
+void AShamanPlayerController::ApplyInputContexts()
+{
+	const UShamanInputConfig* In = UShamanInputConfig::Get();
+	TArray<const UInputMappingContext*> Wanted;
+	In->GetContextsForMode(Mode, Wanted);
+	ActiveContexts = Wanted;
+
+	const ULocalPlayer* LP = GetLocalPlayer();
+	UEnhancedInputLocalPlayerSubsystem* Sub = LP ? LP->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>() : nullptr;
+	if (!Sub) return; // tests and not-yet-initialised controllers: ActiveContexts still records the intent
+	for (const UInputMappingContext* Ctx : { In->GlobalContext.Get(), In->ShamanContext.Get(), In->RTSContext.Get() })
+		if (!Wanted.Contains(Ctx) && Sub->HasMappingContext(Ctx)) Sub->RemoveMappingContext(Ctx);
+	for (int32 i = 0; i < Wanted.Num(); ++i)
+		if (!Sub->HasMappingContext(Wanted[i])) Sub->AddMappingContext(Wanted[i], Wanted.Num() - i); // first = highest
 }
 
 void AShamanPlayerController::ApplyControlMode(bool bFirstTime, bool bFromPossess)
@@ -106,6 +143,7 @@ void AShamanPlayerController::ApplyControlMode(bool bFirstTime, bool bFromPosses
 	bOrbiting = false;
 	if (!bFirstTime && !bFromPossess && PlayerInput) FlushPressedKeys(); // nothing held during a switch carries over
 	const float Blend = (bFirstTime || bFromPossess) ? 0.f : CameraSettings.ModeBlendTime;
+	ApplyInputContexts(); // IMC_RTS or IMC_Shaman (+ IMC_Global)
 
 	if (Mode == EShamanControlMode::RTS)
 	{
@@ -114,28 +152,6 @@ void AShamanPlayerController::ApplyControlMode(bool bFirstTime, bool bFromPosses
 		else if (!bFromPossess) FocusCameraOnShaman();
 		RTSCamera->SetActorTickEnabled(true);
 		SetViewTargetWithBlend(RTSCamera, Blend);
-
-		if (!RTSInput)
-		{
-			RTSInput = MakeRTSInput(this);
-			RTSInput->BindKey(EKeys::Enter, IE_Pressed, this, &AShamanPlayerController::OnToggleModePressed);
-			RTSInput->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &AShamanPlayerController::OnSelectPressed);
-			RTSInput->BindKey(EKeys::LeftMouseButton, IE_Released, this, &AShamanPlayerController::OnSelectReleased);
-			RTSInput->BindKey(EKeys::RightMouseButton, IE_Pressed, this, &AShamanPlayerController::OnCommandPressed);
-			RTSInput->BindKey(EKeys::G, IE_Pressed, this, &AShamanPlayerController::OnGuardShamanPressed);
-			RTSInput->BindKey(EKeys::P, IE_Pressed, this, &AShamanPlayerController::OnPlaceFlagPressed);
-			RTSInput->BindKey(EKeys::Delete, IE_Pressed, this, &AShamanPlayerController::OnRemoveFlagPressed);
-			RTSInput->BindKey(EKeys::MiddleMouseButton, IE_Pressed, this, &AShamanPlayerController::OnOrbitPressed);
-			RTSInput->BindKey(EKeys::MiddleMouseButton, IE_Released, this, &AShamanPlayerController::OnOrbitReleased);
-			RTSInput->BindKey(EKeys::MouseScrollUp, IE_Pressed, this, &AShamanPlayerController::OnZoomIn);
-			RTSInput->BindKey(EKeys::MouseScrollDown, IE_Pressed, this, &AShamanPlayerController::OnZoomOut);
-			RTSInput->BindKey(EKeys::F, IE_Pressed, this, &AShamanPlayerController::OnFocusSelection);
-			RTSInput->BindKey(EKeys::Home, IE_Pressed, this, &AShamanPlayerController::OnFocusShaman);
-			RTSInput->BindKey(EKeys::Escape, IE_Pressed, this, &AShamanPlayerController::OnClearSelection);
-			RTSInput->BindKey(EKeys::BackSpace, IE_Pressed, this, &AShamanPlayerController::OnClearSelection);
-			RTSInput->BindKey(EKeys::F3, IE_Pressed, this, &AShamanPlayerController::OnToggleDebug);
-		}
-		if (!bRTSInputPushed) { PushInputComponent(RTSInput); bRTSInputPushed = true; }
 
 		bShowMouseCursor = true;
 		if (GetLocalPlayer())
@@ -148,7 +164,6 @@ void AShamanPlayerController::ApplyControlMode(bool bFirstTime, bool bFromPosses
 	}
 	else
 	{
-		if (RTSInput && bRTSInputPushed) { PopInputComponent(RTSInput); bRTSInputPushed = false; }
 		StopShamanMove(TEXT("player took direct control")); // WASD drives the Shaman now
 		CloseRoute();
 		if (RTSCamera) RTSCamera->SetActorTickEnabled(false);
@@ -188,7 +203,6 @@ void AShamanPlayerController::ShamanControlMode() { ToggleControlMode(); }
 
 void AShamanPlayerController::EndPlay(const EEndPlayReason::Type Reason)
 {
-	if (RTSInput && bRTSInputPushed) { PopInputComponent(RTSInput); bRTSInputPushed = false; }
 	if (RTSCamera && Reason == EEndPlayReason::Destroyed) RTSCamera->Destroy(); // world teardown cleans it up otherwise
 	RTSCamera = nullptr;
 	Super::EndPlay(Reason);
@@ -270,9 +284,13 @@ void AShamanPlayerController::PlayerTick(float DeltaTime)
 
 void AShamanPlayerController::UpdateRTSInput(float DeltaTime)
 {
-	auto Down = [this](const FKey& K) { return IsInputKeyDown(K) ? 1.f : 0.f; };
-	float Fwd = FMath::Clamp(Down(EKeys::W) + Down(EKeys::Up) - Down(EKeys::S) - Down(EKeys::Down), -1.f, 1.f);
-	float Right = FMath::Clamp(Down(EKeys::D) + Down(EKeys::Right) - Down(EKeys::A) - Down(EKeys::Left), -1.f, 1.f);
+	// IA_RTS_Pan (WASD / arrows) and IA_RTS_Rotate (Q/E) are value-bound: zero when not held or not in IMC_RTS.
+	const UShamanInputConfig* In = UShamanInputConfig::Get();
+	const UEnhancedInputComponent* EI = Cast<UEnhancedInputComponent>(InputComponent);
+	const FVector2D PanInput = EI ? EI->GetBoundActionValue(In->RTSPan).Get<FVector2D>() : FVector2D::ZeroVector;
+	const float RotateInput = EI ? EI->GetBoundActionValue(In->RTSRotate).Get<float>() : 0.f;
+	float Fwd = FMath::Clamp((float)PanInput.Y, -1.f, 1.f);
+	float Right = FMath::Clamp((float)PanInput.X, -1.f, 1.f);
 
 	float MX = 0.f, MY = 0.f;
 	const bool bMouse = GetMousePosition(MX, MY);
@@ -290,7 +308,7 @@ void AShamanPlayerController::UpdateRTSInput(float DeltaTime)
 	}
 	PanCamera(FMath::Clamp(Fwd, -1.f, 1.f), FMath::Clamp(Right, -1.f, 1.f), DeltaTime);
 
-	const float Yaw = Down(EKeys::E) - Down(EKeys::Q);
+	const float Yaw = FMath::Clamp(RotateInput, -1.f, 1.f);
 	if (Yaw != 0.f) OrbitCamera(Yaw * CameraSettings.RotateSpeed * DeltaTime, 0.f);
 	if (bOrbiting && bMouse)
 	{

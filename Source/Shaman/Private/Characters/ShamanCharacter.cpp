@@ -16,7 +16,9 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Components/CapsuleComponent.h"
-#include "Components/InputComponent.h"
+#include "EnhancedInputComponent.h"
+#include "InputActionValue.h"
+#include "Player/ShamanInputConfig.h"
 #include "Engine/World.h"
 #include "Engine/DataTable.h"
 #include "Engine/Engine.h"
@@ -288,21 +290,47 @@ FText AShamanCharacter::GetFocusText() const
 void AShamanCharacter::SetupPlayerInputComponent(UInputComponent* Input)
 {
 	Super::SetupPlayerInputComponent(Input);
-	Input->BindAxis("MoveForward", this, &AShamanCharacter::MoveForward);
-	Input->BindAxis("MoveRight", this, &AShamanCharacter::MoveRight);
-	Input->BindAxis("Turn", this, &AShamanCharacter::InputTurn);     // = AddControllerYawInput on flat worlds
-	Input->BindAxis("LookUp", this, &AShamanCharacter::InputLookUp); // = AddControllerPitchInput on flat worlds
-	Input->BindAxis("TurnRate", this, &AShamanCharacter::TurnAtRate);
-	Input->BindAxis("LookUpRate", this, &AShamanCharacter::LookUpAtRate);
-	Input->BindAction("Jump", IE_Pressed, this, &ACharacter::Jump);
-	Input->BindAction("Jump", IE_Released, this, &ACharacter::StopJumping);
-	Input->BindAction("CastSpell", IE_Pressed, this, &AShamanCharacter::InputCast);
-	Input->BindAction("Melee", IE_Pressed, this, &AShamanCharacter::InputMelee);
-	Input->BindAction("Interact", IE_Pressed, this, &AShamanCharacter::InputInteract);
-	Input->BindAction("NextSpell", IE_Pressed, this, &AShamanCharacter::InputNextSpell);
-	Input->BindAction("PrevSpell", IE_Pressed, this, &AShamanCharacter::InputPrevSpell);
-	Input->BindAction("RallyFollowers", IE_Pressed, this, &AShamanCharacter::InputRally);
-	Input->BindAction("ToggleDebug", IE_Pressed, this, &AShamanCharacter::InputToggleDebug);
+	if (UEnhancedInputComponent* EI = Cast<UEnhancedInputComponent>(Input)) BindShamanInput(EI);
+	else UE_LOG(LogShaman, Error, TEXT("[Input] %s is not an EnhancedInputComponent: set DefaultInputComponentClass in DefaultInput.ini"), Input ? *Input->GetClass()->GetName() : TEXT("null"));
+}
+
+void AShamanCharacter::BindShamanInput(UEnhancedInputComponent* Input)
+{
+	// F3: the UE4 legacy bindings, 1:1. Pressed = Started, released = Completed, axes = Triggered (non-zero only;
+	// every axis handler ignored 0 anyway). F3 (debug overlay) moved to the controller's global context.
+	const UShamanInputConfig* In = UShamanInputConfig::Get();
+	Input->BindAction(In->Move, ETriggerEvent::Triggered, this, &AShamanCharacter::OnMoveInput);
+	Input->BindAction(In->Look, ETriggerEvent::Triggered, this, &AShamanCharacter::OnLookInput);
+	Input->BindAction(In->LookRate, ETriggerEvent::Triggered, this, &AShamanCharacter::OnLookRateInput);
+	Input->BindAction(In->Jump, ETriggerEvent::Started, this, &ACharacter::Jump);
+	Input->BindAction(In->Jump, ETriggerEvent::Completed, this, &ACharacter::StopJumping);
+	Input->BindAction(In->CastSpell, ETriggerEvent::Started, this, &AShamanCharacter::InputCast);
+	Input->BindAction(In->Melee, ETriggerEvent::Started, this, &AShamanCharacter::InputMelee);
+	Input->BindAction(In->Interact, ETriggerEvent::Started, this, &AShamanCharacter::InputInteract);
+	Input->BindAction(In->NextSpell, ETriggerEvent::Started, this, &AShamanCharacter::InputNextSpell);
+	Input->BindAction(In->PrevSpell, ETriggerEvent::Started, this, &AShamanCharacter::InputPrevSpell);
+	Input->BindAction(In->RallyFollowers, ETriggerEvent::Started, this, &AShamanCharacter::InputRally);
+}
+
+void AShamanCharacter::OnMoveInput(const FInputActionValue& Value)
+{
+	const FVector2D V = Value.Get<FVector2D>();
+	MoveForward(V.Y);
+	MoveRight(V.X);
+}
+
+void AShamanCharacter::OnLookInput(const FInputActionValue& Value)
+{
+	const FVector2D V = Value.Get<FVector2D>();
+	InputTurn(V.X);
+	InputLookUp(V.Y);
+}
+
+void AShamanCharacter::OnLookRateInput(const FInputActionValue& Value)
+{
+	const FVector2D V = Value.Get<FVector2D>();
+	TurnAtRate(V.X);
+	LookUpAtRate(V.Y);
 }
 
 void AShamanCharacter::MoveForward(float V)
@@ -361,7 +389,6 @@ void AShamanCharacter::InputRally()
 				F->SetOrder(EFollowerOrder::FollowShaman, GetActorLocation());
 }
 
-void AShamanCharacter::InputToggleDebug() { ShamanDebug::Toggle(); }
 
 void AShamanCharacter::ShamanLearnSpell(FName SpellId)
 {

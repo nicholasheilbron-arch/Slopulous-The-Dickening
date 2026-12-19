@@ -41,7 +41,7 @@ Open `Shaman.uproject` in 5.9 and let assets upgrade. Reimport `Resources.csv` a
 - Tests: save -> load -> compare round trips for each saveable, plus a version-mismatch test.
 - Why first: spec section 18 asks for broad save coverage, and every milestone from 3.2 on adds state. Retrofitting saves across ten systems later is the expensive path.
 
-### F3. Enhanced Input
+### F3. Enhanced Input: **DONE** (`SHAMAN_F3_Enhanced_Input.md`; awaiting PM editor check)
 - Input Actions + two Input Mapping Contexts: `IMC_Shaman` (third-person) and `IMC_RTS`. The Enter toggle swaps contexts instead of branching inside handlers.
 - Map every current binding 1:1, with no behaviour change. List them in the handoff for the PM to check.
 - Gives rebinding for free later (accessibility is a spec priority) and gamepad support.

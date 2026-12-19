@@ -24,7 +24,8 @@ Spells, units, buildings, tribes and hazards are each one shared system with dat
 - Gameplay Tags in `Config/DefaultGameplayTags.ini` (Damage, Faction, Spell, State, Target, Task, Unit).
 - Git LFS covers `.uasset/.umap/.fbx/.png/.wav/.psd`. Source text files use LF.
 - Saves: the F2 save system (`Source/Shaman/Public/Save`, `Handoffs/SHAMAN_F2_Save_System.md`). Every new stateful system implements `IShamanSaveable`.
-- Not yet on the spec's UE5 stack: input is legacy (not Enhanced Input), the HUD is a canvas HUD (not UMG), and VFX use Cascade (not Niagara). See `Handoffs/SHAMAN_UE5_Foundation_Plan.md`.
+- Input: Enhanced Input. Actions and mapping contexts (IMC_Global, IMC_Shaman, IMC_RTS) are built in C++ by `UShamanInputConfig` (`Player/`); the controller swaps contexts with the control mode. Add new keys there, not in DefaultInput.ini.
+- Not yet on the spec's UE5 stack: the HUD is a canvas HUD (not UMG), and VFX use Cascade (not Niagara). See `Handoffs/SHAMAN_UE5_Foundation_Plan.md`.
 
 ## Source layout (`Source/Shaman`)
 | Folder | Contents |
@@ -71,4 +72,4 @@ Calling `Build.bat` from Git Bash breaks on the space in the path. Use PowerShel
 - Tribe ids: player 0, enemy 1, Wildmen -1.
 
 ## Status (Dec 2026)
-Phase 1 slice, Convert, Phase 2.1 tribe simulation, 2.2 Brave AI/tasks, RTS stages A/B, guard/patrol flags, spell panel with charges, tribe mana economy and Slice 3.1 gathering/stockpile are in. Next feature milestone: **3.2 Construction**, which has open PM questions in `Handoffs/SHAMAN_Slice3_M3_1_Gathering_Stockpile.md`. The UE5 foundation run (`Handoffs/SHAMAN_UE5_Foundation_Plan.md`) was approved to go first: F1 editor check (PM), F2 save system (done, awaiting PM check), F3 Enhanced Input, F4 Niagara + deprecations, then 3.2.
+Phase 1 slice, Convert, Phase 2.1 tribe simulation, 2.2 Brave AI/tasks, RTS stages A/B, guard/patrol flags, spell panel with charges, tribe mana economy and Slice 3.1 gathering/stockpile are in. Next feature milestone: **3.2 Construction**, which has open PM questions in `Handoffs/SHAMAN_Slice3_M3_1_Gathering_Stockpile.md`. The UE5 foundation run (`Handoffs/SHAMAN_UE5_Foundation_Plan.md`) was approved to go first: F1 editor check (PM), F2 save system and F3 Enhanced Input (done, awaiting PM check), F4 Niagara + deprecations, then 3.2.

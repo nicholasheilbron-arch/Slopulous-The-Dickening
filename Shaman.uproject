@@ -21,6 +21,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "EnhancedInput",
+			"Enabled": true
+		},
+		{
 			"Name": "VoxelFree",
 			"Enabled": false
 		}

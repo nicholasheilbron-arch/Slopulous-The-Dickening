@@ -56,7 +56,8 @@ bool UTribeMemberComponent::CanBeConvertedTo(int32 NewTribeId, EConversionKind K
 	switch (Kind)
 	{
 	case EConversionKind::Recruit: return IsWildman();   // Convert: Wildmen only, never another tribe's followers
-	default: return false;                                // Permanent / Hypnotize: future milestones
+	case EConversionKind::Permanent: return IsFollower() && TribeId >= 0; // preaching (3.3): another tribe's follower
+	default: return false;                                // Hypnotize: a future milestone
 	}
 }
 
@@ -79,9 +80,13 @@ UTribeMemberComponent* UTribeMemberComponent::ConvertToTribe(UTribeComponent* Ne
 	if (!World || !Owner) return nullptr;
 	bConversionInProgress = true;
 	const bool bHadCollision = Owner->GetActorEnableCollision();
+	const EUnitKind OldKind = UnitKind;
+	const int32 OldTribeId = TribeId;
 
 	UTribeMemberComponent* Result = nullptr;
-	if (UClass* Cls = NewTribe->ConvertedFollowerClass.Get())
+	// Only Recruit (a Wildman becoming a Brave) swaps the actor; a preached follower keeps its own actor and unit type.
+	UClass* Cls = Kind == EConversionKind::Recruit ? NewTribe->ConvertedFollowerClass.Get() : nullptr;
+	if (Cls)
 	{
 		// 2a) Replace with the tribe's follower Blueprint (e.g. BP_Brave). The pending identity is applied in the new
 		//     member's InitializeComponent, so its BeginPlay (C++ and Blueprint) already sees the final tribe.
@@ -109,7 +114,7 @@ UTribeMemberComponent* UTribeMemberComponent::ConvertToTribe(UTribeComponent* Ne
 	}
 	else
 	{
-		// 2b) No follower class assigned yet: convert in place (stub until BP_Brave exists).
+		// 2b) In place: Permanent always; Recruit while no follower class is assigned (stub until BP_Brave exists).
 		UnitKind = EUnitKind::Follower;
 		SetTribeId(NewTribe->TribeId);
 		NewTribe->RegisterFollower(this, false);
@@ -120,7 +125,7 @@ UTribeMemberComponent* UTribeMemberComponent::ConvertToTribe(UTribeComponent* Ne
 	{
 		// Should not happen (capacity was checked above); roll back so the population stays consistent.
 		UE_LOG(LogTemp, Error, TEXT("Conversion of %s failed to register; rolling back."), *GetNameSafe(Owner));
-		if (Result == this) { UnitKind = EUnitKind::Wildman; SetTribeId(ShamanTribes::NoTribe); }
+		if (Result == this) { UnitKind = OldKind; SetTribeId(OldTribeId); }
 		else { if (Result->GetOwner()) Result->GetOwner()->Destroy(); Owner->SetActorEnableCollision(bHadCollision); }
 		bConversionInProgress = false;
 		return nullptr;

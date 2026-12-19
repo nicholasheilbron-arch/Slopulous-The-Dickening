@@ -17,6 +17,7 @@
 #include "Engine/Font.h"
 #include "Engine/Texture2D.h"
 #include "Characters/ShamanUnitBase.h"
+#include "EngineUtils.h"
 #include "Buildings/BuildingActor.h"
 #include "Buildings/ShamanConstructionSubsystem.h"
 
@@ -241,7 +242,7 @@ void AShamanHUD::DrawControlOverlay(const AShamanPlayerController* PC, float SW,
 	DrawLine(bRTS ? TEXT("RTS MODE") : TEXT("SHAMAN MODE"), SW * 0.5f, 10.f * UI,
 		bRTS ? FLinearColor(1.f, 0.85f, 0.25f) : FLinearColor(0.55f, 0.85f, 1.f), 1.4f * UI, true);
 	DrawLine(bRTS
-		? TEXT("Enter: Shaman mode   LMB: select / drag box (Shift adds)   RMB: move (on Shaman / flag / your building: guard it; your site or damaged building: build / repair; on a tree, stone, ore or bush: gather)   Spell panel: LMB select, RMB charge   WASD: pan   Q/E or MMB drag: rotate   Wheel: zoom   F: focus   Home: Shaman   Backspace: clear")
+		? TEXT("Enter: Shaman mode   LMB: select / drag box (Shift adds)   RMB: move (on Shaman / flag / your building: guard it; your site or damaged building: build / repair; your training hut: Braves train; on a tree, stone, ore or bush: gather)   Spell panel: LMB select, RMB charge   WASD: pan   Q/E or MMB drag: rotate   Wheel: zoom   F: focus   Home: Shaman   Backspace: clear")
 		: TEXT("Enter: RTS mode"), SW * 0.5f, 40.f * UI, FLinearColor(1.f, 1.f, 1.f, 0.65f), 0.7f * UI, true);
 	if (bRTS)
 		DrawLine(TEXT("B: build (B again: next)   G: guard Shaman   P: plant flag   Del: remove flag or site   Ctrl+RMB flags: patrol   Ctrl+Alt+RMB ground: patrol (double-click: guard spot)"),
@@ -672,12 +673,13 @@ void AShamanHUD::DrawConstructionOverlay(const AShamanPlayerController* PC, floa
 			FLinearColor(1.f, 1.f, 1.f, 0.65f), 0.7f * UI, true);
 	}
 
-	// Progress bars over the player's sites and health bars over damaged buildings (visible ones only).
+	// Progress bars over the player's sites, busy training buildings (3.3) and damaged buildings (visible ones only).
 	for (const ABuildingActor* B : Tribes->GetBuildings(Tribe))
 	{
 		if (!B || B->IsPendingKillPending()) continue;
 		const bool bSite = B->IsUnderConstruction();
-		if (!bSite && !B->NeedsRepair()) continue;
+		const bool bTraining = B->IsTrainingBuilding() && B->GetTrainingQueueLength() > 0;
+		if (!bSite && !bTraining && !B->NeedsRepair()) continue;
 		const FVector Up = FShamanSpace::GetUp(this, B->GetActorLocation());
 		FVector2D S;
 		if (!PlayerOwner->ProjectWorldLocationToScreen(B->GetActorLocation() + Up * 320.f, S, false)) continue;
@@ -690,10 +692,33 @@ void AShamanHUD::DrawConstructionOverlay(const AShamanPlayerController* PC, floa
 				FString::Printf(TEXT("%s %d%%  %s / %s  (%d)"), *B->GetRow().DisplayName.ToString(), FMath::RoundToInt(B->GetBuildProgress01() * 100.f),
 					*St.Delivered.ToString(), *B->GetRow().Cost.ToString(), B->GetBuilderCount()));
 		}
+		else if (bTraining)
+		{
+			const ETrainingStatus Status = B->GetTrainingStatus();
+			const FString Need = Status == ETrainingStatus::WaitingForMaterials ? FString::Printf(TEXT(" (needs %s)"), *B->GetRow().TrainCost.ToString()) : FString();
+			DrawBar(S.X - W * 0.5f, S.Y, W, H, B->GetTrainingProgress01(), FLinearColor(0.55f, 0.75f, 1.f),
+				FString::Printf(TEXT("%s: %s %d%%%s  [%d in line]"), *B->GetTrainsUnitId().ToString(), FTrainingRules::StatusName(Status),
+					FMath::RoundToInt(B->GetTrainingProgress01() * 100.f), *Need, B->GetTrainingQueueLength()));
+		}
 		else
 		{
 			DrawBar(S.X - W * 0.5f, S.Y, W, H, B->GetHealth() / B->GetMaxHealth(), FLinearColor(0.9f, 0.25f, 0.2f),
 				FString::Printf(TEXT("%s %.0f / %.0f"), *B->GetRow().DisplayName.ToString(), B->GetHealth(), B->GetMaxHealth()));
 		}
+	}
+
+	// 3.3: a small bar over every unit held by a preacher (either side), filling toward its conversion.
+	for (TActorIterator<AShamanUnitBase> It(GetWorld()); It; ++It)
+	{
+		const AShamanUnitBase* U = *It;
+		const AShamanUnitBase* Preacher = U ? U->GetPreacher() : nullptr;
+		if (!Preacher) continue;
+		FVector2D S;
+		const FVector Up = FShamanSpace::GetUp(this, U->GetActorLocation());
+		if (!PlayerOwner->ProjectWorldLocationToScreen(U->GetActorLocation() + Up * 140.f, S, false)) continue;
+		if (S.X < 0.f || S.Y < 0.f || S.X > SW || S.Y > SH) continue;
+		const bool bOurs = Preacher->GetTribeId() == Tribe;
+		DrawBar(S.X - 25.f * UI, S.Y, 50.f * UI, 6.f * UI, Preacher->GetListenProgress01(U),
+			bOurs ? FLinearColor(0.4f, 1.f, 0.5f) : FLinearColor(1.f, 0.45f, 0.3f), FString());
 	}
 }

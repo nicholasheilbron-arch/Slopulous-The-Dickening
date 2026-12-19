@@ -134,6 +134,8 @@ public:
 	ABuildingActor* CommandPlaceBuilding(const FVector& Ground, const TArray<AShamanUnitBase*>& Units);
 	/** The selected Braves build (site) or repair (damaged) Building. Returns how many. */
 	int32 CommandBuild(const TArray<AShamanUnitBase*>& Units, ABuildingActor* Building);
+	/** The selected Braves go to train at Building (3.3, one at a time inside). Returns how many; 0 if none are Braves. */
+	int32 CommandTrain(const TArray<AShamanUnitBase*>& Units, ABuildingActor* Building);
 	/** Cancels one of the player's sites (refunds delivered materials). */
 	bool CancelOwnSite(ABuildingActor* Site);
 

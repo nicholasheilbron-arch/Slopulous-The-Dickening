@@ -40,8 +40,9 @@ enum class ESpellCastResult : uint8 { Success, UnknownSpell, OnCooldown, NotEnou
 UENUM(BlueprintType)
 enum class ETribeRelation : uint8 { Self, Friendly, Hostile, Wild, Neutral };
 
+/** Unit kind (from FUnitRow). New values are appended (rows and saves store the name, Blueprints the value). */
 UENUM(BlueprintType)
-enum class EUnitRole : uint8 { Shaman, Brave, Warrior, Wildman };
+enum class EUnitRole : uint8 { Shaman, Brave, Warrior, Wildman, FireWarrior, Preacher };
 
 UENUM(BlueprintType)
 enum class EResourceType : uint8 { Wood, Food, Stone, Ore };

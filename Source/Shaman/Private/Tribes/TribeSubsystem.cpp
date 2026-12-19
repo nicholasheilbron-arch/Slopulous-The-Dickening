@@ -6,6 +6,8 @@
 #include "TribeMemberComponent.h"
 #include "TribeRegistrySubsystem.h"
 #include "Core/ShamanLog.h"
+#include "Game/ShamanGameData.h"
+#include "Engine/DataTable.h"
 #include "Engine/World.h"
 #include "TimerManager.h"
 
@@ -134,6 +136,15 @@ TArray<AShamanUnitBase*> UTribeSubsystem::GetFollowers(int32 TribeId) const
 			if (AShamanUnitBase* U = Cast<AShamanUnitBase>(M->GetOwner()))
 				if (U->IsAlive()) Out.Add(U);
 	return Out;
+}
+
+const FUnitRow* UTribeSubsystem::FindUnitRow(const UObject* WorldContext, FName UnitId)
+{
+	const UWorld* W = WorldContext ? WorldContext->GetWorld() : nullptr;
+	if (const UTribeSubsystem* Self = W ? W->GetSubsystem<UTribeSubsystem>() : nullptr)
+		if (const FUnitRow* R = Self->UnitRowOverrides.Find(UnitId)) return R;
+	const UShamanGameData* Data = UShamanGameData::Get(WorldContext);
+	return Data && Data->UnitTable ? Data->UnitTable->FindRow<FUnitRow>(UnitId, TEXT("Unit"), false) : nullptr;
 }
 
 float UTribeSubsystem::ComputeRebirthTime(const FReincarnationConfig& C, int32 Followers)

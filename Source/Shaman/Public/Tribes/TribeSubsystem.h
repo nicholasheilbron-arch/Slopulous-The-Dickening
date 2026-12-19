@@ -2,6 +2,7 @@
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "Tribes/TribeDefinitions.h"
+#include "Characters/UnitRow.h"
 #include "TribeSubsystem.generated.h"
 
 class AShamanUnitBase;
@@ -113,6 +114,12 @@ public:
 	UPROPERTY(BlueprintAssignable) FOnShamanEvent OnShamanDied;
 	UPROPERTY(BlueprintAssignable) FOnShamanEvent OnShamanReborn;
 
+	// ---- Unit rows (3.3) ----
+	/** The unit row for UnitId: a test override for this world first, then DT_Units. Null if neither has it. */
+	static const FUnitRow* FindUnitRow(const UObject* WorldContext, FName UnitId);
+	/** Tests: use Row for UnitId in this world instead of DT_Units (units spawned or retrained afterwards). */
+	void SetUnitRowOverride(FName UnitId, const FUnitRow& Row) { UnitRowOverrides.Add(UnitId, Row); }
+
 private:
 	FTribeState* Find(int32 TribeId) { return Tribes.IsValidIndex(TribeId) ? &Tribes[TribeId] : nullptr; }
 	const FTribeState* Find(int32 TribeId) const { return Tribes.IsValidIndex(TribeId) ? &Tribes[TribeId] : nullptr; }
@@ -127,4 +134,5 @@ private:
 	TArray<FTribeState> Tribes;
 	bool bLevelWon = false;
 	FReincarnationConfig Rebirth;
+	TMap<FName, FUnitRow> UnitRowOverrides;
 };

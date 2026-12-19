@@ -13,6 +13,7 @@ class URagdollReactionComponent;
 class UStaticMeshComponent;
 class UStaticMesh;
 class UTribeMemberComponent;
+class ABuildingActor;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnMeleeAttack, AActor*, Target);
 
@@ -80,6 +81,38 @@ public:
 	bool IsMeleeReady() const;
 	UPROPERTY(BlueprintAssignable) FOnMeleeAttack OnMeleeAttack; // animation / VFX hook
 
+	// Ranged attack (3.3, rows with RangedRange: Fire Warrior)
+	bool HasRangedAttack() const { return Row.HasRangedAttack(); }
+	bool IsRangedReady() const;
+	/** Throws a fireball (AShamanUnitProjectile) at Target, or the nearest enemy in range when null. True if thrown. */
+	UFUNCTION(BlueprintCallable) bool TryRangedAttack(AActor* Target);
+	UPROPERTY(BlueprintAssignable) FOnMeleeAttack OnRangedAttack; // animation / VFX hook
+
+	// Preaching (3.3, rows with PreachRadius: Preacher). Enemy followers in range stop and listen; one that has listened
+	// for PreachTime seconds joins this unit's tribe for good (EConversionKind::Permanent, keeping its unit type).
+	bool CanPreachNow() const;
+	/** One preaching step: picks up listeners, advances them and converts those that are done. True while anyone listens. */
+	bool UpdatePreaching(float DeltaSeconds);
+	/** Lets every listener go (their progress is lost). */
+	void StopPreaching();
+	bool IsPreaching() const { return PreachListeners.Num() > 0; }
+	int32 GetListenerCount() const { return PreachListeners.Num(); }
+	bool HasListener(const AShamanUnitBase* Unit) const;
+	/** 0..1, how far Unit is from converting (0 if it isn't listening to this unit). */
+	float GetListenProgress01(const AShamanUnitBase* Unit) const;
+	/** Held by an enemy preacher: stands still and does nothing else until it converts or the preacher stops. */
+	bool IsListening() const { return GetPreacher() != nullptr; }
+	AShamanUnitBase* GetPreacher() const;
+
+	// Training (3.3)
+	/** Becomes another unit row in place (a trained Brave): stats, full health and look change; tribe, orders, carried
+	 *  load and position stay. */
+	void ChangeUnitType(FName NewUnitId);
+	/** Inside a training building (hidden, no collision or movement, can't be targeted) while Building is set; out
+	 *  again, where it went in, with null. */
+	void SetInsideBuilding(ABuildingActor* Building);
+	bool IsInsideBuilding() const { return InsideBuilding.IsValid(); }
+
 	/** Body position (the ragdoll's when ragdolling). */
 	FVector GetBodyLocation() const;
 
@@ -141,6 +174,16 @@ protected:
 	float DrownTimer = 0.f;
 	FTransform PlaceholderRestTransform;
 	bool bLoadedDead = false; // save restore: replay the death in PostLoadSaveState
+
+	// 3.3
+	AActor* FindRangedTarget() const;
+	double LastRangedTime = -1000.0;
+	struct FPreachListener { TWeakObjectPtr<AShamanUnitBase> Unit; float Progress = 0.f; };
+	TArray<FPreachListener> PreachListeners;
+	TWeakObjectPtr<AShamanUnitBase> ListeningTo;
+	TWeakObjectPtr<ABuildingActor> InsideBuilding;
+	TEnumAsByte<EMovementMode> MoveModeBeforeBuilding = MOVE_Walking;
+	uint8 CustomMoveModeBeforeBuilding = 0;
 
 	UPROPERTY() UStaticMesh* PlaceholderMesh = nullptr;
 };

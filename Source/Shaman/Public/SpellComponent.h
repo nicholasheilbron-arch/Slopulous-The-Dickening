@@ -93,7 +93,8 @@ public:
 	 *  player tribe. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Charges") bool bTribeManaGeneration = false;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Charges") FTribeManaConfig ManaConfig;
-	/** Training huts currently training (0 until training exists). While > 0, new mana is split between spells and
+	/** Extra training consumers set by hand (tests, scripted events); training buildings count themselves (3.3,
+	 *  UShamanTrainingSubsystem::CountManaConsumers). While any exist, new mana is split between spells and
 	 *  training (FTribeManaConfig::SpellShareWhileTraining). */
 	UPROPERTY(BlueprintReadWrite, Category="Charges") int32 ActiveTrainingConsumers = 0;
 	/** Fixed economy step: results depend only on elapsed game time, never on frame rate. */

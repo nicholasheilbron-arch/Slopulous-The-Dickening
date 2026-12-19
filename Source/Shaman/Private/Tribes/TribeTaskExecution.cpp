@@ -8,6 +8,7 @@
 #include "Tribes/TribeEconomy.h"
 #include "Tribes/TribeSubsystem.h"
 #include "Buildings/BuildingActor.h"
+#include "Characters/ShamanUnitBase.h"
 #include "World/ResourceNode.h"
 #include "EngineUtils.h"
 #include "GameFramework/Actor.h"
@@ -28,6 +29,8 @@ ETaskExecKind FTribeTaskExecutionRules::KindOf(const FGameplayTag& Type)
 	static const FGameplayTag Repair = FGameplayTag::RequestGameplayTag(TEXT("Task.Repair"), false);
 	if (Build.IsValid() && Type == Build) return ETaskExecKind::Build;
 	if (Repair.IsValid() && Type == Repair) return ETaskExecKind::Repair;
+	static const FGameplayTag Train = FGameplayTag::RequestGameplayTag(TEXT("Task.Train"), false);
+	if (Train.IsValid() && Type == Train) return ETaskExecKind::Train;
 	EResourceType Res;
 	if (FGatherRules::ResourceOfTag(Type, Res)) return ETaskExecKind::Gather;
 	return ETaskExecKind::None;
@@ -54,6 +57,7 @@ bool FTribeTaskExecutionRules::HasValidTarget(const FTribeTask& Task, ETaskExecK
 	}
 	case ETaskExecKind::Build:
 	case ETaskExecKind::Repair:
+	case ETaskExecKind::Train:
 	{
 		const ABuildingActor* B = Cast<ABuildingActor>(Task.TargetActor.Get());
 		return B && !B->IsPendingKillPending();
@@ -71,7 +75,8 @@ float FTribeTaskExecutionRules::AcceptanceFor(const FTribeTask& Task, ETaskExecK
 	case ETaskExecKind::MoveToActor: return Config.ActorArrivalRadius;
 	case ETaskExecKind::Gather:      return Config.ActorArrivalRadius;
 	case ETaskExecKind::Build:
-	case ETaskExecKind::Repair:      return Config.ActorArrivalRadius;
+	case ETaskExecKind::Repair:
+	case ETaskExecKind::Train:       return Config.ActorArrivalRadius;
 	case ETaskExecKind::Guard:       return Config.GuardRadius;
 	default:                         return Config.ArrivalRadius;
 	}
@@ -149,6 +154,7 @@ const TCHAR* FTribeTaskExecutionRules::KindName(ETaskExecKind Kind)
 	case ETaskExecKind::Gather:         return TEXT("Gather");
 	case ETaskExecKind::Build:          return TEXT("Build");
 	case ETaskExecKind::Repair:         return TEXT("Repair");
+	case ETaskExecKind::Train:          return TEXT("Train");
 	default:                            return TEXT("None");
 	}
 }
@@ -348,6 +354,12 @@ void FUnitTaskExecutor::Begin(int32 InTaskId)
 		BeginBuild(*T, Progress.StartTime);
 		return;
 	}
+	if (Kind == ETaskExecKind::Train)
+	{
+		BeginTrain(*T);
+		if (HasControl()) Update(Progress.StartTime);
+		return;
+	}
 	if (!ResolveGoal(*T, Goal))
 	{
 		Finish(ETribeTaskState::Failed, TEXT("InvalidTarget"), ETaskMoveResult::InvalidTarget);
@@ -397,6 +409,11 @@ void FUnitTaskExecutor::Update(double Now)
 		UpdateBuild(Now);
 		return;
 	}
+	if (Kind == ETaskExecKind::Train)
+	{
+		UpdateTrain(Now);
+		return;
+	}
 
 	FVector NewGoal;
 	const bool bTargetValid = ResolveGoal(*T, NewGoal);
@@ -442,7 +459,8 @@ bool FUnitTaskExecutor::IssueMove(double Now)
 	LastRequestTime = Now;
 	// Ask the movement layer to stop a little inside the arrival radius so arrival is detected reliably.
 	const FTribeTask* T = FindRunningTask();
-	const bool bLegs = Kind == ETaskExecKind::Gather || Kind == ETaskExecKind::Build || Kind == ETaskExecKind::Repair;
+	const bool bLegs = Kind == ETaskExecKind::Gather || Kind == ETaskExecKind::Build || Kind == ETaskExecKind::Repair
+		|| Kind == ETaskExecKind::Train;
 	AActor* GoalActor = (Kind == ETaskExecKind::MoveToActor && T) ? T->TargetActor.Get() : (bLegs ? GatherGoalActor.Get() : nullptr);
 	const ETaskMoveRequest Answer = Mover->RequestTaskMove(Goal, GoalActor, Acceptance * 0.75f);
 	if (Answer == ETaskMoveRequest::Failed) { Finish(ETribeTaskState::Failed, TEXT("NoPath"), ETaskMoveResult::RequestFailed); return false; }
@@ -491,6 +509,7 @@ void FUnitTaskExecutor::Release(bool bStopMovement)
 	const bool bWasRunning = TaskId != INDEX_NONE;
 	ReleaseNodeSlot(); // a gatherer that stops frees its place at the node
 	ReleaseBuild();    // a builder that stops gives back its reservation, its load and its place (needs TaskTribe)
+	ReleaseTrain();    // a trainee that stops leaves the line, or the building with its materials refunded
 	GatherGoalActor = nullptr;
 	TaskId = INDEX_NONE;
 	TaskTribe = nullptr;
@@ -517,6 +536,9 @@ FString FUnitTaskExecutor::Describe() const
 			PhaseNames[FMath::Clamp((int32)BuildPhase, 0, 3)], FConstructionRules::StepName(BuildStep),
 			bCarryingForSite ? *FString::Printf(TEXT(" (1 %s)"), FGatherRules::ResourceName(BuildFetchType)) : TEXT(""));
 	}
+	if (HasControl() && Kind == ETaskExecKind::Train)
+		return FString::Printf(TEXT("exec Train #%d: %s %s"), TaskId, *TrainedUnitId.ToString(),
+			!bInTrainingQueue ? TEXT("(walking)") : TrainBuilding.IsValid() && TrainBuilding->GetTrainee() == Member.Get() ? TEXT("(inside)") : TEXT("(in line)"));
 	if (HasControl())
 		return FString::Printf(TEXT("exec %s #%d: %s"), FTribeTaskExecutionRules::KindName(Kind), TaskId, FTribeTaskExecutionRules::MoveResultName(LastResult));
 	if (PendingTaskId != INDEX_NONE) return FString::Printf(TEXT("exec: #%d assigned, waiting for start"), PendingTaskId);
@@ -979,4 +1001,79 @@ void FUnitTaskExecutor::UpdateBuild(double Now)
 		return;
 	}
 	}
+}
+
+// ---- Train (Slice 3 milestone 3.3) -----------------------------------------------------------------------------------
+
+void FUnitTaskExecutor::BeginTrain(const FTribeTask& Task)
+{
+	UTribeMemberComponent* M = Member.Get();
+	ABuildingActor* Building = Cast<ABuildingActor>(Task.TargetActor.Get());
+	bInTrainingQueue = false;
+	TrainBuilding = nullptr;
+	TrainedUnitId = NAME_None;
+	const FName Why = Building ? Building->CheckTrainee(M) : FName(TEXT("InvalidTarget"));
+	if (!Why.IsNone())
+	{
+		Finish(ETribeTaskState::Failed, Why, ETaskMoveResult::InvalidTarget);
+		return;
+	}
+	TrainBuilding = Building;
+	TrainedUnitId = Building->GetTrainsUnitId();
+	Acceptance += FMath::Clamp(Building->GetSimpleCollisionRadius(), 0.f, 2000.f); // the door is at its edge
+	UE_LOG(LogShaman, Log, TEXT("[Task] %s started task #%d Train as %s at %s."), *GetNameSafe(M->GetOwner()), TaskId,
+		*TrainedUnitId.ToString(), *Building->GetName());
+	Mover->StopTaskMove();
+}
+
+void FUnitTaskExecutor::UpdateTrain(double Now)
+{
+	UTribeMemberComponent* M = Member.Get();
+	ABuildingActor* Building = TrainBuilding.Get();
+	const AShamanUnitBase* U = Cast<AShamanUnitBase>(M->GetOwner());
+	// Done: the building let it out as its new unit.
+	if (U && U->UnitId == TrainedUnitId && (!Building || !Building->IsInTrainingQueue(M)))
+	{
+		Finish(ETribeTaskState::Completed, NAME_None, ETaskMoveResult::Arrived);
+		return;
+	}
+	if (!Building || Building->IsPendingKillPending())
+	{
+		Finish(ETribeTaskState::Failed, TEXT("TargetLost"), ETaskMoveResult::TargetLost);
+		return;
+	}
+	if (!bInTrainingQueue)
+	{
+		M->SetTaskActivity(EUnitSimState::Moving);
+		bool bFailed = false;
+		if (!WalkLeg(Building, Building->GetActorLocation(), Acceptance, Now, bFailed)) return;
+		if (!Building->JoinTrainingQueue(M))
+		{
+			const FName Why = Building->CheckTrainee(M);
+			Finish(ETribeTaskState::Failed, Why.IsNone() ? FName(TEXT("Refused")) : Why, ETaskMoveResult::InvalidTarget);
+			return;
+		}
+		bInTrainingQueue = true;
+		LastResult = ETaskMoveResult::OnStation;
+		UE_LOG(LogShaman, Log, TEXT("[Task] %s is in line at %s (%d in line)."), *GetNameSafe(M->GetOwner()), *Building->GetName(),
+			Building->GetTrainingQueueLength());
+	}
+	if (!Building->IsInTrainingQueue(M))
+	{
+		// The building dropped it (it stopped being a Brave of this tribe, or the building stopped training).
+		Finish(ETribeTaskState::Failed, TEXT("LeftLine"), ETaskMoveResult::Interrupted);
+		return;
+	}
+	Progress.LastProgressTime = Now; // waiting in line or training is not being stuck
+	M->SetTaskActivity(EUnitSimState::Working);
+}
+
+void FUnitTaskExecutor::ReleaseTrain()
+{
+	UTribeMemberComponent* M = Member.Get();
+	if (ABuildingActor* Building = TrainBuilding.Get())
+		if (M && !Building->IsPendingKillPending()) Building->LeaveTrainingQueue(M);
+	TrainBuilding = nullptr;
+	TrainedUnitId = NAME_None;
+	bInTrainingQueue = false;
 }

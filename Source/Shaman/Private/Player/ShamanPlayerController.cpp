@@ -1,4 +1,5 @@
 #include "Player/ShamanPlayerController.h"
+#include "Buildings/ShamanTrainingSubsystem.h"
 #include "Player/ShamanRTSCamera.h"
 #include "Player/ShamanSelectionComponent.h"
 #include "Characters/ShamanUnitBase.h"
@@ -586,9 +587,11 @@ void AShamanPlayerController::OnCommandPressed()
 	if (Flag) { CommandGuardTarget(Units, Flag); return; }
 	if (AActor* Building = PickOwnBuilding(Mouse))
 	{
-		// 3.2: a site or a damaged building gets builders; a sound building gets guards, as before.
+		// 3.2: a site or a damaged building gets builders. 3.3: a training building takes the selected Braves in.
+		// Otherwise the selection guards it, as before.
 		ABuildingActor* B = Cast<ABuildingActor>(Building);
 		if (B && (B->IsUnderConstruction() || B->NeedsRepair())) CommandBuild(Units, B);
+		else if (B && B->IsTrainingBuilding() && CommandTrain(Units, B) > 0) {}
 		else CommandGuardTarget(Units, Building);
 		return;
 	}
@@ -1108,6 +1111,24 @@ int32 AShamanPlayerController::CommandBuild(const TArray<AShamanUnitBase*>& Unit
 	if (Members.Num() == 0) return 0;
 	const int32 N = Construction->AssignBuilders(Building, Members, TEXT("PlayerCommand"));
 	// When the work ends the Braves wait beside the building instead of wandering home.
+	for (AShamanUnitBase* U : Units)
+		if (U && U->TribeMember && Members.Contains(U->TribeMember) && U->TribeMember->HasTask())
+			U->SetOrder(EFollowerOrder::HoldPosition, Building->GetActorLocation());
+	MarkCommand(Building->GetActorLocation(), false);
+	return N;
+}
+
+int32 AShamanPlayerController::CommandTrain(const TArray<AShamanUnitBase*>& Units, ABuildingActor* Building)
+{
+	UShamanTrainingSubsystem* Training = UShamanTrainingSubsystem::Get(this);
+	if (!Training || !Building || Building->GetTribeId() != GetPlayerTribe() || !Building->IsTrainingBuilding()) return 0;
+	TArray<UTribeMemberComponent*> Members;
+	for (AShamanUnitBase* U : Units)
+		if (FShamanSelectionRules::IsSelectable(U, GetPlayerTribe()) && U->TribeMember && Building->CheckTrainee(U->TribeMember).IsNone())
+			Members.Add(U->TribeMember);
+	if (Members.Num() == 0) return 0; // no Braves selected: the caller falls back to guarding the building
+	const int32 N = Training->AssignTrainees(Building, Members, TEXT("PlayerCommand"));
+	// Once trained they wait beside the building (where they went in) instead of wandering home.
 	for (AShamanUnitBase* U : Units)
 		if (U && U->TribeMember && Members.Contains(U->TribeMember) && U->TribeMember->HasTask())
 			U->SetOrder(EFollowerOrder::HoldPosition, Building->GetActorLocation());

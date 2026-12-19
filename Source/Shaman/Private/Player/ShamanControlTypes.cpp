@@ -74,6 +74,7 @@ bool FShamanSelectionRules::IsSelectable(const AShamanUnitBase* Unit, int32 Play
 {
 	if (!Unit || Unit->IsPendingKillPending() || PlayerTribe < 0) return false;
 	if (!Unit->IsAlive() || Unit->GetTribeId() != PlayerTribe) return false;
+	if (Unit->IsInsideBuilding()) return false; // training (3.3): back out when it is done or its task is cancelled
 	const UTribeMemberComponent* M = Unit->TribeMember;
 	return Unit->IsShaman() || (M && M->IsFollower());
 }

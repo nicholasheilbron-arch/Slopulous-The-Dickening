@@ -16,6 +16,10 @@ class AShamanUnitBase;
  * On planets (no navmesh possible) it asks FShamanSurfaceNavigation for a path and steers along the surface
  * every frame; decisions still run 4x per second.
  *
+ * Slice 3 (3.3): a unit held by an enemy preacher only listens; a preacher with listeners stands and preaches; a unit
+ * with a ranged attack (Fire Warrior) stands off at range and throws; a unit inside a training building only runs
+ * its Task.Train.
+ *
  * Phase 2.2: an Active executable task (Task.MoveTo / MoveToActor / Guard) on the pawn's tribe member comes first.
  * While FUnitTaskExecutor has control, steps 1 and 2 are skipped, so autonomous combat / follow / wander never
  * overwrite task movement (a guard on station still melees enemies in reach without moving). The controller is the
@@ -76,6 +80,7 @@ protected:
 	FVector SurfaceGoal = FVector::ZeroVector;
 	float SurfaceAcceptance = 100.f;
 	float DecisionTimer = 0.f;
+	double LastThinkTime = -1.0; // preaching advances by the time between decisions (3.3)
 	float RandFloat();
 
 	/** Executes the pawn's Active task (Phase 2.2). */

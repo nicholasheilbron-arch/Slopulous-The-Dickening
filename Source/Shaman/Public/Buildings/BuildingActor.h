@@ -5,10 +5,12 @@
 #include "Save/ShamanSaveable.h"
 #include "Buildings/BuildingRow.h"
 #include "Buildings/ConstructionRules.h"
+#include "Buildings/TrainingRules.h"
 #include "BuildingActor.generated.h"
 
 class UStaticMeshComponent;
 class UTribeMemberComponent;
+class UTribeComponent;
 class ABuildingActor;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnBuildingEvent, ABuildingActor*, Building);
@@ -92,12 +94,40 @@ public:
 	/** Restores up to Amount health (finished buildings only). Returns what was restored. */
 	float AddRepair(float Amount);
 
+	// ---- Training (3.3) -----------------------------------------------------------------------------------------------
+	// A finished building whose row has TrainsUnitId trains Braves, one at a time: a trainee goes in once the stockpile
+	// pays TrainCost, stays hidden inside for TrainTime seconds and TrainManaCost training mana, and comes out as that unit.
+	UFUNCTION(BlueprintCallable) bool IsTrainingBuilding() const { return IsComplete() && !Row.TrainsUnitId.IsNone(); }
+	FName GetTrainsUnitId() const { return Row.TrainsUnitId; }
+	/** Why Member can't train here (NotATrainingBuilding, WrongTribe, NotABrave, Dead); NAME_None when it can. */
+	FName CheckTrainee(const UTribeMemberComponent* Member) const;
+	/** Member has arrived at the door: it waits its turn (false if it can't train here). */
+	bool JoinTrainingQueue(UTribeMemberComponent* Member);
+	/** Member stops training (order changed, task cancelled): out of the queue, or out of the building with its TrainCost
+	 *  refunded if it was inside. The mana it already drew is not returned. */
+	void LeaveTrainingQueue(UTribeMemberComponent* Member);
+	/** In the queue or inside. */
+	bool IsInTrainingQueue(const UTribeMemberComponent* Member) const;
+	/** Waiting at the door plus the one inside. */
+	int32 GetTrainingQueueLength() const { return TrainQueue.Num() + (Trainee.IsValid() ? 1 : 0); }
+	UTribeMemberComponent* GetTrainee() const { return Trainee.Get(); }
+	bool IsTraineeInside() const { return Trainee.IsValid() && bTraineePaid; }
+	ETrainingStatus GetTrainingStatus() const;
+	float GetTrainingProgress01() const;
+	/** A trainee is inside and still short of training mana. */
+	bool NeedsTrainingMana() const;
+	float GetTrainingManaNeed() const;
+	/** Takes up to Amount of training mana for the trainee inside. Returns what it took. */
+	float FeedTrainingMana(float Amount);
+	/** Pays for the next trainee, advances the one inside and lets it out when it is done (UShamanTrainingSubsystem). */
+	void AdvanceTraining(float DeltaSeconds);
+
 	UPROPERTY(BlueprintAssignable) FOnBuildingEvent OnConstructionCompleted;
 	UPROPERTY(BlueprintAssignable) FOnBuildingEvent OnBuildingDestroyed;
 
 	// ITribeOwned
 	virtual int32 GetTribeId() const override { return TribeId; }
-	// IShamanSaveable (F2; 3.2 adds construction progress and health, save version 2).
+	// IShamanSaveable (F2; 3.2 adds construction progress and health, save version 2; 3.3 a trainee refund, version 3).
 	virtual void SerializeSaveIdentity(FArchive& Ar) override;
 	virtual void SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx) override;
 	virtual void PostLoadSaveState(const FShamanSaveContext& Ctx) override;
@@ -121,4 +151,17 @@ protected:
 	UPROPERTY(VisibleInstanceOnly, Category="Construction") float Health = 0.f;
 	TArray<TWeakObjectPtr<UTribeMemberComponent>> Builders;
 	bool bRowResolved = false;
+
+	// Training (3.3)
+	/** Lets the trainee out (refunding TrainCost when asked and it had paid) and clears the training state. */
+	void EndTrainee(bool bRefund, const TCHAR* Why);
+	UTribeComponent* GetOwnerTribe() const;
+	/** Waiting at the door, in arrival order (the trainee is not in it). */
+	TArray<TWeakObjectPtr<UTribeMemberComponent>> TrainQueue;
+	TWeakObjectPtr<UTribeMemberComponent> Trainee;
+	bool bTraineePaid = false;
+	float TrainTimeDone = 0.f;
+	float TrainManaPaid = 0.f;
+	/** Save version 3: a trainee inside at save time comes back as a Brave, so its TrainCost is refunded on load. */
+	FResourceCost LoadedTrainRefund;
 };

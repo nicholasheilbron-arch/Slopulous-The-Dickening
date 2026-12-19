@@ -5,6 +5,9 @@
 #include "Terrain/ShamanSpace.h"
 #include "Terrain/ShamanTerrainSubsystem.h"
 #include "Characters/ShamanUnitAIController.h"
+#include "Characters/ShamanUnitProjectile.h"
+#include "Characters/UnitAbilityRules.h"
+#include "Buildings/BuildingActor.h"
 #include "RagdollReactionComponent.h"
 #include "HitReactionConfig.h"
 #include "Game/ShamanGameData.h"
@@ -68,7 +71,7 @@ AShamanUnitBase::AShamanUnitBase(const FObjectInitializer& ObjectInitializer)
 void AShamanUnitBase::LoadRow()
 {
 	const UShamanGameData* Data = UShamanGameData::Get(this);
-	if (const FUnitRow* R = Data->UnitTable ? Data->UnitTable->FindRow<FUnitRow>(UnitId, TEXT("Unit"), false) : nullptr)
+	if (const FUnitRow* R = UTribeSubsystem::FindUnitRow(this, UnitId)) // test override, else DT_Units
 	{
 		Row = *R;
 		return;
@@ -135,6 +138,7 @@ void AShamanUnitBase::BeginPlay()
 
 void AShamanUnitBase::EndPlay(const EEndPlayReason::Type Reason)
 {
+	StopPreaching();
 	// Follower roster cleanup happens in UTribeMemberComponent::EndPlay.
 	if (IsShaman())
 		if (UWorld* W = GetWorld())
@@ -147,7 +151,10 @@ void AShamanUnitBase::HandleConverted(UTribeMemberComponent* From, UTribeMemberC
 	if (To != TribeMember) return; // replaced by another actor: this one is about to be destroyed
 	const UShamanGameData* Data = UShamanGameData::Get(this);
 	TribeId = TribeMember->TribeId;
-	UnitId = Data->BraveUnitId;
+	// Convert recruits Wildmen as Braves; a preacher's convert (Permanent) keeps its unit type (a Warrior stays a Warrior).
+	if (Kind == EConversionKind::Recruit) UnitId = Data->BraveUnitId;
+	StopPreaching();
+	ListeningTo = nullptr;
 	const float HealthFraction = Health->GetHealthFraction();
 	LoadRow();
 	ApplyRowStats();
@@ -362,10 +369,191 @@ bool AShamanUnitBase::TryMeleeAttack(AActor* Target)
 }
 
 // ---------------------------------------------------------------------------------------------------------
+// Ranged attack (3.3: Fire Warrior)
+
+bool AShamanUnitBase::IsRangedReady() const
+{
+	return HasRangedAttack() && IsAlive() && !IsRagdolling() && !IsInsideBuilding()
+		&& GetWorld()->GetTimeSeconds() - LastRangedTime >= Row.RangedCooldown;
+}
+
+AActor* AShamanUnitBase::FindRangedTarget() const
+{
+	TArray<FOverlapResult> Hits;
+	GetWorld()->OverlapMultiByObjectType(Hits, GetActorLocation(), FQuat::Identity, FCollisionObjectQueryParams(ECC_Pawn),
+		FCollisionShape::MakeSphere(Row.RangedRange));
+	AActor* Best = nullptr;
+	float BestD = TNumericLimits<float>::Max();
+	for (const FOverlapResult& H : Hits)
+	{
+		AActor* A = H.GetActor();
+		if (!A || A == this || !FShamanTargetRules::CanAffect(this, A, ESpellTargetFilter::EnemiesOnly, false)) continue;
+		const float D = FShamanSpace::HorizontalDistance(this, GetActorLocation(), A->GetActorLocation());
+		if (D <= Row.RangedRange && D < BestD) { BestD = D; Best = A; }
+	}
+	return Best;
+}
+
+bool AShamanUnitBase::TryRangedAttack(AActor* Target)
+{
+	if (!IsRangedReady()) return false;
+	if (!Target) Target = FindRangedTarget();
+	if (!Target || Target->IsHidden() || !FShamanTargetRules::CanAffect(this, Target, ESpellTargetFilter::EnemiesOnly, false)) return false;
+	if (FShamanSpace::HorizontalDistance(this, GetActorLocation(), Target->GetActorLocation()) > Row.RangedRange) return false;
+
+	const FVector To = Target->GetActorLocation() - GetActorLocation();
+	SetActorRotation(FShamanSpace::UprightRotation(this, GetActorLocation(), To));
+	// Thrown from shoulder height, aimed at the body of the target where it stands now.
+	const FVector Up = GetActorUpVector();
+	const FVector From = GetActorLocation() + Up * (GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * 0.5f)
+		+ GetActorForwardVector() * GetCapsuleComponent()->GetScaledCapsuleRadius();
+	const AShamanUnitBase* TargetUnit = Cast<AShamanUnitBase>(Target);
+	const FVector AimAt = TargetUnit ? TargetUnit->GetBodyLocation() : Target->GetActorLocation();
+	if (!AShamanUnitProjectile::Launch(this, From, AimAt)) return false;
+	LastRangedTime = GetWorld()->GetTimeSeconds();
+	OnRangedAttack.Broadcast(Target);
+	return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Preaching (3.3: Preacher)
+
+bool AShamanUnitBase::CanPreachNow() const
+{
+	return Row.CanPreach() && IsAlive() && !IsRagdolling() && !IsInsideBuilding() && !IsListening() && GetTribeId() >= 0;
+}
+
+bool AShamanUnitBase::HasListener(const AShamanUnitBase* Unit) const
+{
+	return Unit && PreachListeners.ContainsByPredicate([Unit](const FPreachListener& L) { return L.Unit.Get() == Unit; });
+}
+
+float AShamanUnitBase::GetListenProgress01(const AShamanUnitBase* Unit) const
+{
+	for (const FPreachListener& L : PreachListeners)
+		if (L.Unit.Get() == Unit) return FMath::Clamp(L.Progress / FMath::Max(0.1f, Row.PreachTime), 0.f, 1.f);
+	return 0.f;
+}
+
+AShamanUnitBase* AShamanUnitBase::GetPreacher() const
+{
+	AShamanUnitBase* P = ListeningTo.Get();
+	return P && !P->IsPendingKillPending() && P->IsAlive() && P->HasListener(this) ? P : nullptr;
+}
+
+void AShamanUnitBase::StopPreaching()
+{
+	for (const FPreachListener& L : PreachListeners)
+		if (AShamanUnitBase* U = L.Unit.Get())
+			if (U->ListeningTo.Get() == this) U->ListeningTo = nullptr;
+	PreachListeners.Reset();
+}
+
+bool AShamanUnitBase::UpdatePreaching(float DeltaSeconds)
+{
+	if (!CanPreachNow()) { StopPreaching(); return false; }
+	const int32 MyTribe = GetTribeId();
+	auto CanHear = [this, MyTribe](const AShamanUnitBase* U)
+	{
+		return U && !U->IsPendingKillPending() && U->IsAlive() && !U->IsInsideBuilding() && U->TribeMember
+			&& FPreachRules::CanPreachTo(MyTribe, U->GetTribeId(), U->TribeMember->IsFollower(), U->GetRow().Role);
+	};
+
+	// Listeners that can no longer hear (converted elsewhere, dead, gone inside, carried off) are let go.
+	const float Keep = FPreachRules::KeepRadius(Row.PreachRadius);
+	for (int32 i = PreachListeners.Num() - 1; i >= 0; --i)
+	{
+		AShamanUnitBase* U = PreachListeners[i].Unit.Get();
+		if (CanHear(U) && FShamanSpace::HorizontalDistance(this, GetActorLocation(), U->GetActorLocation()) <= Keep) continue;
+		if (U && U->ListeningTo.Get() == this) U->ListeningTo = nullptr;
+		PreachListeners.RemoveAt(i);
+	}
+
+	// New listeners, nearest first, up to the row's limit. A unit held by another preacher stays with that one.
+	UTribeRegistrySubsystem* Registry = UTribeRegistrySubsystem::Get(this);
+	if (Registry && PreachListeners.Num() < Row.PreachMaxListeners)
+	{
+		TArray<UTribeMemberComponent*> Near;
+		Registry->GetMembersInRadius(GetActorLocation(), Row.PreachRadius, Near);
+		for (UTribeMemberComponent* M : Near)
+		{
+			if (PreachListeners.Num() >= Row.PreachMaxListeners) break;
+			AShamanUnitBase* U = Cast<AShamanUnitBase>(M ? M->GetOwner() : nullptr);
+			if (!CanHear(U) || HasListener(U) || U->GetPreacher()) continue;
+			if (FShamanSpace::HorizontalDistance(this, GetActorLocation(), U->GetActorLocation()) > Row.PreachRadius) continue;
+			PreachListeners.Add({ U, 0.f });
+			U->ListeningTo = this;
+			UE_LOG(LogShaman, Log, TEXT("[Preach] %s (tribe %d) is listening to %s (tribe %d)."), *U->GetName(), U->GetTribeId(), *GetName(), MyTribe);
+		}
+	}
+
+	// Those who have listened long enough join this tribe (if it has room; otherwise they keep listening).
+	UTribeComponent* Tribe = Registry ? Registry->FindTribe(MyTribe) : nullptr;
+	for (int32 i = PreachListeners.Num() - 1; i >= 0; --i)
+	{
+		FPreachListener& L = PreachListeners[i];
+		L.Progress = FMath::Min(L.Progress + DeltaSeconds, Row.PreachTime);
+		AShamanUnitBase* U = L.Unit.Get();
+		if (!U || !Tribe || L.Progress < Row.PreachTime - KINDA_SMALL_NUMBER) continue;
+		const int32 OldTribe = U->GetTribeId();
+		if (!U->TribeMember->ConvertToTribe(Tribe, EConversionKind::Permanent)) continue;
+		U->ListeningTo = nullptr;
+		PreachListeners.RemoveAt(i);
+		UE_LOG(LogShaman, Log, TEXT("[Preach] %s converted %s (%s) from tribe %d to tribe %d."), *GetName(), *U->GetName(),
+			*U->UnitId.ToString(), OldTribe, MyTribe);
+	}
+	return PreachListeners.Num() > 0;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Training (3.3)
+
+void AShamanUnitBase::ChangeUnitType(FName NewUnitId)
+{
+	if (NewUnitId.IsNone() || NewUnitId == UnitId) return;
+	const FName OldId = UnitId;
+	UnitId = NewUnitId;
+	StopPreaching();
+	LoadRow();
+	ApplyRowStats();
+	Health->InitHealth(Row.MaxHealth); // fresh out of training: full health
+	ApplyVisuals();
+	UE_LOG(LogShaman, Log, TEXT("%s is now a %s (was %s)."), *GetName(), *UnitId.ToString(), *OldId.ToString());
+}
+
+void AShamanUnitBase::SetInsideBuilding(ABuildingActor* Building)
+{
+	const bool bInside = Building != nullptr;
+	if (bInside == IsInsideBuilding()) { InsideBuilding = Building; return; }
+	UCharacterMovementComponent* Move = GetCharacterMovement();
+	if (bInside)
+	{
+		StopPreaching();
+		ListeningTo = nullptr;
+		if (AController* C = GetController()) C->StopMovement();
+		MoveModeBeforeBuilding = Move->MovementMode;
+		CustomMoveModeBeforeBuilding = Move->CustomMovementMode;
+		Move->StopMovementImmediately();
+		Move->DisableMovement(); // no collision inside: it must not fall through the ground
+		InsideBuilding = Building;
+	}
+	else
+	{
+		InsideBuilding = nullptr;
+		const EMovementMode Mode = MoveModeBeforeBuilding == MOVE_None ? MOVE_Walking : MoveModeBeforeBuilding.GetValue();
+		Move->SetMovementMode(Mode, CustomMoveModeBeforeBuilding);
+	}
+	SetActorHiddenInGame(bInside);
+	SetActorEnableCollision(!bInside);
+}
+
+// ---------------------------------------------------------------------------------------------------------
 // Death, drowning, rebirth
 
 void AShamanUnitBase::HandleDeath(AActor* Killer, AController*)
 {
+	StopPreaching(); // a dead preacher's listeners walk free
+	ListeningTo = nullptr;
 	GetCharacterMovement()->StopMovementImmediately();
 	DrownTimer = 0.f;
 	if (AController* C = GetController()) C->StopMovement();
@@ -466,6 +654,7 @@ void AShamanUnitBase::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	if (!IsAlive()) return;
+	if (IsInsideBuilding()) return; // hidden in a training building: no water, no hazards
 	UpdateWater(DeltaSeconds);
 }
 
@@ -561,8 +750,11 @@ void AShamanUnitBase::GetOwnedGameplayTags(FGameplayTagContainer& TagContainer) 
 	};
 	const FTribeDefinition* Tribe = UShamanGameData::Get(this)->GetTribe(TribeId);
 	AddTag(Tribe ? Tribe->FactionTag : FName(TEXT("Faction.Wild")));
-	static const FName RoleTags[] = { TEXT("Unit.Shaman"), TEXT("Unit.Brave"), TEXT("Unit.Warrior"), TEXT("Unit.Wildman") };
-	AddTag(RoleTags[FMath::Clamp((int32)Row.Role, 0, 3)]);
+	static const FName RoleTags[] = { TEXT("Unit.Shaman"), TEXT("Unit.Brave"), TEXT("Unit.Warrior"), TEXT("Unit.Wildman"),
+		TEXT("Unit.FireWarrior"), TEXT("Unit.Preacher") }; // in EUnitRole order
+	static_assert(UE_ARRAY_COUNT(RoleTags) == (int32)EUnitRole::Preacher + 1, "One Unit.* tag per EUnitRole");
+	AddTag(RoleTags[FMath::Clamp((int32)Row.Role, 0, (int32)UE_ARRAY_COUNT(RoleTags) - 1)]);
+	if (IsListening()) AddTag(TEXT("State.Listening"));
 	if (!IsAlive()) AddTag(TEXT("State.Dead"));
 	if (IsRagdolling()) AddTag(TEXT("State.Ragdoll"));
 	if (DrownTimer > 0.f) AddTag(TEXT("State.InWater"));

@@ -43,6 +43,16 @@ struct SHAMAN_API FBuildingRow : public FTableRowBase
 	/** Ground radius the building takes (other buildings keep out of it). 0 = from MeshScale. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float FootprintRadius = 0.f;
 
+	// ---- Training (Slice 3 milestone 3.3) ---------------------------------------------------------------------------
+	/** Unit row a Brave sent in here comes out as (Warrior, FireWarrior, Preacher). None = not a training building. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FName TrainsUnitId;
+	/** Seconds one trainee spends inside, at least (mana can make it longer). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float TrainTime = 10.f;
+	/** Training mana one trainee needs, drawn from the tribe's training share of new mana while it is inside. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float TrainManaCost = 0.f;
+	/** Taken from the stockpile when a trainee goes in (it waits outside while the stockpile is short). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FResourceCost TrainCost;
+
 	/** FootprintRadius, else half the larger mesh side (engine shapes are 100 uu at scale 1). */
 	float GetFootprintRadius() const { return FootprintRadius > 0.f ? FootprintRadius : FMath::Max(MeshScale.X, MeshScale.Y) * 50.f; }
 };

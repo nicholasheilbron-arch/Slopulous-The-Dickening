@@ -50,6 +50,7 @@ ETribeRelation FShamanTargetRules::GetActorRelation(const AActor* Caster, const 
 bool FShamanTargetRules::CanAffect(const AActor* Caster, const AActor* Target, ESpellTargetFilter Filter, bool bFriendlyFire)
 {
 	if (!Target) return false;
+	if (Target->IsHidden()) return false; // out of the world for now (3.3: a trainee inside a training building)
 	if (const IShamanDamageReceiver* R = Cast<IShamanDamageReceiver>(const_cast<AActor*>(Target)))
 		if (!R->IsAlive()) return false;
 	return PassesFilter(Filter, GetActorRelation(Caster, Target), bFriendlyFire);

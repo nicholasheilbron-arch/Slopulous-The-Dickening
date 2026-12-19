@@ -25,6 +25,6 @@ UENUM(BlueprintType)
 enum class EConversionKind : uint8
 {
 	Recruit,    // Wildman -> follower of the caster's tribe (Convert)
-	Permanent,  // enemy follower -> own follower (e.g. converted by a hypnotized Preacher) - not implemented yet
+	Permanent,  // another tribe's follower -> own follower for good, keeping its unit type (Preacher, 3.3)
 	Hypnotize   // enemy follower -> temporarily own follower - not implemented yet
 };

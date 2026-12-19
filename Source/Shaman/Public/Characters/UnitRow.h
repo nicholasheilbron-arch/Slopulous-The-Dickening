@@ -35,4 +35,23 @@ struct SHAMAN_API FUnitRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) TSoftObjectPtr<USkeletalMesh> SkeletalMesh;   // empty = placeholder cylinder
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) TSoftClassPtr<UAnimInstance> AnimClass;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FVector PlaceholderScale = FVector(0.6f, 0.6f, 1.76f);
+
+	// ---- Ranged attack (Slice 3 milestone 3.3: Fire Warrior) ---------------------------------------------------------
+	/** Throws a fireball (AShamanUnitProjectile) at enemies up to RangedRange uu away. 0 = no ranged attack. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float RangedRange = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float RangedDamage = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0.1")) float RangedCooldown = 2.f;
+	/** Flight speed in uu/s. The fireball flies straight at where the target stood, so moving targets can dodge it. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="1")) float RangedProjectileSpeed = 1400.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float RangedKnockback = 1.f; // multiplies damage fed to the hit-reaction tiers
+
+	// ---- Preaching (Slice 3 milestone 3.3: Preacher) -----------------------------------------------------------------
+	/** Enemy followers within this radius stop and listen; after PreachTime seconds they join the preacher's tribe for
+	 *  good. Shamans and preachers can't be preached to. 0 = can't preach. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float PreachRadius = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0.1")) float PreachTime = 8.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="1")) int32 PreachMaxListeners = 6;
+
+	bool HasRangedAttack() const { return RangedRange > 0.f && RangedDamage > 0.f; }
+	bool CanPreach() const { return PreachRadius > 0.f; }
 };

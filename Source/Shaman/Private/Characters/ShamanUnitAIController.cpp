@@ -3,6 +3,7 @@
 #include "Characters/ShamanUnitBase.h"
 #include "Characters/ShamanCharacter.h"
 #include "Characters/ShamanGuardRules.h"
+#include "Characters/UnitAbilityRules.h"
 
 namespace
 {
@@ -100,27 +101,64 @@ void AShamanUnitAIController::Tick(float DeltaSeconds)
 
 void AShamanUnitAIController::Think(AShamanUnitBase* U)
 {
+	const double Now = GetWorld()->GetTimeSeconds();
+	const float ThinkDt = LastThinkTime < 0.0 ? 0.f : (float)FMath::Clamp(Now - LastThinkTime, 0.0, 0.5);
+	LastThinkTime = Now;
+
+	// 3.3: held by an enemy preacher. Stands still and listens (its task waits; nothing else happens) until it converts
+	// or the preacher is killed or stops.
+	if (AShamanUnitBase* Preacher = U->GetPreacher())
+	{
+		Target = nullptr;
+		StopMovement();
+		LastMoveGoal = FVector(FLT_MAX);
+		TaskExecutor.PauseWatchdog(Now);
+		U->SetActorRotation(FShamanSpace::UprightRotation(U, U->GetActorLocation(), Preacher->GetActorLocation() - U->GetActorLocation()));
+		if (U->TribeMember) U->TribeMember->SetActivity(EUnitSimState::Idle);
+		return;
+	}
+	// 3.3: inside a training building, the task (Task.Train) is all there is.
+	if (U->IsInsideBuilding())
+	{
+		Target = nullptr;
+		if (TaskExecutor.HasControl()) TaskExecutor.Update(Now);
+		return;
+	}
+
 	// Phase 2.2: an executing task outranks autonomous behaviour (combat, follow, guard-home, wander).
 	if (TaskExecutor.HasControl())
 	{
 		Target = nullptr;
-		TaskExecutor.Update(GetWorld()->GetTimeSeconds());
+		TaskExecutor.Update(Now);
 		if (TaskExecutor.HasControl())
 		{
-			// A guard at its post defends itself (melee in reach, in front) but never leaves the post to chase.
-			if (TaskExecutor.GetKind() == ETaskExecKind::Guard && TaskExecutor.IsOnStation()) U->TryMeleeAttack(nullptr);
+			// A guard at its post defends itself (melee in reach, in front; fireballs or preaching in range) but never
+			// leaves the post to chase.
+			if (TaskExecutor.GetKind() == ETaskExecKind::Guard && TaskExecutor.IsOnStation())
+			{
+				if (!U->UpdatePreaching(ThinkDt) && !U->TryMeleeAttack(nullptr)) U->TryRangedAttack(nullptr);
+			}
+			else U->StopPreaching(); // walking a task: no preaching on the way
 			return;
 		}
 		// The task just ended: fall through to autonomous behaviour this same decision.
 	}
 	UpdateTarget(U);
-	if (AActor* T = Target.Get()) Engage(U, T);
+	const bool bPreaching = U->UpdatePreaching(ThinkDt);
+	if (bPreaching)
+	{
+		// 3.3: a preacher with listeners stands and preaches (it still swings at an enemy in reach that won't listen).
+		StopMovement();
+		LastMoveGoal = FVector(FLT_MAX);
+		U->TryMeleeAttack(nullptr);
+	}
+	else if (AActor* T = Target.Get()) Engage(U, T);
 	else FollowOrders(U);
 	// Mirror what this AI is doing into the tribe simulation state (shown while the unit holds no executing task).
 	if (U->TribeMember)
 	{
 		EUnitSimState Activity = EUnitSimState::Idle;
-		if (Target.IsValid()) Activity = EUnitSimState::Combat;
+		if (Target.IsValid() || bPreaching) Activity = EUnitSimState::Combat;
 		else if (U->GetOrder() == EFollowerOrder::FollowShaman) Activity = EUnitSimState::Following;
 		else if (U->GetOrder() == EFollowerOrder::HoldPosition || U->GetOrder() == EFollowerOrder::GuardHome || U->IsGuardOrder()) Activity = EUnitSimState::Guarding;
 		else if (U->GetOrder() == EFollowerOrder::Patrol) Activity = EUnitSimState::Moving;
@@ -227,17 +265,33 @@ bool AShamanUnitAIController::TryCastAt(AShamanUnitBase* U, AActor* T)
 void AShamanUnitAIController::Engage(AShamanUnitBase* U, AActor* T)
 {
 	if (TryCastAt(U, T)) return;
+	const FUnitRow& Row = U->GetRow();
+	const float Dist = FShamanSpace::HorizontalDistance(this, U->GetActorLocation(), T->GetActorLocation());
 	const float Reach = U->GetMeleeReach(T);
-	if (FShamanSpace::HorizontalDistance(this, U->GetActorLocation(), T->GetActorLocation()) <= Reach)
+	// 3.3: a preacher walks up to an enemy it can preach to (UpdatePreaching picks it up once it is in range).
+	const AShamanUnitBase* TU = Cast<AShamanUnitBase>(T);
+	if (U->CanPreachNow() && TU && TU->TribeMember
+		&& FPreachRules::CanPreachTo(U->GetTribeId(), TU->GetTribeId(), TU->TribeMember->IsFollower(), TU->GetRow().Role))
+	{
+		MoveToward(T->GetActorLocation(), Row.PreachRadius * 0.6f);
+		return;
+	}
+	if (Dist <= Reach)
 	{
 		StopMovement();
 		LastMoveGoal = FVector(FLT_MAX);
 		U->TryMeleeAttack(T);
+		return;
 	}
-	else
+	// 3.3: a ranged unit stands off and throws (between throws it waits where it is rather than closing in).
+	if (U->HasRangedAttack() && Dist <= Row.RangedRange)
 	{
-		MoveToward(T->GetActorLocation(), Reach * 0.6f);
+		StopMovement();
+		LastMoveGoal = FVector(FLT_MAX);
+		U->TryRangedAttack(T);
+		return;
 	}
+	MoveToward(T->GetActorLocation(), U->HasRangedAttack() ? Row.RangedRange * 0.85f : Reach * 0.6f);
 }
 
 void AShamanUnitAIController::FollowOrders(AShamanUnitBase* U)

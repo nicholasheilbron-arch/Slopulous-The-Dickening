@@ -36,7 +36,8 @@ enum class ETaskExecKind : uint8
 	Guard,           // Task.Guard: go to TargetLocation and stay there until cancelled
 	Gather,          // Task.Gather.*: gather from TargetActor (a resource node; TargetLocation = search origin) until cancelled or nothing is left
 	Build,           // Task.Build (3.2): bring a site (TargetActor) its materials from the stockpile and work on it until it is finished
-	Repair           // Task.Repair (3.2): work on a damaged finished building (TargetActor) until it is at full health
+	Repair,          // Task.Repair (3.2): work on a damaged finished building (TargetActor) until it is at full health
+	Train            // Task.Train (3.3): walk to a training building (TargetActor), wait in line, train inside, come out as its unit
 };
 
 /** Where a builder is in its loop (Task.Build / Task.Repair). */
@@ -193,6 +194,9 @@ public:
 	EBuilderStep GetBuildStep() const { return BuildStep; }
 	ABuildingActor* GetBuildSite() const;
 	bool IsCarryingForSite() const { return bCarryingForSite; }
+	// Train inspection (Task.Train)
+	ABuildingActor* GetTrainBuilding() const { return TrainBuilding.Get(); }
+	bool IsAtTrainingBuilding() const { return HasControl() && Kind == ETaskExecKind::Train && bInTrainingQueue; }
 	bool IsOnStation() const { return HasControl() && Progress.bOnStation; }
 	FString Describe() const;
 
@@ -225,6 +229,11 @@ private:
 	/** Undoes what the builder holds for its site: the reserved bundle is released and a bundle in hand goes back to
 	 *  the stockpile (the site was cancelled or lost, or the order changed). Also gives up its builder place. */
 	void ReleaseBuild();
+	// Train (Slice 3 milestone 3.3)
+	void BeginTrain(const FTribeTask& Task);
+	void UpdateTrain(double Now);
+	/** Out of the building's line (or out of the building, refunded) when the task stops before the unit is trained. */
+	void ReleaseTrain();
 	bool IssueMove(double Now);
 	const FTribeTask* FindRunningTask() const;
 	const FTribeTaskExecutionConfig& Config() const;
@@ -264,6 +273,10 @@ private:
 	bool bCarryingForSite = false;   // the unit's carried bundle belongs to the site
 	bool bDepositFirst = false;      // carrying an unrelated load: drop it at the store first
 	double LastWorkTime = -1.0;
+
+	TWeakObjectPtr<ABuildingActor> TrainBuilding;
+	FName TrainedUnitId;           // what the building turns its trainees into (the task is done once the unit is one)
+	bool bInTrainingQueue = false; // arrived: waiting in line or inside
 
 	// Inspection (survives the end of a task)
 	ETaskMoveResult LastResult = ETaskMoveResult::None;

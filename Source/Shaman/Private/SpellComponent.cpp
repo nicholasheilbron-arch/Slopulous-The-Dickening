@@ -4,6 +4,8 @@
 #include "Characters/ShamanUnitBase.h"
 #include "TribeComponent.h"
 #include "TribeMemberComponent.h"
+#include "Buildings/ShamanTrainingSubsystem.h"
+#include "Core/ShamanTargetRules.h"
 #include "Engine/DataTable.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/Pawn.h"
@@ -132,10 +134,19 @@ void USpellComponent::ChargeStep(float Step, float RegenPerSecond)
 		Needs.Add(Need);
 	}
 
-	// 3. Populous split: spells / training 50-50, or 100% to the only active pipeline.
+	// 3. Populous split: spells / training 50-50, or 100% to the only active pipeline. Training consumers are the
+	//    tribe's training buildings with a trainee inside that still needs mana (3.3), plus any set by hand.
+	UShamanTrainingSubsystem* Training = UShamanTrainingSubsystem::Get(this);
+	const int32 OwnerTribe = FShamanTargetRules::GetTribeOf(GetOwner());
+	const int32 HutConsumers = Training && OwnerTribe >= 0 ? Training->CountManaConsumers(OwnerTribe) : 0;
+	const int32 Consumers = ActiveTrainingConsumers + HutConsumers;
 	float SpellBudget = 0.f, TrainingBudget = 0.f;
-	FTribeManaRules::SplitPipelines(Generated, Active.Num() > 0, ActiveTrainingConsumers > 0, ManaConfig.SpellShareWhileTraining,
+	FTribeManaRules::SplitPipelines(Generated, Active.Num() > 0, Consumers > 0, ManaConfig.SpellShareWhileTraining,
 		SpellBudget, TrainingBudget);
+	// The buildings' part of the training share goes to them; what they can't use (a trainee topping up) is banked.
+	float TrainingReturned = 0.f;
+	if (HutConsumers > 0 && TrainingBudget > 0.f)
+		TrainingReturned = Training->FeedMana(OwnerTribe, TrainingBudget * HutConsumers / Consumers);
 
 	// 4. The spell share is divided fairly between the charging spells.
 	TArray<float> Given;
@@ -158,12 +169,12 @@ void USpellComponent::ChargeStep(float Step, float RegenPerSecond)
 	}
 
 	// 5. Anything unused (nothing charging / training, or spells topping out) is banked; past the cap it is wasted.
-	const float Unused = FMath::Max(0.f, Generated - Spent - TrainingBudget);
+	const float Unused = FMath::Max(0.f, Generated - Spent - TrainingBudget + TrainingReturned);
 	const float Banked = FMath::Clamp(MaxMana - Mana, 0.f, Unused);
 	Mana += Banked;
 	LastGeneratedPerSecond = Generated / Step;
 	LastDrawPerSecond = Spent / Step;
-	LastTrainingPerSecond = TrainingBudget / Step; // no training consumer exists yet (ActiveTrainingConsumers stays 0)
+	LastTrainingPerSecond = (TrainingBudget - TrainingReturned) / Step;
 	LastBankedPerSecond = Banked / Step;
 	LastWastedPerSecond = (Unused - Banked) / Step;
 	if (bChargeGained) NotifySpellbookChanged(NAME_None);

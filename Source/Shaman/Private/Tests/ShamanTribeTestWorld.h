@@ -38,6 +38,7 @@ namespace ShamanTribeTestsPrivate
 		}
 		~FTribeTestWorld()
 		{
+			World->EndPlay(EEndPlayReason::Quit); // UE5: route EndPlay before cleanup (else CleanupWorld warns)
 			GEngine->DestroyWorldContext(World);
 			World->DestroyWorld(false);
 			World->RemoveFromRoot();

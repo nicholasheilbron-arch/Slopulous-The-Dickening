@@ -4,7 +4,7 @@
 #include "ShamanTypes.h"
 #include "SpellRow.generated.h"
 
-class UParticleSystem;
+class UNiagaraSystem;
 class USoundBase;
 class UTexture2D;
 
@@ -35,7 +35,7 @@ struct SHAMAN_API FSpellRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FName EffectId;            // key for the effect handler (see OnSpellCast)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FName UnlockCondition;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FName TerrainEffectId;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly) TSoftObjectPtr<UParticleSystem> ImpactVFX;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) TSoftObjectPtr<UNiagaraSystem> ImpactVFX;
 	// Added in Phase 1 completion: shared target rules (FShamanTargetRules). Defaults reproduce the original Blast behaviour.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) ESpellTargetFilter TargetFilter = ESpellTargetFilter::AllUnits;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bFriendlyFire = true;

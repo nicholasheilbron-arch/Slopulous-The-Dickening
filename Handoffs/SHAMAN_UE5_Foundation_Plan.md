@@ -47,7 +47,7 @@ Open `Shaman.uproject` in 5.9 and let assets upgrade. Reimport `Resources.csv` a
 - Gives rebinding for free later (accessibility is a spec priority) and gamepad support.
 - Tests: mode switch swaps contexts, and each action reaches the same handler as before.
 
-### F4. VFX on Niagara + deprecation cleanup
+### F4. VFX on Niagara + deprecation cleanup: **DONE** (`SHAMAN_F4_Niagara_Cleanup.md`; awaiting PM editor check)
 - `ImpactVFX` / `PerTargetVFX` become `TSoftObjectPtr<UNiagaraSystem>`. Spawn through one `ShamanVisuals` helper so spells never call FX APIs directly. Drop the `CascadeRuntime` dependency.
 - Fix the remaining deprecation warnings (`SkeletalMesh` -> `GetSkeletalMeshAsset()`, `DoJump`) and the pre-existing `C4701` in ShamanHUD. Also fix the test fixtures' teardown (`UWorld::CleanupWorld called on a world that has begun play, missing call to EndPlay`), which every test world logs on UE5.
 - Goal: a warning-free build on 5.9.

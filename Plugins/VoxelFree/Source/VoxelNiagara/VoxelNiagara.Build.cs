@@ -8,7 +8,7 @@ public class VoxelNiagara : ModuleRules
     public VoxelNiagara(ReadOnlyTargetRules Target) : base(Target)
     {
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
-        bEnforceIWYU = true;
+        IWYUSupport = IWYUSupport.Full; // UE 5.2+: was bEnforceIWYU = true
         bLegacyPublicIncludePaths = false;
 
 #if UE_4_24_OR_LATER

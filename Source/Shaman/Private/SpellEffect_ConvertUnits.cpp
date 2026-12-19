@@ -4,7 +4,7 @@
 #include "TribeRegistrySubsystem.h"
 #include "GameFramework/Actor.h"
 #include "Kismet/GameplayStatics.h"
-#include "Particles/ParticleSystem.h"
+#include "Core/ShamanVisuals.h"
 #include "Sound/SoundBase.h"
 
 USpellEffect_ConvertUnits::USpellEffect_ConvertUnits()
@@ -37,8 +37,6 @@ FSpellEffectResult USpellEffect_ConvertUnits::Execute(const FSpellEffectContext&
 	}
 	Result.Candidates = Candidates.Num();
 
-	UParticleSystem* VFX = PerTargetVFX.IsNull() ? nullptr : PerTargetVFX.LoadSynchronous();
-	USoundBase* Sound = PerTargetSound.IsNull() ? nullptr : PerTargetSound.LoadSynchronous();
 	for (const TWeakObjectPtr<UTribeMemberComponent>& W : Candidates)
 	{
 		UTribeMemberComponent* M = W.Get();
@@ -48,8 +46,8 @@ FSpellEffectResult USpellEffect_ConvertUnits::Execute(const FSpellEffectContext&
 		if (M->ConvertToTribe(Tribe, Kind))
 		{
 			++Result.Affected;
-			if (VFX) UGameplayStatics::SpawnEmitterAtLocation(Tribe, VFX, Where);
-			if (Sound) UGameplayStatics::PlaySoundAtLocation(Tribe, Sound, Where);
+			ShamanVisuals::SpawnFX(Tribe, PerTargetVFX, Where);
+			ShamanVisuals::PlaySound(Tribe, PerTargetSound, Where);
 		}
 	}
 	return Result;

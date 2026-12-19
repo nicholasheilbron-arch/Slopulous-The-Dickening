@@ -7,7 +7,7 @@ public class Shaman : ModuleRules
 		PublicDependencyModuleNames.AddRange(new string[] {
 			"Core", "CoreUObject", "Engine", "InputCore",
 			"AIModule", "NavigationSystem", "GameplayTags", "ProceduralMeshComponent", "AssetRegistry",
-			"CascadeRuntime", // UE 5.9: UParticleSystem moved out of Engine into the Cascade plugin
+			"Niagara", // F4: spell VFX are Niagara systems (spawned only through ShamanVisuals::SpawnFX)
 			"EnhancedInput" // F3: input actions and mapping contexts (Player/ShamanInputConfig)
 		});
 	}

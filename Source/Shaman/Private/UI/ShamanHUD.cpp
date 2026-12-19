@@ -206,7 +206,7 @@ void AShamanHUD::DrawSelectionRing(const AShamanUnitBase* Unit, float RadiusScal
 	const FVector Y = FVector::CrossProduct(Up, X);
 
 	const int32 N = 24;
-	FVector2D Prev;
+	FVector2D Prev = FVector2D::ZeroVector;
 	bool bPrev = false;
 	for (int32 i = 0; i <= N; ++i)
 	{
@@ -581,7 +581,7 @@ void AShamanHUD::DrawGroundCircle(const FVector& Centre, float Radius, const FLi
 	const FVector X = (Hint - Up * FVector::DotProduct(Hint, Up)).GetSafeNormal();
 	const FVector Y = FVector::CrossProduct(Up, X);
 	const FVector Lifted = Centre + Up * 6.f; // just above the ground so it is not buried in it
-	FVector2D Prev;
+	FVector2D Prev = FVector2D::ZeroVector;
 	bool bPrev = false;
 	for (int32 i = 0; i <= 24; ++i)
 	{

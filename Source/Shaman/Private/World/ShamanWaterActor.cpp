@@ -26,7 +26,7 @@ AShamanWaterActor::AShamanWaterActor()
 	DeepWaterNavBlocker->SetCollisionResponseToAllChannels(ECR_Ignore);
 	DeepWaterNavBlocker->SetCanEverAffectNavigation(true);
 	DeepWaterNavBlocker->bDynamicObstacle = true;
-	DeepWaterNavBlocker->AreaClass = UNavArea_Null::StaticClass();
+	DeepWaterNavBlocker->SetAreaClassOverride(UNavArea_Null::StaticClass());
 }
 
 void AShamanWaterActor::Setup(float HalfSize, float SeabedZ, float FordableDepth, UMaterialInterface* Material, const FLinearColor& Color)

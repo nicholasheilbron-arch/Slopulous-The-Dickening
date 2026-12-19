@@ -96,9 +96,9 @@ float UShamanCharacterMovementComponent::GetMaxBrakingDeceleration() const
 	return Super::GetMaxBrakingDeceleration();
 }
 
-bool UShamanCharacterMovementComponent::DoJump(bool bReplayingMoves)
+bool UShamanCharacterMovementComponent::DoJump(bool bReplayingMoves, float DeltaTime)
 {
-	if (!bPlanetActive) return Super::DoJump(bReplayingMoves);
+	if (!bPlanetActive) return Super::DoJump(bReplayingMoves, DeltaTime);
 	if (!CharacterOwner || !CharacterOwner->CanJump()) return false;
 	const FVector Up = GetCharacterUp();
 	Velocity = FVector::VectorPlaneProject(Velocity, Up) + Up * JumpZVelocity;

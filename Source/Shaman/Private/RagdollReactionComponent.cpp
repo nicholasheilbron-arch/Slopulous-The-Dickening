@@ -51,7 +51,7 @@ FVector URagdollReactionComponent::ComputeImpulse(FVector Direction, float Damag
 bool URagdollReactionComponent::HasSkeletalMesh() const
 {
 	const ACharacter* Char = Cast<ACharacter>(GetOwner());
-	return Char && Char->GetMesh() && Char->GetMesh()->SkeletalMesh != nullptr;
+	return Char && Char->GetMesh() && Char->GetMesh()->GetSkeletalMeshAsset() != nullptr;
 }
 
 void URagdollReactionComponent::EnterDeathRagdoll(FVector Direction, float Damage)

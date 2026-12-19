@@ -25,6 +25,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "Niagara",
+			"Enabled": true
+		},
+		{
 			"Name": "VoxelFree",
 			"Enabled": false
 		}

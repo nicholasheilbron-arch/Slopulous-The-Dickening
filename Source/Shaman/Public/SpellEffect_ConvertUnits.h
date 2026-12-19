@@ -4,7 +4,7 @@
 #include "TribeTypes.h"
 #include "SpellEffect_ConvertUnits.generated.h"
 
-class UParticleSystem;
+class UNiagaraSystem;
 class USoundBase;
 
 /**
@@ -21,7 +21,7 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Effect") EConversionKind Kind = EConversionKind::Recruit;
 	/** Optional per-unit feedback (empty = none). Area feedback uses the spell row's ImpactVFX / ImpactSound. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Effect") TSoftObjectPtr<UParticleSystem> PerTargetVFX;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Effect") TSoftObjectPtr<UNiagaraSystem> PerTargetVFX;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Effect") TSoftObjectPtr<USoundBase> PerTargetSound;
 
 	virtual FSpellEffectResult Execute(const FSpellEffectContext& Context) override;

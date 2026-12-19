@@ -7,7 +7,7 @@
 #include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
 #include "Engine/World.h"
-#include "Particles/ParticleSystem.h"
+#include "Core/ShamanVisuals.h"
 #include "Sound/SoundBase.h"
 #include "Core/ShamanTargetRules.h"
 #include "Core/ShamanDebug.h"
@@ -86,8 +86,8 @@ void ASpellProjectile::OnHit(UPrimitiveComponent*, AActor* Other, UPrimitiveComp
 	}
 	if (ShamanDebug::IsEnabled())
 		DrawDebugSphere(GetWorld(), Loc, Row.Radius, 16, FColor::Orange, false, 1.5f);
-	if (UParticleSystem* V = Row.ImpactVFX.LoadSynchronous()) UGameplayStatics::SpawnEmitterAtLocation(this, V, Loc);
-	if (USoundBase* S = Row.ImpactSound.LoadSynchronous()) UGameplayStatics::PlaySoundAtLocation(this, S, Loc);
+	ShamanVisuals::SpawnFX(this, Row.ImpactVFX, Loc);
+	ShamanVisuals::PlaySound(this, Row.ImpactSound, Loc);
 	// TODO (buildings milestone): damage buildings via BuildingDamageMultiplier; ignite via bIgnites.
 	Destroy();
 }

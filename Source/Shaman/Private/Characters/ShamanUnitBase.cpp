@@ -391,10 +391,10 @@ void AShamanUnitBase::HandleDeath(AActor* Killer, AController*)
 	// planet. Shamans never get a death launch: their body must stay put until reincarnation.
 	const float LaunchDamage = (Killer && !IsShaman()) ? FMath::Max(Health->GetLastDamage(), 1.f) : 0.f;
 	HitReaction->EnterDeathRagdoll(Dir, LaunchDamage);
-	if (GetMesh()->SkeletalMesh) GetCharacterMovement()->DisableMovement(); // real ragdoll takes over
+	if (GetMesh()->GetSkeletalMeshAsset()) GetCharacterMovement()->DisableMovement(); // real ragdoll takes over
 	if (IsShaman()) FreezeCorpse();
 
-	if (!GetMesh()->SkeletalMesh) // placeholder: lay the cylinder down
+	if (!GetMesh()->GetSkeletalMeshAsset()) // placeholder: lay the cylinder down
 	{
 		PlaceholderBody->SetRelativeRotation(FRotator(0.f, 0.f, 90.f));
 		PlaceholderBody->SetRelativeLocation(FVector(0.f, 0.f, -Row.CapsuleHalfHeight + Row.CapsuleRadius));

@@ -5,7 +5,7 @@
 #include "Engine/DataTable.h"
 #include "GameFramework/Actor.h"
 #include "Kismet/GameplayStatics.h"
-#include "Particles/ParticleSystem.h"
+#include "Core/ShamanVisuals.h"
 #include "Sound/SoundBase.h"
 
 USpellEffectDispatcherComponent::USpellEffectDispatcherComponent()
@@ -56,10 +56,8 @@ FSpellEffectResult USpellEffectDispatcherComponent::Dispatch(const FSpellEffectC
 		if (bPlayRowImpactFeedback && Ctx.SpellComponent && Ctx.SpellComponent->SpellTable)
 			if (const FSpellRow* Row = Ctx.SpellComponent->SpellTable->FindRow<FSpellRow>(Ctx.SpellId, TEXT("SpellEffectFeedback"), false))
 			{
-				if (UParticleSystem* V = Row->ImpactVFX.IsNull() ? nullptr : Row->ImpactVFX.LoadSynchronous())
-					UGameplayStatics::SpawnEmitterAtLocation(this, V, Ctx.Target);
-				if (USoundBase* S = Row->ImpactSound.IsNull() ? nullptr : Row->ImpactSound.LoadSynchronous())
-					UGameplayStatics::PlaySoundAtLocation(this, S, Ctx.Target);
+				ShamanVisuals::SpawnFX(this, Row->ImpactVFX, Ctx.Target);
+				ShamanVisuals::PlaySound(this, Row->ImpactSound, Ctx.Target);
 			}
 	}
 	// Unhandled EffectIds are expected until their milestone: the spell still spent mana and fired OnSpellCast as before.

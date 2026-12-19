@@ -52,7 +52,7 @@ public:
 	virtual void SetMovementMode(EMovementMode NewMovementMode, uint8 NewCustomMode = 0) override;
 	virtual bool IsMovingOnGround() const override;
 	virtual bool IsFalling() const override;
-	virtual bool DoJump(bool bReplayingMoves) override;
+	virtual bool DoJump(bool bReplayingMoves, float DeltaTime) override;
 	virtual void PhysicsRotation(float DeltaTime) override;
 	virtual bool IsWalkable(const FHitResult& Hit) const override;
 	virtual float GetMaxSpeed() const override;

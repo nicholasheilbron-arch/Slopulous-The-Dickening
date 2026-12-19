@@ -58,6 +58,7 @@ public:
 	UPROPERTY() TObjectPtr<UInputAction> RTSGuardShaman;     // G
 	UPROPERTY() TObjectPtr<UInputAction> RTSPlaceFlag;       // P
 	UPROPERTY() TObjectPtr<UInputAction> RTSRemoveFlag;      // Delete
+	UPROPERTY() TObjectPtr<UInputAction> RTSBuild;           // B (3.2): building placement on / next building
 	UPROPERTY() TObjectPtr<UInputAction> RTSOrbit;           // MMB hold
 	UPROPERTY() TObjectPtr<UInputAction> RTSZoomIn;          // wheel up
 	UPROPERTY() TObjectPtr<UInputAction> RTSZoomOut;         // wheel down

@@ -34,6 +34,7 @@
 #include "Characters/ShamanGuardRules.h"
 #include "World/ShamanGuardFlag.h"
 #include "Buildings/BuildingActor.h"
+#include "Game/ShamanGameData.h"
 #include "World/ResourceNode.h"
 #include "Tribes/TribeEconomy.h"
 
@@ -110,6 +111,7 @@ void AShamanPlayerController::BindControllerInput(UEnhancedInputComponent* Input
 	Input->BindAction(In->RTSGuardShaman, ETriggerEvent::Started, this, &AShamanPlayerController::OnGuardShamanPressed);
 	Input->BindAction(In->RTSPlaceFlag, ETriggerEvent::Started, this, &AShamanPlayerController::OnPlaceFlagPressed);
 	Input->BindAction(In->RTSRemoveFlag, ETriggerEvent::Started, this, &AShamanPlayerController::OnRemoveFlagPressed);
+	Input->BindAction(In->RTSBuild, ETriggerEvent::Started, this, &AShamanPlayerController::OnBuildPressed);
 	Input->BindAction(In->RTSOrbit, ETriggerEvent::Started, this, &AShamanPlayerController::OnOrbitPressed);
 	Input->BindAction(In->RTSOrbit, ETriggerEvent::Completed, this, &AShamanPlayerController::OnOrbitReleased);
 	Input->BindAction(In->RTSZoomIn, ETriggerEvent::Started, this, &AShamanPlayerController::OnZoomIn);
@@ -141,6 +143,7 @@ void AShamanPlayerController::ApplyControlMode(bool bFirstTime, bool bFromPosses
 {
 	CancelSelectGesture();
 	bOrbiting = false;
+	if (Mode != EShamanControlMode::RTS) CancelPlacement(); // placement is an RTS tool
 	if (!bFirstTime && !bFromPossess && PlayerInput) FlushPressedKeys(); // nothing held during a switch carries over
 	const float Blend = (bFirstTime || bFromPossess) ? 0.f : CameraSettings.ModeBlendTime;
 	ApplyInputContexts(); // IMC_RTS or IMC_Shaman (+ IMC_Global)
@@ -280,6 +283,7 @@ void AShamanPlayerController::PlayerTick(float DeltaTime)
 	// A patrol route is built while Ctrl is held; releasing it finishes the route.
 	if (bRouteOpen && !IsInputKeyDown(EKeys::LeftControl) && !IsInputKeyDown(EKeys::RightControl)) CloseRoute();
 	if (Mode == EShamanControlMode::RTS && RTSCamera) UpdateRTSInput(DeltaTime);
+	if (IsPlacing()) UpdatePlacementPreview();
 }
 
 void AShamanPlayerController::UpdateRTSInput(float DeltaTime)
@@ -423,6 +427,15 @@ void AShamanPlayerController::OnSelectPressed()
 	if (SelectionDiagnostics()) { UE_LOG(LogShaman, Log, TEXT("[SelectDiag] LMB pressed: mouse %s (%.0f,%.0f)"), bMouse ? TEXT("ok") : TEXT("UNAVAILABLE"), X, Y); }
 	if (!bMouse) return;
 	if (HandleSpellPanelClick(FVector2D(X, Y))) return; // the panel takes the click: no selection gesture
+	if (IsPlacing())
+	{
+		// 3.2: LMB places the building (Shift keeps placing for another one).
+		FVector Ground;
+		if (!GetGroundUnderScreen(FVector2D(X, Y), Ground)) { UE_LOG(LogShaman, Log, TEXT("[Build] no ground under the cursor")); return; }
+		const bool bShift = IsInputKeyDown(EKeys::LeftShift) || IsInputKeyDown(EKeys::RightShift);
+		if (CommandPlaceBuilding(Ground, Selection ? Selection->GetSelectedUnits() : TArray<AShamanUnitBase*>()) && !bShift) CancelPlacement();
+		return;
+	}
 	BeginSelectGesture(FVector2D(X, Y));
 }
 
@@ -514,7 +527,12 @@ void AShamanPlayerController::OnZoomIn() { ZoomCamera(1.f); }
 void AShamanPlayerController::OnZoomOut() { ZoomCamera(-1.f); }
 void AShamanPlayerController::OnFocusSelection() { FocusCameraOnSelection(); }
 void AShamanPlayerController::OnFocusShaman() { FocusCameraOnShaman(); }
-void AShamanPlayerController::OnClearSelection() { CancelSelectGesture(); if (Selection) Selection->ClearSelection(); }
+void AShamanPlayerController::OnClearSelection()
+{
+	if (IsPlacing()) { CancelPlacement(); return; } // Backspace / Esc first leaves placement, then clears the selection
+	CancelSelectGesture();
+	if (Selection) Selection->ClearSelection();
+}
 void AShamanPlayerController::OnToggleDebug() { ShamanDebug::Toggle(); }
 
 // ---- RTS commands ------------------------------------------------------------------------------------------------------
@@ -525,6 +543,7 @@ void AShamanPlayerController::OnCommandPressed()
 	if (!GetMousePosition(X, Y) || !Selection) return;
 	const FVector2D Mouse(X, Y);
 	if (HandleSpellPanelRightClick(Mouse)) return; // the panel takes the click (charging on/off): no world command
+	if (IsPlacing()) { CancelPlacement(); return; } // RMB leaves placement
 	CancelSelectGesture();
 	RefreshPlayerTribe();
 	const TArray<AShamanUnitBase*> Units = Selection->GetSelectedUnits();
@@ -565,7 +584,14 @@ void AShamanPlayerController::OnCommandPressed()
 		return;
 	}
 	if (Flag) { CommandGuardTarget(Units, Flag); return; }
-	if (AActor* Building = PickOwnBuilding(Mouse)) { CommandGuardTarget(Units, Building); return; }
+	if (AActor* Building = PickOwnBuilding(Mouse))
+	{
+		// 3.2: a site or a damaged building gets builders; a sound building gets guards, as before.
+		ABuildingActor* B = Cast<ABuildingActor>(Building);
+		if (B && (B->IsUnderConstruction() || B->NeedsRepair())) CommandBuild(Units, B);
+		else CommandGuardTarget(Units, Building);
+		return;
+	}
 	if (AResourceNode* Node = PickResourceNode(Mouse)) { CommandGather(Units, Node); return; }
 	FVector Ground;
 	if (!GetGroundUnderScreen(Mouse, Ground))
@@ -1002,6 +1028,96 @@ void AShamanPlayerController::OnRemoveFlagPressed()
 {
 	float X = 0.f, Y = 0.f;
 	if (!GetMousePosition(X, Y)) return;
-	if (AShamanGuardFlag* Flag = PickGuardFlag(FVector2D(X, Y))) RemoveGuardFlag(Flag);
-	else UE_LOG(LogShaman, Log, TEXT("[Flag] Delete: point at one of your flags to remove it"));
+	if (AShamanGuardFlag* Flag = PickGuardFlag(FVector2D(X, Y))) { RemoveGuardFlag(Flag); return; }
+	ABuildingActor* Site = Cast<ABuildingActor>(PickOwnBuilding(FVector2D(X, Y)));
+	if (Site && Site->IsUnderConstruction()) { CancelOwnSite(Site); return; }
+	UE_LOG(LogShaman, Log, TEXT("[Flag] Delete: point at one of your flags (or construction sites) to remove it"));
+}
+
+// ---- Construction (Slice 3 milestone 3.2) ----------------------------------------------------------------------------
+
+void AShamanPlayerController::OnBuildPressed()
+{
+	if (Mode != EShamanControlMode::RTS) return;
+	CyclePlacement();
+}
+
+void AShamanPlayerController::CyclePlacement()
+{
+	const UShamanConstructionSubsystem* Construction = UShamanConstructionSubsystem::Get(this);
+	const TArray<FName> Ids = Construction ? Construction->GetBuildableIds() : TArray<FName>();
+	if (Ids.Num() == 0)
+	{
+		UE_LOG(LogShaman, Log, TEXT("[Build] nothing can be built (no bPlayerBuildable rows: reimport Content/Data/Buildings.csv)"));
+		CancelPlacement();
+		return;
+	}
+	const int32 Current = Ids.IndexOfByKey(PlacingId);
+	PlacingId = Ids[(Current + 1) % Ids.Num()]; // INDEX_NONE + 1 = the first one
+	CancelSelectGesture();
+	UpdatePlacementPreview();
+	const FBuildingRow* Row = UShamanConstructionSubsystem::FindBuildingRow(this, PlacingId);
+	UE_LOG(LogShaman, Log, TEXT("[Build] placing %s (%s). LMB place, Shift+LMB place more, B next building, RMB / Backspace stop."),
+		*PlacingId.ToString(), Row ? *Row->Cost.ToString() : TEXT("?"));
+}
+
+void AShamanPlayerController::CancelPlacement()
+{
+	PlacingId = NAME_None;
+	PlacementPreview = FPlacementCheck();
+}
+
+void AShamanPlayerController::UpdatePlacementPreview()
+{
+	const UShamanConstructionSubsystem* Construction = UShamanConstructionSubsystem::Get(this);
+	float X = 0.f, Y = 0.f;
+	FVector Ground;
+	if (!Construction || !GetMousePosition(X, Y) || !GetGroundUnderScreen(FVector2D(X, Y), Ground))
+	{
+		PlacementPreview = FPlacementCheck();
+		return;
+	}
+	PlacementPreview = Construction->CheckPlacement(GetPlayerTribe(), PlacingId, Ground);
+}
+
+ABuildingActor* AShamanPlayerController::CommandPlaceBuilding(const FVector& Ground, const TArray<AShamanUnitBase*>& Units)
+{
+	UShamanConstructionSubsystem* Construction = UShamanConstructionSubsystem::Get(this);
+	if (!Construction || PlacingId.IsNone()) return nullptr;
+	RefreshPlayerTribe();
+	// Face the camera's view direction (flat worlds: yaw only), so the long side of a house faces the player.
+	const float Yaw = PlayerCameraManager ? PlayerCameraManager->GetCameraRotation().Yaw : 0.f;
+	FPlacementCheck Check;
+	ABuildingActor* Site = Construction->PlaceSite(GetPlayerTribe(), PlacingId, Ground, Yaw, Check);
+	PlacementPreview = Check;
+	if (!Site) return nullptr;
+	MarkCommand(Check.Ground, false);
+	const int32 N = CommandBuild(Units, Site);
+	if (N == 0)
+		Construction->AssignIdleBuilders(Site, UShamanGameData::Get(this)->Construction.AutoBuildersPerSite, TEXT("AutoBuild"));
+	return Site;
+}
+
+int32 AShamanPlayerController::CommandBuild(const TArray<AShamanUnitBase*>& Units, ABuildingActor* Building)
+{
+	UShamanConstructionSubsystem* Construction = UShamanConstructionSubsystem::Get(this);
+	if (!Construction || !Building || Building->GetTribeId() != GetPlayerTribe()) return 0;
+	TArray<UTribeMemberComponent*> Members;
+	for (AShamanUnitBase* U : Units)
+		if (FShamanSelectionRules::IsSelectable(U, GetPlayerTribe()) && !U->IsShaman() && U->TribeMember) Members.Add(U->TribeMember);
+	if (Members.Num() == 0) return 0;
+	const int32 N = Construction->AssignBuilders(Building, Members, TEXT("PlayerCommand"));
+	// When the work ends the Braves wait beside the building instead of wandering home.
+	for (AShamanUnitBase* U : Units)
+		if (U && U->TribeMember && Members.Contains(U->TribeMember) && U->TribeMember->HasTask())
+			U->SetOrder(EFollowerOrder::HoldPosition, Building->GetActorLocation());
+	MarkCommand(Building->GetActorLocation(), false);
+	return N;
+}
+
+bool AShamanPlayerController::CancelOwnSite(ABuildingActor* Site)
+{
+	UShamanConstructionSubsystem* Construction = UShamanConstructionSubsystem::Get(this);
+	if (!Construction || !Site || Site->GetTribeId() != GetPlayerTribe()) return false;
+	return Construction->CancelSite(Site);
 }

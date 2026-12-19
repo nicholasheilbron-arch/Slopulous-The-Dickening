@@ -38,6 +38,8 @@ private:
 	void DrawGroundCircle(const FVector& Centre, float Radius, const FLinearColor& Color, float Thickness);
 	/** RTS: guard rings and patrol loops of the selected units. */
 	void DrawOrderOverlay(const TArray<AShamanUnitBase*>& Units, const FShamanSelectionSettings& Sel);
+	/** 3.2: placement preview (footprint, build zone, reason), site progress and damaged-building health bars. */
+	void DrawConstructionOverlay(const AShamanPlayerController* PC, float SW, float SH, float UI, bool bRTS);
 	/** Data-driven spell panel (both modes): known spells, "?" for discoverable ones, unavailable ones marked. */
 	void DrawSpellPanel(const AShamanCharacter* S, float SW, float SH, float UI, bool bRTS);
 	void DrawSlotText(const FString& Text, const FBox2D& Box, float Y, const FLinearColor& Color, float MaxScale);

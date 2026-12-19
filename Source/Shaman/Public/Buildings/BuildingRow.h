@@ -1,6 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "Engine/DataTable.h"
+#include "Tribes/TribeEconomy.h"
 #include "BuildingRow.generated.h"
 
 class UStaticMesh;
@@ -27,4 +28,21 @@ struct SHAMAN_API FBuildingRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FVector MeshScale = FVector(1.f, 1.f, 1.f);
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FLinearColor Tint = FLinearColor::White;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float TribeColorBlend = 0.f;      // 0 = Tint, 1 = tribe colour
+
+	// ---- Construction (Slice 3 milestone 3.2) -----------------------------------------------------------------------
+	/** The player (and later the enemy AI) can place this as a construction site. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bPlayerBuildable = false;
+	/** Materials Braves carry from the stockpile to the site, one bundle per trip. Paid bit by bit, never up front. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FResourceCost Cost;
+	/** Brave-seconds of work at the site once every material is there (work can only keep pace with deliveries). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float BuildWork = 10.f;
+	/** Most Braves that can build (or repair) it at once. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="1")) int32 MaxBuilders = 4;
+	/** A finished building of this kind lets its tribe build within this distance of it (0 = it doesn't). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float BuildZoneRadius = 0.f;
+	/** Ground radius the building takes (other buildings keep out of it). 0 = from MeshScale. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float FootprintRadius = 0.f;
+
+	/** FootprintRadius, else half the larger mesh side (engine shapes are 100 uu at scale 1). */
+	float GetFootprintRadius() const { return FootprintRadius > 0.f ? FootprintRadius : FMath::Max(MeshScale.X, MeshScale.Y) * 50.f; }
 };

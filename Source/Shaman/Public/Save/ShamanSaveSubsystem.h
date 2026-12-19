@@ -24,7 +24,7 @@ class SHAMAN_API UShamanSaveSubsystem : public UWorldSubsystem
 	GENERATED_BODY()
 public:
 	/** Version 1: first format (F2). */
-	static constexpr int32 CurrentVersion = 1;
+	static constexpr int32 CurrentVersion = 2; // 2: building construction state and health (3.2)
 	static const TCHAR* DefaultSlot;
 
 	static UShamanSaveSubsystem* Get(const UObject* WorldContext);

@@ -17,6 +17,8 @@
 #include "Engine/Font.h"
 #include "Engine/Texture2D.h"
 #include "Characters/ShamanUnitBase.h"
+#include "Buildings/BuildingActor.h"
+#include "Buildings/ShamanConstructionSubsystem.h"
 
 void AShamanHUD::DrawLine(const FString& Text, float X, float Y, const FLinearColor& Color, float Scale, bool bCentered)
 {
@@ -239,10 +241,10 @@ void AShamanHUD::DrawControlOverlay(const AShamanPlayerController* PC, float SW,
 	DrawLine(bRTS ? TEXT("RTS MODE") : TEXT("SHAMAN MODE"), SW * 0.5f, 10.f * UI,
 		bRTS ? FLinearColor(1.f, 0.85f, 0.25f) : FLinearColor(0.55f, 0.85f, 1.f), 1.4f * UI, true);
 	DrawLine(bRTS
-		? TEXT("Enter: Shaman mode   LMB: select / drag box (Shift adds)   RMB: move (on Shaman / flag / your building: guard it; on a tree, stone, ore or bush: gather)   Spell panel: LMB select, RMB charge   WASD: pan   Q/E or MMB drag: rotate   Wheel: zoom   F: focus   Home: Shaman   Backspace: clear")
+		? TEXT("Enter: Shaman mode   LMB: select / drag box (Shift adds)   RMB: move (on Shaman / flag / your building: guard it; your site or damaged building: build / repair; on a tree, stone, ore or bush: gather)   Spell panel: LMB select, RMB charge   WASD: pan   Q/E or MMB drag: rotate   Wheel: zoom   F: focus   Home: Shaman   Backspace: clear")
 		: TEXT("Enter: RTS mode"), SW * 0.5f, 40.f * UI, FLinearColor(1.f, 1.f, 1.f, 0.65f), 0.7f * UI, true);
 	if (bRTS)
-		DrawLine(TEXT("G: guard Shaman   P: plant flag   Del: remove flag   Ctrl+RMB flags: patrol   Ctrl+Alt+RMB ground: patrol (double-click: guard spot)"),
+		DrawLine(TEXT("B: build (B again: next)   G: guard Shaman   P: plant flag   Del: remove flag or site   Ctrl+RMB flags: patrol   Ctrl+Alt+RMB ground: patrol (double-click: guard spot)"),
 			SW * 0.5f, 56.f * UI, FLinearColor(1.f, 1.f, 1.f, 0.55f), 0.65f * UI, true);
 	if (bRTS && PC->IsRouteOpen())
 		DrawLine(FString::Printf(TEXT("Patrol route: %d / %d points (release Ctrl to finish)"), PC->GetRoutePoints().Num(), PC->MaxPatrolPoints),
@@ -258,6 +260,8 @@ void AShamanHUD::DrawControlOverlay(const AShamanPlayerController* PC, float SW,
 		// What the selection is guarding / patrolling: each guard ring and patrol loop once.
 		if (bRTS) DrawOrderOverlay(Units, Sel);
 	}
+
+	DrawConstructionOverlay(PC, SW, SH, UI, bRTS);
 
 	// Command marker: a shrinking ring where the last order went (gold around the Shaman for "guard").
 	FVector CmdAt; float CmdAge = 0.f; bool bGuard = false;
@@ -631,6 +635,65 @@ void AShamanHUD::DrawOrderOverlay(const TArray<AShamanUnitBase*>& Units, const F
 					&& PlayerOwner->ProjectWorldLocationToScreen(Q + FShamanSpace::GetUp(this, Q) * 10.f, B, false))
 					AHUD::DrawLine(A.X, A.Y, B.X, B.Y, Sel.PatrolColor, 1.5f);
 			}
+		}
+	}
+}
+
+// ---- Construction (Slice 3 milestone 3.2) ----------------------------------------------------------------------------
+
+void AShamanHUD::DrawConstructionOverlay(const AShamanPlayerController* PC, float SW, float SH, float UI, bool bRTS)
+{
+	if (!PC || !PlayerOwner || !GetWorld()) return;
+	const int32 Tribe = PC->GetPlayerTribe();
+	const UShamanConstructionSubsystem* Construction = UShamanConstructionSubsystem::Get(this);
+	const UTribeSubsystem* Tribes = GetWorld()->GetSubsystem<UTribeSubsystem>();
+	if (!Construction || !Tribes) return;
+
+	if (bRTS && PC->IsPlacing())
+	{
+		// Build zone: faint rings around every finished building that extends it.
+		TArray<FVector> Centres;
+		TArray<float> Radii;
+		Construction->GetBuildZones(Tribe, Centres, Radii);
+		for (int32 i = 0; i < Centres.Num(); ++i) DrawGroundCircle(Centres[i], Radii[i], FLinearColor(0.6f, 0.9f, 1.f, 0.35f), 1.5f);
+
+		const FPlacementCheck& P = PC->GetPlacementPreview();
+		const FBuildingRow* Row = UShamanConstructionSubsystem::FindBuildingRow(this, PC->GetPlacingId());
+		const bool bOk = P.IsOk();
+		const FLinearColor C = bOk ? FLinearColor(0.35f, 1.f, 0.4f) : FLinearColor(1.f, 0.3f, 0.25f);
+		if (P.Result != EPlacementResult::NoGround || P.FootprintRadius > 0.f)
+			DrawGroundCircle(P.Ground, FMath::Max(60.f, P.FootprintRadius), C, 3.f);
+		const FString Name = Row ? Row->DisplayName.ToString() : PC->GetPlacingId().ToString();
+		const FString Cost = Row ? Row->Cost.ToString() : TEXT("?");
+		DrawLine(FString::Printf(TEXT("Placing %s (%s)%s"), *Name, *Cost,
+			bOk ? TEXT("") : *FString::Printf(TEXT(": %s"), FConstructionRules::PlacementName(P.Result))),
+			SW * 0.5f, 100.f * UI, C, 1.f * UI, true);
+		DrawLine(TEXT("LMB place   Shift+LMB place more   B next building   RMB / Backspace stop"), SW * 0.5f, 122.f * UI,
+			FLinearColor(1.f, 1.f, 1.f, 0.65f), 0.7f * UI, true);
+	}
+
+	// Progress bars over the player's sites and health bars over damaged buildings (visible ones only).
+	for (const ABuildingActor* B : Tribes->GetBuildings(Tribe))
+	{
+		if (!B || B->IsPendingKillPending()) continue;
+		const bool bSite = B->IsUnderConstruction();
+		if (!bSite && !B->NeedsRepair()) continue;
+		const FVector Up = FShamanSpace::GetUp(this, B->GetActorLocation());
+		FVector2D S;
+		if (!PlayerOwner->ProjectWorldLocationToScreen(B->GetActorLocation() + Up * 320.f, S, false)) continue;
+		if (S.X < 0.f || S.Y < 0.f || S.X > SW || S.Y > SH) continue;
+		const float W = 110.f * UI, H = 12.f * UI;
+		if (bSite)
+		{
+			const FConstructionState& St = B->GetConstructionState();
+			DrawBar(S.X - W * 0.5f, S.Y, W, H, B->GetBuildProgress01(), FLinearColor(0.95f, 0.75f, 0.3f),
+				FString::Printf(TEXT("%s %d%%  %s / %s  (%d)"), *B->GetRow().DisplayName.ToString(), FMath::RoundToInt(B->GetBuildProgress01() * 100.f),
+					*St.Delivered.ToString(), *B->GetRow().Cost.ToString(), B->GetBuilderCount()));
+		}
+		else
+		{
+			DrawBar(S.X - W * 0.5f, S.Y, W, H, B->GetHealth() / B->GetMaxHealth(), FLinearColor(0.9f, 0.25f, 0.2f),
+				FString::Printf(TEXT("%s %.0f / %.0f"), *B->GetRow().DisplayName.ToString(), B->GetHealth(), B->GetMaxHealth()));
 		}
 	}
 }

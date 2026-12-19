@@ -68,9 +68,12 @@ void UTribeSubsystem::RegisterBuilding(ABuildingActor* B)
 	if (!B) return;
 	FTribeState* T = Find(B->GetTribeId());
 	if (!T) return;
+	// Idempotent: called again when a construction site is finished (3.2) or a building's state is loaded.
 	T->Buildings.AddUnique(B);
 	if (B->IsReincarnationSite()) T->Circle = B;
+	else if (T->Circle.Get() == B) T->Circle = nullptr;
 	if (B->IsGatheringPoint()) T->Settlement.GatheringPoint = B;
+	else if (T->Settlement.GatheringPoint.Get() == B) T->Settlement.GatheringPoint = nullptr;
 	RefreshSettlement(*T);
 	RefreshCapacity(T->TribeId);
 }

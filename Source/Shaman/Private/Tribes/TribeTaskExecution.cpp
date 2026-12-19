@@ -24,6 +24,10 @@ ETaskExecKind FTribeTaskExecutionRules::KindOf(const FGameplayTag& Type)
 	if (MoveTo.IsValid() && Type == MoveTo) return ETaskExecKind::MoveToLocation;
 	if (MoveToActor.IsValid() && Type == MoveToActor) return ETaskExecKind::MoveToActor;
 	if (Guard.IsValid() && Type == Guard) return ETaskExecKind::Guard;
+	static const FGameplayTag Build = FGameplayTag::RequestGameplayTag(TEXT("Task.Build"), false);
+	static const FGameplayTag Repair = FGameplayTag::RequestGameplayTag(TEXT("Task.Repair"), false);
+	if (Build.IsValid() && Type == Build) return ETaskExecKind::Build;
+	if (Repair.IsValid() && Type == Repair) return ETaskExecKind::Repair;
 	EResourceType Res;
 	if (FGatherRules::ResourceOfTag(Type, Res)) return ETaskExecKind::Gather;
 	return ETaskExecKind::None;
@@ -48,6 +52,12 @@ bool FTribeTaskExecutionRules::HasValidTarget(const FTribeTask& Task, ETaskExecK
 		if (A && !A->IsPendingKillPending()) return true;
 		return Task.bHasTargetLocation && !Task.TargetLocation.ContainsNaN() && Task.TargetLocation.GetAbsMax() < 1.0e7f;
 	}
+	case ETaskExecKind::Build:
+	case ETaskExecKind::Repair:
+	{
+		const ABuildingActor* B = Cast<ABuildingActor>(Task.TargetActor.Get());
+		return B && !B->IsPendingKillPending();
+	}
 	default:
 		return false;
 	}
@@ -60,6 +70,8 @@ float FTribeTaskExecutionRules::AcceptanceFor(const FTribeTask& Task, ETaskExecK
 	{
 	case ETaskExecKind::MoveToActor: return Config.ActorArrivalRadius;
 	case ETaskExecKind::Gather:      return Config.ActorArrivalRadius;
+	case ETaskExecKind::Build:
+	case ETaskExecKind::Repair:      return Config.ActorArrivalRadius;
 	case ETaskExecKind::Guard:       return Config.GuardRadius;
 	default:                         return Config.ArrivalRadius;
 	}
@@ -135,6 +147,8 @@ const TCHAR* FTribeTaskExecutionRules::KindName(ETaskExecKind Kind)
 	case ETaskExecKind::MoveToActor:    return TEXT("MoveToActor");
 	case ETaskExecKind::Guard:          return TEXT("Guard");
 	case ETaskExecKind::Gather:         return TEXT("Gather");
+	case ETaskExecKind::Build:          return TEXT("Build");
+	case ETaskExecKind::Repair:         return TEXT("Repair");
 	default:                            return TEXT("None");
 	}
 }
@@ -329,6 +343,11 @@ void FUnitTaskExecutor::Begin(int32 InTaskId)
 		Update(Progress.StartTime);
 		return;
 	}
+	if (Kind == ETaskExecKind::Build || Kind == ETaskExecKind::Repair)
+	{
+		BeginBuild(*T, Progress.StartTime);
+		return;
+	}
 	if (!ResolveGoal(*T, Goal))
 	{
 		Finish(ETribeTaskState::Failed, TEXT("InvalidTarget"), ETaskMoveResult::InvalidTarget);
@@ -363,6 +382,7 @@ void FUnitTaskExecutor::Update(double Now)
 		Progress.StartTime += Paused;
 		Progress.LastProgressTime += Paused;
 		HarvestEndsAt += Paused; // knocked down mid-harvest: the work resumes where it stopped
+		if (LastWorkTime >= 0.0) LastWorkTime += Paused; // no building work while knocked down
 		PausedSince = -1.0;
 		LastRequestTime = -1000.0; // the movement layer may have dropped the move meanwhile: allow an immediate re-issue
 	}
@@ -370,6 +390,11 @@ void FUnitTaskExecutor::Update(double Now)
 	if (Kind == ETaskExecKind::Gather)
 	{
 		UpdateGather(Now);
+		return;
+	}
+	if (Kind == ETaskExecKind::Build || Kind == ETaskExecKind::Repair)
+	{
+		UpdateBuild(Now);
 		return;
 	}
 
@@ -417,8 +442,8 @@ bool FUnitTaskExecutor::IssueMove(double Now)
 	LastRequestTime = Now;
 	// Ask the movement layer to stop a little inside the arrival radius so arrival is detected reliably.
 	const FTribeTask* T = FindRunningTask();
-	AActor* GoalActor = (Kind == ETaskExecKind::MoveToActor && T) ? T->TargetActor.Get()
-		: (Kind == ETaskExecKind::Gather ? GatherGoalActor.Get() : nullptr);
+	const bool bLegs = Kind == ETaskExecKind::Gather || Kind == ETaskExecKind::Build || Kind == ETaskExecKind::Repair;
+	AActor* GoalActor = (Kind == ETaskExecKind::MoveToActor && T) ? T->TargetActor.Get() : (bLegs ? GatherGoalActor.Get() : nullptr);
 	const ETaskMoveRequest Answer = Mover->RequestTaskMove(Goal, GoalActor, Acceptance * 0.75f);
 	if (Answer == ETaskMoveRequest::Failed) { Finish(ETribeTaskState::Failed, TEXT("NoPath"), ETaskMoveResult::RequestFailed); return false; }
 	if (Answer == ETaskMoveRequest::Unreachable) { Finish(ETribeTaskState::Failed, TEXT("Unreachable"), ETaskMoveResult::Unreachable); return false; }
@@ -465,6 +490,7 @@ void FUnitTaskExecutor::Release(bool bStopMovement)
 {
 	const bool bWasRunning = TaskId != INDEX_NONE;
 	ReleaseNodeSlot(); // a gatherer that stops frees its place at the node
+	ReleaseBuild();    // a builder that stops gives back its reservation, its load and its place (needs TaskTribe)
 	GatherGoalActor = nullptr;
 	TaskId = INDEX_NONE;
 	TaskTribe = nullptr;
@@ -483,6 +509,13 @@ FString FUnitTaskExecutor::Describe() const
 		static const TCHAR* PhaseNames[] = { TEXT("to node"), TEXT("harvesting"), TEXT("carrying home") };
 		return FString::Printf(TEXT("exec Gather %s #%d: %s, %d trip(s)"), FGatherRules::ResourceName(GatherType), TaskId,
 			PhaseNames[FMath::Clamp((int32)GatherPhase, 0, 2)], GatherTrips);
+	}
+	if (HasControl() && (Kind == ETaskExecKind::Build || Kind == ETaskExecKind::Repair))
+	{
+		static const TCHAR* PhaseNames[] = { TEXT("to site"), TEXT("at site"), TEXT("to store"), TEXT("carrying") };
+		return FString::Printf(TEXT("exec %s #%d: %s, %s%s"), FTribeTaskExecutionRules::KindName(Kind), TaskId,
+			PhaseNames[FMath::Clamp((int32)BuildPhase, 0, 3)], FConstructionRules::StepName(BuildStep),
+			bCarryingForSite ? *FString::Printf(TEXT(" (1 %s)"), FGatherRules::ResourceName(BuildFetchType)) : TEXT(""));
 	}
 	if (HasControl())
 		return FString::Printf(TEXT("exec %s #%d: %s"), FTribeTaskExecutionRules::KindName(Kind), TaskId, FTribeTaskExecutionRules::MoveResultName(LastResult));
@@ -705,6 +738,244 @@ void FUnitTaskExecutor::UpdateGather(double Now)
 			EnterGatherPhase(EGatherPhase::ToNode, Now);
 		}
 		ContinueGather(Now);
+		return;
+	}
+	}
+}
+
+// ---- Build / repair (Slice 3 milestone 3.2) --------------------------------------------------------------------------
+
+ABuildingActor* FUnitTaskExecutor::GetBuildSite() const
+{
+	return BuildSite.Get();
+}
+
+void FUnitTaskExecutor::EnterBuildPhase(EBuildPhase NewPhase, double Now)
+{
+	BuildPhase = NewPhase;
+	Progress.Reset(Now);
+	bMoveIssued = false;
+	LastRequestedGoal = FVector(FLT_MAX);
+	LastRequestTime = -1000.0;
+	GatherGoalActor = nullptr;
+	LastWorkTime = NewPhase == EBuildPhase::AtSite ? Now : -1.0;
+}
+
+void FUnitTaskExecutor::BeginBuild(const FTribeTask& Task, double Now)
+{
+	UTribeMemberComponent* M = Member.Get();
+	ABuildingActor* Site = Cast<ABuildingActor>(Task.TargetActor.Get());
+	BuildSite = Site;
+	bMaterialReserved = false;
+	bCarryingForSite = false;
+	bDepositFirst = false;
+	BuildStep = EBuilderStep::Wait;
+	const FString Unit = GetNameSafe(M ? M->GetOwner() : nullptr);
+	if (!Site || Site->IsPendingKillPending() || Site->GetTribeId() != M->TribeId)
+	{
+		Finish(ETribeTaskState::Failed, TEXT("InvalidTarget"), ETaskMoveResult::InvalidTarget);
+		return;
+	}
+	if (Kind == ETaskExecKind::Repair && Site->IsUnderConstruction())
+	{
+		Finish(ETribeTaskState::Failed, TEXT("NotBuiltYet"), ETaskMoveResult::InvalidTarget);
+		return;
+	}
+	if (!Site->AddBuilder(M))
+	{
+		BuildSite = nullptr; // never held a place: nothing to give back
+		Finish(ETribeTaskState::Failed, TEXT("SiteFull"), ETaskMoveResult::InvalidTarget);
+		return;
+	}
+	// A load already in hand: the site takes it if it still needs that material; otherwise it goes to the store first.
+	if (M->IsCarrying() && Kind == ETaskExecKind::Build)
+	{
+		const EResourceType Type = M->GetCarriedType();
+		if (M->GetCarriedAmount() == 1 && Site->ReserveMaterial(Type))
+		{
+			BuildFetchType = Type;
+			bMaterialReserved = true;
+			bCarryingForSite = true;
+		}
+		else bDepositFirst = true;
+	}
+	UE_LOG(LogShaman, Log, TEXT("[Task] %s started task #%d %s at %s."), *Unit, TaskId, FTribeTaskExecutionRules::KindName(Kind), *Site->GetName());
+	Mover->StopTaskMove();
+	EnterBuildPhase(bCarryingForSite ? EBuildPhase::Carrying : (bDepositFirst ? EBuildPhase::ToStore : EBuildPhase::ToSite), Now);
+	Update(Now);
+}
+
+void FUnitTaskExecutor::ReleaseBuild()
+{
+	UTribeMemberComponent* M = Member.Get();
+	ABuildingActor* Site = BuildSite.Get();
+	if (bCarryingForSite && M && M->IsCarrying())
+	{
+		// The bundle never reached the site: it goes back where it came from.
+		if (UTribeComponent* Tribe = TaskTribe.Get())
+			Tribe->AddResource(M->GetCarriedType(), M->GetCarriedAmount(), TEXT("BuildStopped"));
+		M->ClearCarried();
+	}
+	if (bMaterialReserved && Site && !Site->IsPendingKillPending()) Site->ReleaseMaterial(BuildFetchType);
+	if (Site && M) Site->RemoveBuilder(M);
+	bMaterialReserved = false;
+	bCarryingForSite = false;
+	bDepositFirst = false;
+	BuildSite = nullptr;
+	LastWorkTime = -1.0;
+}
+
+bool FUnitTaskExecutor::WalkLeg(AActor* GoalActor, const FVector& GoalAt, float LegAcceptance, double Now, bool& bOutFailed)
+{
+	bOutFailed = false;
+	UTribeMemberComponent* M = Member.Get();
+	GatherGoalActor = GoalActor;
+	Goal = GoalAt;
+	Acceptance = LegAcceptance;
+	const float Dist = FShamanSpace::HorizontalDistance(M, M->GetOwner()->GetActorLocation(), Goal);
+	const FTaskStepResult S = FTribeTaskExecutionRules::Step(ETaskExecKind::MoveToLocation, Progress, Dist, Acceptance, true, Now, Config());
+	if (S.Action == ETaskStepAction::Complete)
+	{
+		if (bMoveIssued) Mover->StopTaskMove();
+		bMoveIssued = false;
+		LastRequestedGoal = FVector(FLT_MAX);
+		LastResult = ETaskMoveResult::Arrived;
+		return true;
+	}
+	if (S.Action == ETaskStepAction::Fail) { bOutFailed = true; Finish(ETribeTaskState::Failed, S.Reason, S.Result); return false; }
+	if (!IssueMove(Now)) bOutFailed = true; // IssueMove finished the task
+	return false;
+}
+
+void FUnitTaskExecutor::ContinueBuild(double Now)
+{
+	if (GatherDepth >= 3 || !HasControl() || (Kind != ETaskExecKind::Build && Kind != ETaskExecKind::Repair) || !Member.IsValid()) return;
+	++GatherDepth;
+	UpdateBuild(Now);
+	--GatherDepth;
+}
+
+void FUnitTaskExecutor::UpdateBuild(double Now)
+{
+	UTribeMemberComponent* M = Member.Get();
+	UTribeComponent* Tribe = TaskTribe.Get();
+	ABuildingActor* Site = BuildSite.Get();
+	if (!Site || Site->IsPendingKillPending())
+	{
+		// Cancelled or destroyed: ReleaseBuild (via Finish) refunds a bundle in hand.
+		Finish(ETribeTaskState::Failed, TEXT("TargetLost"), ETaskMoveResult::TargetLost);
+		return;
+	}
+	M->SetTaskActivity(EUnitSimState::Building);
+	const FTribeTaskExecutionConfig& C = Config();
+	const FConstructionConfig& BC = UShamanGameData::Get(M)->Construction;
+	const float SiteAcceptance = C.ActorArrivalRadius + FMath::Clamp(Site->GetSimpleCollisionRadius(), 0.f, 2000.f);
+	bool bFailed = false;
+
+	if (Kind == ETaskExecKind::Build && Site->IsComplete())
+	{
+		Finish(ETribeTaskState::Completed, NAME_None, ETaskMoveResult::Arrived); // finished (by this builder or another)
+		return;
+	}
+	if (Kind == ETaskExecKind::Repair)
+	{
+		if (!Site->NeedsRepair()) { Finish(ETribeTaskState::Completed, NAME_None, ETaskMoveResult::Arrived); return; }
+		BuildStep = EBuilderStep::Work;
+		if (BuildPhase != EBuildPhase::AtSite)
+		{
+			if (!WalkLeg(Site, Site->GetActorLocation(), SiteAcceptance, Now, bFailed)) return;
+			EnterBuildPhase(EBuildPhase::AtSite, Now);
+		}
+		Progress.LastProgressTime = Now; // working in place is not being stuck
+		const float Dt = (float)FMath::Max(0.0, Now - LastWorkTime);
+		LastWorkTime = Now;
+		Site->AddRepair(Dt * BC.RepairFractionPerSecond * Site->GetMaxHealth());
+		if (!Site->NeedsRepair()) Finish(ETribeTaskState::Completed, NAME_None, ETaskMoveResult::Arrived);
+		return;
+	}
+
+	switch (BuildPhase)
+	{
+	case EBuildPhase::Carrying:
+	{
+		if (!WalkLeg(Site, Site->GetActorLocation(), SiteAcceptance, Now, bFailed)) return;
+		const bool bDelivered = M->IsCarrying() && Site->DeliverMaterial(BuildFetchType);
+		M->ClearCarried();
+		bMaterialReserved = false;
+		bCarryingForSite = false;
+		if (!bDelivered && Tribe) Tribe->AddResource(BuildFetchType, 1, TEXT("BuildNotNeeded")); // should not happen: keep the bundle
+		EnterBuildPhase(EBuildPhase::AtSite, Now);
+		ContinueBuild(Now);
+		return;
+	}
+	case EBuildPhase::ToStore:
+	{
+		FVector StoreAt;
+		float StoreAcceptance = C.ActorArrivalRadius;
+		if (!ResolveDropOff(StoreAt, StoreAcceptance))
+		{
+			Finish(ETribeTaskState::Failed, TEXT("NoStore"), ETaskMoveResult::InvalidTarget);
+			return;
+		}
+		AActor* StoreActor = GatherGoalActor.Get();
+		if (!WalkLeg(StoreActor, StoreAt, StoreAcceptance, Now, bFailed)) return;
+		if (bDepositFirst)
+		{
+			DepositCarried(); // an unrelated load from earlier gathering goes into the stockpile
+			bDepositFirst = false;
+			EnterBuildPhase(EBuildPhase::ToSite, Now);
+			ContinueBuild(Now);
+			return;
+		}
+		FResourceCost One;
+		FConstructionRules::AddOne(One, BuildFetchType, 1);
+		if (bMaterialReserved && Tribe && Tribe->SpendResources(One, TEXT("Construction")))
+		{
+			M->SetCarried(BuildFetchType, 1);
+			bCarryingForSite = true;
+			EnterBuildPhase(EBuildPhase::Carrying, Now);
+		}
+		else
+		{
+			// The stockpile ran dry while we walked: give the reservation back and wait at the site.
+			if (bMaterialReserved) Site->ReleaseMaterial(BuildFetchType);
+			bMaterialReserved = false;
+			EnterBuildPhase(EBuildPhase::ToSite, Now);
+		}
+		ContinueBuild(Now);
+		return;
+	}
+	case EBuildPhase::ToSite:
+	case EBuildPhase::AtSite:
+	default:
+	{
+		EResourceType FetchType = EResourceType::Wood;
+		BuildStep = Tribe ? Site->GetNextBuilderStep(Tribe->GetStockpile(), FetchType) : EBuilderStep::Stalled;
+		if (BuildStep == EBuilderStep::Done)
+		{
+			Site->TryComplete();
+			Finish(ETribeTaskState::Completed, NAME_None, ETaskMoveResult::Arrived);
+			return;
+		}
+		if (BuildStep == EBuilderStep::Fetch && Site->ReserveMaterial(FetchType))
+		{
+			BuildFetchType = FetchType;
+			bMaterialReserved = true;
+			EnterBuildPhase(EBuildPhase::ToStore, Now);
+			ContinueBuild(Now);
+			return;
+		}
+		// Work, or wait at the site (stalled on materials, or other builders are bringing the rest).
+		if (BuildPhase != EBuildPhase::AtSite)
+		{
+			if (!WalkLeg(Site, Site->GetActorLocation(), SiteAcceptance, Now, bFailed)) return;
+			EnterBuildPhase(EBuildPhase::AtSite, Now);
+		}
+		Progress.LastProgressTime = Now; // working or waiting in place is not being stuck
+		const float Dt = (float)FMath::Max(0.0, Now - LastWorkTime);
+		LastWorkTime = Now;
+		if (BuildStep == EBuilderStep::Work) Site->AddWork(Dt * BC.WorkPerSecond);
+		if (Site->IsComplete()) Finish(ETribeTaskState::Completed, NAME_None, ETaskMoveResult::Arrived);
 		return;
 	}
 	}

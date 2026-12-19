@@ -4,13 +4,25 @@
 #include "Core/ShamanInterfaces.h"
 #include "Save/ShamanSaveable.h"
 #include "Buildings/BuildingRow.h"
+#include "Buildings/ConstructionRules.h"
 #include "BuildingActor.generated.h"
 
 class UStaticMeshComponent;
+class UTribeMemberComponent;
+class ABuildingActor;
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnBuildingEvent, ABuildingActor*, Building);
 
 /**
  * Data-driven building (House, Campfire, Reincarnation Circle, ...). Behaviour comes from FBuildingRow flags,
- * not subclasses. Spawn deferred, set BuildingId + TribeId, then finish spawning.
+ * not subclasses. Spawn deferred, set BuildingId + TribeId (+ bStartAsSite for a construction site), then finish
+ * spawning.
+ *
+ * Slice 3 milestone 3.2: a building can be a construction site. A site has none of its row's effects (no housing,
+ * no drop-off, no gathering point, no build zone, no rebirth) until it is finished; Braves bring it materials from the
+ * stockpile and work on it (FUnitTaskExecutor, Task.Build). Every building has health: damage can destroy it and
+ * Braves can repair it (Task.Repair). Nothing in the game deals building damage yet (raids and terrain spells are
+ * Phase 4/5); ApplyBuildingDamage is the entry point they will use.
  */
 UCLASS()
 class SHAMAN_API ABuildingActor : public AActor, public ITribeOwned, public IShamanInteractable, public IShamanDamageReceiver,
@@ -25,32 +37,88 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(ExposeOnSpawn=true)) FName BuildingId;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(ExposeOnSpawn=true)) int32 TribeId = -2;
+	/** Spawn as a construction site rather than a finished building (set before FinishSpawning). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(ExposeOnSpawn=true)) bool bStartAsSite = false;
 
 	const FBuildingRow& GetRow() const { return Row; }
-	UFUNCTION(BlueprintCallable) bool IsReincarnationSite() const { return Row.bIsReincarnationSite; }
-	UFUNCTION(BlueprintCallable) bool IsGatheringPoint() const { return Row.bIsGatheringPoint; }
-	UFUNCTION(BlueprintCallable) bool IsResourceDropOff() const { return Row.bIsResourceDropOff; }
-	UFUNCTION(BlueprintCallable) int32 GetPopulationCapacity() const { return Row.PopulationCapacity; }
+	/** Replaces the row (tests; a running game resolves rows in BeginPlay). Keeps the construction state. */
+	void ApplyRow(const FBuildingRow& NewRow);
+
+	// Row effects: none while under construction.
+	UFUNCTION(BlueprintCallable) bool IsReincarnationSite() const { return IsComplete() && Row.bIsReincarnationSite; }
+	UFUNCTION(BlueprintCallable) bool IsGatheringPoint() const { return IsComplete() && Row.bIsGatheringPoint; }
+	UFUNCTION(BlueprintCallable) bool IsResourceDropOff() const { return IsComplete() && Row.bIsResourceDropOff; }
+	UFUNCTION(BlueprintCallable) int32 GetPopulationCapacity() const { return IsComplete() ? Row.PopulationCapacity : 0; }
+	/** Radius around it where its tribe may build (0 while under construction). */
+	UFUNCTION(BlueprintCallable) float GetBuildZoneRadius() const { return IsComplete() ? Row.BuildZoneRadius : 0.f; }
+	float GetFootprintRadius() const { return Row.GetFootprintRadius(); }
 	/** Where a reborn Shaman appears (just beside the circle so it does not stand inside the mesh). */
 	UFUNCTION(BlueprintCallable) FVector GetRebirthLocation() const;
 
+	// ---- Construction (3.2) ----------------------------------------------------------------------------------------
+	UFUNCTION(BlueprintCallable) bool IsComplete() const { return !Construction.bUnderConstruction; }
+	UFUNCTION(BlueprintCallable) bool IsUnderConstruction() const { return Construction.bUnderConstruction; }
+	const FConstructionState& GetConstructionState() const { return Construction; }
+	UFUNCTION(BlueprintCallable) float GetBuildProgress01() const;
+	/** What a builder should do next, given its tribe's stockpile (Fetch: OutType says what to fetch). */
+	EBuilderStep GetNextBuilderStep(const FTribeStockpile& Stock, EResourceType& OutType) const;
+	/** A builder sets off to fetch one bundle of Type. False when nothing of Type is unclaimed. */
+	bool ReserveMaterial(EResourceType Type);
+	/** A builder will not bring the bundle it reserved after all. */
+	void ReleaseMaterial(EResourceType Type);
+	/** A reserved bundle arrives. False (and nothing changes) if no bundle of Type was reserved. */
+	bool DeliverMaterial(EResourceType Type);
+	/** Adds up to Amount of work (no more than the delivered materials allow). Returns what was added; finishes the
+	 *  building when everything is done. */
+	float AddWork(float Amount);
+	/** Completes the site now if every material is there and all work is done. */
+	bool TryComplete();
+	/** Cancels the site: its tribe gets back what was delivered, and the actor is destroyed. False if not a site. */
+	bool CancelConstruction();
+
+	// Builders (Task.Build / Task.Repair) holding a place at this building (at most Row.MaxBuilders).
+	bool AddBuilder(UTribeMemberComponent* Member);
+	void RemoveBuilder(UTribeMemberComponent* Member);
+	bool HasBuilderSlotFor(const UTribeMemberComponent* Member) const;
+	int32 GetBuilderCount() const;
+
+	// ---- Health, damage, repair (3.2) --------------------------------------------------------------------------------
+	UFUNCTION(BlueprintCallable) float GetHealth() const { return Health; }
+	UFUNCTION(BlueprintCallable) float GetMaxHealth() const { return FMath::Max(1.f, Row.MaxHealth); }
+	UFUNCTION(BlueprintCallable) bool NeedsRepair() const { return IsComplete() && Health < GetMaxHealth() - KINDA_SMALL_NUMBER; }
+	/** Damage from raids and spells (Phase 4/5). Ignored while invulnerable. At 0 the building is destroyed. Returns
+	 *  the damage taken. */
+	float ApplyBuildingDamage(float Amount, AActor* DamageSource);
+	/** Restores up to Amount health (finished buildings only). Returns what was restored. */
+	float AddRepair(float Amount);
+
+	UPROPERTY(BlueprintAssignable) FOnBuildingEvent OnConstructionCompleted;
+	UPROPERTY(BlueprintAssignable) FOnBuildingEvent OnBuildingDestroyed;
+
 	// ITribeOwned
 	virtual int32 GetTribeId() const override { return TribeId; }
-	// IShamanSaveable (F2): identity = BuildingId + tribe. No other building state exists yet (damage, construction
-	// progress and occupants arrive with 3.2 Construction).
-	virtual void SerializeSaveIdentity(FArchive& Ar) override { Ar << BuildingId; Ar << TribeId; }
-	virtual void SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx) override {}
+	// IShamanSaveable (F2; 3.2 adds construction progress and health, save version 2).
+	virtual void SerializeSaveIdentity(FArchive& Ar) override;
+	virtual void SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx) override;
+	virtual void PostLoadSaveState(const FShamanSaveContext& Ctx) override;
 	// IShamanInteractable
 	virtual FText GetInteractionText(const AActor* Interactor) const override;
 	virtual void Interact(AActor* Interactor) override;
-	// IShamanDamageReceiver (building damage arrives in Phase 4/5)
-	virtual bool IsAlive() const override { return true; }
+	// IShamanDamageReceiver
+	virtual bool IsAlive() const override { return Health > 0.f; }
 	virtual bool IsInvulnerable() const override;
 
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+	/** Mesh, tint and site look (a site rises with its progress). */
+	void RefreshVisuals();
+	void Finish();
 
 	UPROPERTY() UStaticMesh* FallbackMesh = nullptr;
 	FBuildingRow Row;
+	UPROPERTY(VisibleInstanceOnly, Category="Construction") FConstructionState Construction;
+	UPROPERTY(VisibleInstanceOnly, Category="Construction") float Health = 0.f;
+	TArray<TWeakObjectPtr<UTribeMemberComponent>> Builders;
+	bool bRowResolved = false;
 };

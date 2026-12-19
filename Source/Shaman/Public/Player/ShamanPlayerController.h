@@ -3,12 +3,14 @@
 #include "GameFramework/PlayerController.h"
 #include "Player/ShamanControlTypes.h"
 #include "ShamanTypes.h"
+#include "Buildings/ShamanConstructionSubsystem.h"
 #include "ShamanPlayerController.generated.h"
 
 class AShamanRTSCamera;
 class AShamanUnitBase;
 class AShamanGuardFlag;
 class AResourceNode;
+class ABuildingActor;
 class UShamanSelectionComponent;
 class UInputComponent;
 class UEnhancedInputComponent;
@@ -117,6 +119,24 @@ public:
 	/** Last command marker (HUD feedback): false when none. */
 	bool GetLastCommand(FVector& OutLocation, float& OutAge, bool& bOutGuard) const;
 
+	// ---- Construction (Slice 3 milestone 3.2) ----------------------------------------------------------------------
+	// B starts placing the first buildable building, B again switches to the next one; LMB places it (Shift+LMB keeps
+	// placing), RMB or Backspace stops placing. RMB on one of your sites / damaged buildings: the selected Braves build /
+	// repair it. Delete over one of your sites cancels it (its delivered materials go back to the stockpile).
+	void CyclePlacement();
+	void CancelPlacement();
+	bool IsPlacing() const { return !PlacingId.IsNone(); }
+	FName GetPlacingId() const { return PlacingId; }
+	/** Placement check under the cursor, refreshed every frame while placing (HUD preview). */
+	const FPlacementCheck& GetPlacementPreview() const { return PlacementPreview; }
+	/** Places the current building at Ground. The selected Braves build it; with none selected, idle Braves are sent
+	 *  (FConstructionConfig::AutoBuildersPerSite). Returns the site, or null if it can't go there. */
+	ABuildingActor* CommandPlaceBuilding(const FVector& Ground, const TArray<AShamanUnitBase*>& Units);
+	/** The selected Braves build (site) or repair (damaged) Building. Returns how many. */
+	int32 CommandBuild(const TArray<AShamanUnitBase*>& Units, ABuildingActor* Building);
+	/** Cancels one of the player's sites (refunds delivered materials). */
+	bool CancelOwnSite(ABuildingActor* Site);
+
 protected:
 	virtual void SetupInputComponent() override;
 	virtual void OnPossess(APawn* InPawn) override;
@@ -147,6 +167,8 @@ protected:
 	void OnGuardShamanPressed();
 	void OnPlaceFlagPressed();
 	void OnRemoveFlagPressed();
+	void OnBuildPressed();
+	void UpdatePlacementPreview();
 	/** The player's guard flag under a screen position (screen-space pick on the pole: easy to hit). */
 	AShamanGuardFlag* PickGuardFlag(const FVector2D& ScreenPos) const;
 	/** One of the player's buildings under a screen position (Visibility trace). */
@@ -199,4 +221,8 @@ protected:
 	double LastGroundRouteClickTime = -1.0;
 	FVector2D LastGroundRouteClickPos = FVector2D::ZeroVector;
 	TArray<TWeakObjectPtr<AShamanGuardFlag>> GuardFlags;
+
+	// Building placement (3.2)
+	FName PlacingId;
+	FPlacementCheck PlacementPreview;
 };

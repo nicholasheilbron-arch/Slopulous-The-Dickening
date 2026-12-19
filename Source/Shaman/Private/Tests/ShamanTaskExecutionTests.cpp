@@ -114,8 +114,11 @@ bool FShamanTaskExecRulesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Executable kinds"), R::KindOf(MoveTo) == ETaskExecKind::MoveToLocation && R::KindOf(MoveToActor) == ETaskExecKind::MoveToActor
 		&& R::KindOf(Guard) == ETaskExecKind::Guard);
 	TestTrue(TEXT("Task.Debug stays bookkeeping-only"), R::KindOf(FExecFixture::Tag(TEXT("Task.Debug"))) == ETaskExecKind::None);
-	// Slice 3 (3.1): Task.Gather.* became executable (Shaman.Economy.* covers it); Task.Build is still reserved.
-	TestTrue(TEXT("Reserved tags are not executed"), R::KindOf(FExecFixture::Tag(TEXT("Task.Build"))) == ETaskExecKind::None
+	// Slice 3: Task.Gather.* (3.1, Shaman.Economy.*) and Task.Build / Task.Repair (3.2, Shaman.Construction.*) became
+	// executable; the other reserved tags are not.
+	TestTrue(TEXT("Build and repair are executed"), R::KindOf(FExecFixture::Tag(TEXT("Task.Build"))) == ETaskExecKind::Build
+		&& R::KindOf(FExecFixture::Tag(TEXT("Task.Repair"))) == ETaskExecKind::Repair);
+	TestTrue(TEXT("Reserved tags are not executed"), R::KindOf(FExecFixture::Tag(TEXT("Task.Patrol"))) == ETaskExecKind::None
 		&& R::KindOf(FGameplayTag()) == ETaskExecKind::None);
 
 	FTribeTaskExecutionConfig C;

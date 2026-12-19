@@ -96,6 +96,8 @@ bool FShamanInputLegacyMappingsTest::RunTest(const FString& Parameters)
 		{ T, C->RTSPan, EKeys::W, Up }, { T, C->RTSPan, EKeys::Up, Up }, { T, C->RTSPan, EKeys::S, Down }, { T, C->RTSPan, EKeys::Down, Down },
 		{ T, C->RTSPan, EKeys::D, R }, { T, C->RTSPan, EKeys::Right, R }, { T, C->RTSPan, EKeys::A, L }, { T, C->RTSPan, EKeys::Left, L },
 		{ T, C->RTSRotate, EKeys::E, On }, { T, C->RTSRotate, EKeys::Q, L },
+		// Added after the port (not legacy): 3.2 building placement
+		{ T, C->RTSBuild, EKeys::B, On },
 	};
 
 	TMap<const UInputMappingContext*, int32> PerContext;
@@ -193,7 +195,7 @@ bool FShamanInputBindingsTest::RunTest(const FString& Parameters)
 	UEnhancedInputComponent* CI = NewObject<UEnhancedInputComponent>(PC);
 	PC->BindControllerInput(CI);
 	for (const UInputAction* A : { C->ToggleMode.Get(), C->ToggleDebug.Get(), C->RTSSelect.Get(), C->RTSCommand.Get(), C->RTSGuardShaman.Get(),
-		C->RTSPlaceFlag.Get(), C->RTSRemoveFlag.Get(), C->RTSOrbit.Get(), C->RTSZoomIn.Get(), C->RTSZoomOut.Get(),
+		C->RTSPlaceFlag.Get(), C->RTSRemoveFlag.Get(), C->RTSBuild.Get(), C->RTSOrbit.Get(), C->RTSZoomIn.Get(), C->RTSZoomOut.Get(),
 		C->RTSFocusSelection.Get(), C->RTSFocusShaman.Get(), C->RTSClearSelection.Get() })
 		TestTrue(*FString::Printf(TEXT("%s on press"), *A->GetName()), HasBinding(CI, A, ETriggerEvent::Started));
 	TestTrue(TEXT("Select release"), HasBinding(CI, C->RTSSelect, ETriggerEvent::Completed));

@@ -3,11 +3,13 @@
 #include "GameplayTagContainer.h"
 #include "Tribes/TribeTaskTypes.h"
 #include "ShamanTypes.h"
+#include "Buildings/ConstructionRules.h"
 #include "TribeTaskExecution.generated.h"
 
 class UTribeComponent;
 class UTribeMemberComponent;
 class AResourceNode;
+class ABuildingActor;
 class AActor;
 
 /**
@@ -19,8 +21,9 @@ class AActor;
  *   - FUnitTaskExecutor: per-unit glue. Listens to its member's task events, asks the mover to move, and reports the
  *     outcome back to the task book (Complete / Fail). It never changes task state directly.
  * Executable: Task.MoveTo, Task.MoveToActor, Task.Guard (Phase 2.2) and Task.Gather.Wood / Food / Stone / Ore (Slice 3
- * milestone 3.1: walk to a node, work it, carry the bundle to the nearest drop-off, repeat). Every other type
- * (Task.Debug, reserved build tags) remains bookkeeping-only.
+ * milestone 3.1: walk to a node, work it, carry the bundle to the nearest drop-off, repeat), Task.Build and Task.Repair
+ * (milestone 3.2: fetch materials from the stockpile one bundle at a time, carry them to the site, work there). Every
+ * other type (Task.Debug, reserved tags) remains bookkeeping-only.
  */
 
 /** Executable task kinds (from the task's Task.* tag). */
@@ -31,7 +34,19 @@ enum class ETaskExecKind : uint8
 	MoveToLocation,  // Task.MoveTo: go to TargetLocation, complete on arrival
 	MoveToActor,     // Task.MoveToActor: go to TargetActor, complete within reach, fail if it disappears
 	Guard,           // Task.Guard: go to TargetLocation and stay there until cancelled
-	Gather           // Task.Gather.*: gather from TargetActor (a resource node; TargetLocation = search origin) until cancelled or nothing is left
+	Gather,          // Task.Gather.*: gather from TargetActor (a resource node; TargetLocation = search origin) until cancelled or nothing is left
+	Build,           // Task.Build (3.2): bring a site (TargetActor) its materials from the stockpile and work on it until it is finished
+	Repair           // Task.Repair (3.2): work on a damaged finished building (TargetActor) until it is at full health
+};
+
+/** Where a builder is in its loop (Task.Build / Task.Repair). */
+UENUM(BlueprintType)
+enum class EBuildPhase : uint8
+{
+	ToSite,    // walking to the building (empty-handed)
+	AtSite,    // at the building: working, or waiting for materials
+	ToStore,   // walking to the stockpile (nearest drop-off, else the settlement anchor) to fetch a bundle
+	Carrying   // carrying a bundle to the site
 };
 
 /** Where a gathering unit is in its trip (Task.Gather.*). */
@@ -173,6 +188,11 @@ public:
 	EGatherPhase GetGatherPhase() const { return GatherPhase; }
 	int32 GetGatherTrips() const { return GatherTrips; }
 	AResourceNode* GetGatherNode() const;
+	// Build inspection (Task.Build / Task.Repair)
+	EBuildPhase GetBuildPhase() const { return BuildPhase; }
+	EBuilderStep GetBuildStep() const { return BuildStep; }
+	ABuildingActor* GetBuildSite() const;
+	bool IsCarryingForSite() const { return bCarryingForSite; }
 	bool IsOnStation() const { return HasControl() && Progress.bOnStation; }
 	FString Describe() const;
 
@@ -195,6 +215,16 @@ private:
 	bool ResolveDropOff(FVector& OutLocation, float& OutAcceptance);
 	void ReleaseNodeSlot();
 	void DepositCarried();
+	// Build / repair (Slice 3 milestone 3.2)
+	void BeginBuild(const FTribeTask& Task, double Now);
+	void UpdateBuild(double Now);
+	void ContinueBuild(double Now);
+	void EnterBuildPhase(EBuildPhase NewPhase, double Now);
+	/** Walks toward Goal (GoalActor: its edge); true once there. bOutFailed: the walk failed (the task is finished). */
+	bool WalkLeg(AActor* GoalActor, const FVector& GoalAt, float LegAcceptance, double Now, bool& bOutFailed);
+	/** Undoes what the builder holds for its site: the reserved bundle is released and a bundle in hand goes back to
+	 *  the stockpile (the site was cancelled or lost, or the order changed). Also gives up its builder place. */
+	void ReleaseBuild();
 	bool IssueMove(double Now);
 	const FTribeTask* FindRunningTask() const;
 	const FTribeTaskExecutionConfig& Config() const;
@@ -225,6 +255,15 @@ private:
 	bool bHoldingSlot = false;
 	int32 GatherTrips = 0;
 	int32 GatherDepth = 0;
+
+	TWeakObjectPtr<ABuildingActor> BuildSite;
+	EBuildPhase BuildPhase = EBuildPhase::ToSite;
+	EBuilderStep BuildStep = EBuilderStep::Wait;
+	EResourceType BuildFetchType = EResourceType::Wood;
+	bool bMaterialReserved = false;  // one bundle of BuildFetchType reserved at the site
+	bool bCarryingForSite = false;   // the unit's carried bundle belongs to the site
+	bool bDepositFirst = false;      // carrying an unrelated load: drop it at the store first
+	double LastWorkTime = -1.0;
 
 	// Inspection (survives the end of a task)
 	ETaskMoveResult LastResult = ETaskMoveResult::None;

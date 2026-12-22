@@ -1,5 +1,6 @@
 #include "SpellEffectDispatcherComponent.h"
 #include "SpellEffect_ConvertUnits.h"
+#include "SpellEffect_ApplyStatus.h"
 #include "SpellComponent.h"
 #include "SpellRow.h"
 #include "Engine/DataTable.h"
@@ -12,6 +13,18 @@ USpellEffectDispatcherComponent::USpellEffectDispatcherComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
 	Effects.Add(CreateDefaultSubobject<USpellEffect_ConvertUnits>(TEXT("ConvertWildmen")));
+
+	// Phase 3: timed statuses on friendly followers in the area (duration from the spell row).
+	auto AddStatus = [this](FName Id, FName Tag, float Magnitude)
+	{
+		USpellEffect_ApplyStatus* E = CreateDefaultSubobject<USpellEffect_ApplyStatus>(Id);
+		E->EffectId = Id;
+		E->StatusName = Tag;
+		E->Magnitude = Magnitude;
+		Effects.Add(E);
+	};
+	AddStatus(TEXT("Invisibility"), TEXT("State.Invisible"), 1.f);
+	AddStatus(TEXT("MagicalShield"), TEXT("State.Shielded"), 0.4f); // shielded units take 40% of the damage
 }
 
 void USpellEffectDispatcherComponent::BeginPlay()

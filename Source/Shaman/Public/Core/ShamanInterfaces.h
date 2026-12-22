@@ -11,6 +11,8 @@ class SHAMAN_API ITribeOwned
 	GENERATED_BODY()
 public:
 	virtual int32 GetTribeId() const = 0;
+	/** Can't be seen by units of ViewerTribe (Invisibility): they don't pick it as a target. Area effects still reach it. */
+	virtual bool IsHiddenFromTribe(int32 ViewerTribe) const { return false; }
 };
 
 /** Things the Shaman can interact with (E key). */
@@ -34,9 +36,12 @@ class SHAMAN_API IShamanDamageReceiver
 public:
 	virtual bool IsAlive() const = 0;
 	virtual bool IsInvulnerable() const { return false; }
+	/** Scales damage that arrives through TakeDamage (Magical Shield). Kill() and hazards that kill outright ignore it. */
+	virtual float GetIncomingDamageMultiplier() const { return 1.f; }
 };
 
-/** Optional per-target spell rules (immunities, shields in Phase 3). */
+/** Optional per-target spell rules. IsImmuneToSpell: directly targeted spells (a homing Blast, later Lightning) can't
+ *  lock on or land their direct hit (Magical Shield). Area effects still reach the target. */
 UINTERFACE(MinimalAPI, meta=(CannotImplementInterfaceInBlueprint))
 class USpellTarget : public UInterface { GENERATED_BODY() };
 class SHAMAN_API ISpellTarget

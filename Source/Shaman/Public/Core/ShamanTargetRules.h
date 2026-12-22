@@ -28,4 +28,10 @@ struct SHAMAN_API FShamanTargetRules
 	static int32 GetTribeOf(const AActor* Actor);
 	static ETribeRelation GetActorRelation(const AActor* Caster, const AActor* Target);
 	static bool CanAffect(const AActor* Caster, const AActor* Target, ESpellTargetFilter Filter, bool bFriendlyFire);
+	/** Can Viewer pick Target as a target (AI aggro, melee, fireballs, preaching, homing spells)? CanAffect, and Target
+	 *  isn't hidden from Viewer's tribe (Invisibility). Area effects use CanAffect: they reach invisible units too. */
+	static bool CanTarget(const AActor* Viewer, const AActor* Target, ESpellTargetFilter Filter, bool bFriendlyFire);
+	static bool IsHiddenFrom(const AActor* Viewer, const AActor* Target);
+	/** A directly targeted spell from Caster can't lock on or land on Target (Magical Shield, via ISpellTarget). */
+	static bool BlocksDirectSpell(const AActor* Caster, const AActor* Target, FName SpellId);
 };

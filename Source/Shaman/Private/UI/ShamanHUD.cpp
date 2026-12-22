@@ -18,6 +18,7 @@
 #include "Engine/Texture2D.h"
 #include "Characters/ShamanUnitBase.h"
 #include "EngineUtils.h"
+#include "Characters/ShamanStatusComponent.h"
 #include "Buildings/BuildingActor.h"
 #include "Buildings/ShamanConstructionSubsystem.h"
 
@@ -720,5 +721,24 @@ void AShamanHUD::DrawConstructionOverlay(const AShamanPlayerController* PC, floa
 		const bool bOurs = Preacher->GetTribeId() == Tribe;
 		DrawBar(S.X - 25.f * UI, S.Y, 50.f * UI, 6.f * UI, Preacher->GetListenProgress01(U),
 			bOurs ? FLinearColor(0.4f, 1.f, 0.5f) : FLinearColor(1.f, 0.45f, 0.3f), FString());
+	}
+
+	// Phase 3: time left on Magical Shield (blue) and Invisibility (pale) over every unit the player can see.
+	for (TActorIterator<AShamanUnitBase> It(GetWorld()); It; ++It)
+	{
+		const AShamanUnitBase* U = *It;
+		if (!U || !U->Status || U->Status->GetStatuses().Num() == 0 || U->IsHiddenFromTribe(Tribe) || !U->IsAlive()) continue;
+		FVector2D S;
+		const FVector Up = FShamanSpace::GetUp(this, U->GetActorLocation());
+		if (!PlayerOwner->ProjectWorldLocationToScreen(U->GetActorLocation() + Up * 160.f, S, false)) continue;
+		if (S.X < 0.f || S.Y < 0.f || S.X > SW || S.Y > SH) continue;
+		float Y = S.Y;
+		if (U->IsShielded())
+		{
+			DrawBar(S.X - 20.f * UI, Y, 40.f * UI, 4.f * UI, U->Status->GetTimeLeft01(ShamanStatusTags::Shielded()), FLinearColor(0.35f, 0.7f, 1.f), FString());
+			Y -= 6.f * UI;
+		}
+		if (U->IsInvisible())
+			DrawBar(S.X - 20.f * UI, Y, 40.f * UI, 4.f * UI, U->Status->GetTimeLeft01(ShamanStatusTags::Invisible()), FLinearColor(0.85f, 0.9f, 1.f), FString());
 	}
 }

@@ -1,6 +1,7 @@
 #include "Characters/ShamanUnitBase.h"
 #include "Engine/OverlapResult.h"
 #include "Characters/HealthComponent.h"
+#include "Characters/ShamanStatusComponent.h"
 #include "Characters/ShamanCharacterMovementComponent.h"
 #include "Terrain/ShamanSpace.h"
 #include "Terrain/ShamanTerrainSubsystem.h"
@@ -46,6 +47,7 @@ AShamanUnitBase::AShamanUnitBase(const FObjectInitializer& ObjectInitializer)
 	Health = CreateDefaultSubobject<UHealthComponent>(TEXT("Health"));
 	HitReaction = CreateDefaultSubobject<URagdollReactionComponent>(TEXT("HitReaction"));
 	TribeMember = CreateDefaultSubobject<UTribeMemberComponent>(TEXT("TribeMember"));
+	Status = CreateDefaultSubobject<UShamanStatusComponent>(TEXT("Status"));
 
 	// Standard mannequin offset; URagdollReactionComponent::EndRagdoll restores exactly this.
 	GetMesh()->SetRelativeLocationAndRotation(FVector(0.f, 0.f, -88.f), FRotator(0.f, -90.f, 0.f));
@@ -117,6 +119,7 @@ void AShamanUnitBase::BeginPlay()
 	LoadRow();
 	ApplyIdentity();
 	TribeMember->OnConverted.AddDynamic(this, &AShamanUnitBase::HandleConverted);
+	Status->OnStatusChanged.AddDynamic(this, &AShamanUnitBase::HandleStatusChanged);
 	Super::BeginPlay(); // components (TribeMember registration, Shaman's TribeComponent) begin play here
 
 	ApplyRowStats();
@@ -149,6 +152,7 @@ void AShamanUnitBase::EndPlay(const EEndPlayReason::Type Reason)
 void AShamanUnitBase::HandleConverted(UTribeMemberComponent* From, UTribeMemberComponent* To, EConversionKind Kind)
 {
 	if (To != TribeMember) return; // replaced by another actor: this one is about to be destroyed
+	Status->RemoveAll(TEXT("Converted")); // statuses belong to the side that gave them
 	const UShamanGameData* Data = UShamanGameData::Get(this);
 	TribeId = TribeMember->TribeId;
 	// Convert recruits Wildmen as Braves; a preacher's convert (Permanent) keeps its unit type (a Warrior stays a Warrior).
@@ -199,6 +203,7 @@ void AShamanUnitBase::RefreshTint()
 		if (const FTribeDefinition* T = Data->GetTribe(Tribe)) Color = T->Color;
 	}
 	if (IsShaman()) Color = FMath::Lerp(Color, FLinearColor::White, 0.35f); // Shamans stay a lighter shade of their side
+	if (IsInvisible()) Color = FMath::Lerp(Color, FLinearColor(0.85f, 0.9f, 1.f), 0.65f); // placeholder: invisible units its own side sees look ghostly
 	ShamanVisuals::SetTint(PlaceholderBody, Color);
 }
 
@@ -307,6 +312,7 @@ void AShamanUnitBase::ChangeTribe(int32 NewTribeId)
 		LoadRow();
 		ApplyRowStats();
 	}
+	Status->RemoveAll(TEXT("ChangedTribe"));
 	TribeId = NewTribeId;
 	TribeMember->SetTribeId(NewTribeId); // tribe rosters update through UTribeRegistrySubsystem
 	const FTribeDefinition* T = UShamanGameData::Get(this)->GetTribe(TribeId);
@@ -340,7 +346,7 @@ AActor* AShamanUnitBase::FindMeleeTarget() const
 	for (const FOverlapResult& H : Hits)
 	{
 		AActor* A = H.GetActor();
-		if (!A || A == this || !FShamanTargetRules::CanAffect(this, A, ESpellTargetFilter::EnemiesOnly, false)) continue;
+		if (!A || A == this || !FShamanTargetRules::CanTarget(this, A, ESpellTargetFilter::EnemiesOnly, false)) continue;
 		const FVector To = A->GetActorLocation() - GetActorLocation();
 		if (FVector::DotProduct(FShamanSpace::HorizontalDirection(this, GetActorLocation(), A->GetActorLocation()), GetActorForwardVector()) < 0.2f) continue;
 		if (FShamanSpace::HorizontalDistance(this, GetActorLocation(), A->GetActorLocation()) > GetMeleeReach(A)) continue;
@@ -353,7 +359,7 @@ bool AShamanUnitBase::TryMeleeAttack(AActor* Target)
 {
 	if (!IsMeleeReady()) return false;
 	if (!Target) Target = FindMeleeTarget();
-	if (!Target || !FShamanTargetRules::CanAffect(this, Target, ESpellTargetFilter::EnemiesOnly, false)) return false;
+	if (!Target || !FShamanTargetRules::CanTarget(this, Target, ESpellTargetFilter::EnemiesOnly, false)) return false;
 	const FVector To = Target->GetActorLocation() - GetActorLocation();
 	if (FShamanSpace::HorizontalDistance(this, GetActorLocation(), Target->GetActorLocation()) > GetMeleeReach(Target)) return false;
 
@@ -363,6 +369,7 @@ bool AShamanUnitBase::TryMeleeAttack(AActor* Target)
 	if (URagdollReactionComponent* Rag = Target->FindComponentByClass<URagdollReactionComponent>())
 		Rag->ApplyHit(Row.MeleeDamage * Row.MeleeKnockback, To);
 	OnMeleeAttack.Broadcast(Target);
+	Reveal(TEXT("Attacked"));
 	if (ShamanDebug::IsEnabled())
 		DrawDebugLine(GetWorld(), GetActorLocation(), Target->GetActorLocation(), FColor::Orange, false, 0.5f, 0, 3.f);
 	return true;
@@ -387,7 +394,7 @@ AActor* AShamanUnitBase::FindRangedTarget() const
 	for (const FOverlapResult& H : Hits)
 	{
 		AActor* A = H.GetActor();
-		if (!A || A == this || !FShamanTargetRules::CanAffect(this, A, ESpellTargetFilter::EnemiesOnly, false)) continue;
+		if (!A || A == this || !FShamanTargetRules::CanTarget(this, A, ESpellTargetFilter::EnemiesOnly, false)) continue;
 		const float D = FShamanSpace::HorizontalDistance(this, GetActorLocation(), A->GetActorLocation());
 		if (D <= Row.RangedRange && D < BestD) { BestD = D; Best = A; }
 	}
@@ -398,7 +405,7 @@ bool AShamanUnitBase::TryRangedAttack(AActor* Target)
 {
 	if (!IsRangedReady()) return false;
 	if (!Target) Target = FindRangedTarget();
-	if (!Target || Target->IsHidden() || !FShamanTargetRules::CanAffect(this, Target, ESpellTargetFilter::EnemiesOnly, false)) return false;
+	if (!Target || Target->IsHidden() || !FShamanTargetRules::CanTarget(this, Target, ESpellTargetFilter::EnemiesOnly, false)) return false;
 	if (FShamanSpace::HorizontalDistance(this, GetActorLocation(), Target->GetActorLocation()) > Row.RangedRange) return false;
 
 	const FVector To = Target->GetActorLocation() - GetActorLocation();
@@ -412,6 +419,7 @@ bool AShamanUnitBase::TryRangedAttack(AActor* Target)
 	if (!AShamanUnitProjectile::Launch(this, From, AimAt)) return false;
 	LastRangedTime = GetWorld()->GetTimeSeconds();
 	OnRangedAttack.Broadcast(Target);
+	Reveal(TEXT("Attacked"));
 	return true;
 }
 
@@ -456,6 +464,7 @@ bool AShamanUnitBase::UpdatePreaching(float DeltaSeconds)
 	auto CanHear = [this, MyTribe](const AShamanUnitBase* U)
 	{
 		return U && !U->IsPendingKillPending() && U->IsAlive() && !U->IsInsideBuilding() && U->TribeMember
+			&& !FShamanTargetRules::IsHiddenFrom(this, U) // can't preach to someone it can't see
 			&& FPreachRules::CanPreachTo(MyTribe, U->GetTribeId(), U->TribeMember->IsFollower(), U->GetRow().Role);
 	};
 
@@ -483,6 +492,7 @@ bool AShamanUnitBase::UpdatePreaching(float DeltaSeconds)
 			if (FShamanSpace::HorizontalDistance(this, GetActorLocation(), U->GetActorLocation()) > Row.PreachRadius) continue;
 			PreachListeners.Add({ U, 0.f });
 			U->ListeningTo = this;
+			Reveal(TEXT("Preached"));
 			UE_LOG(LogShaman, Log, TEXT("[Preach] %s (tribe %d) is listening to %s (tribe %d)."), *U->GetName(), U->GetTribeId(), *GetName(), MyTribe);
 		}
 	}
@@ -503,6 +513,50 @@ bool AShamanUnitBase::UpdatePreaching(float DeltaSeconds)
 			*U->UnitId.ToString(), OldTribe, MyTribe);
 	}
 	return PreachListeners.Num() > 0;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Spell statuses (Phase 3: Invisibility, Magical Shield)
+
+bool AShamanUnitBase::IsInvisible() const { return Status && Status->Has(ShamanStatusTags::Invisible()); }
+bool AShamanUnitBase::IsShielded() const { return Status && Status->Has(ShamanStatusTags::Shielded()); }
+
+bool AShamanUnitBase::Reveal(FName Why)
+{
+	return Status && Status->Remove(ShamanStatusTags::Invisible(), Why);
+}
+
+bool AShamanUnitBase::IsHiddenFromTribe(int32 ViewerTribe) const
+{
+	return FStatusRules::IsHiddenFrom(ViewerTribe, GetTribeId(), IsInvisible());
+}
+
+float AShamanUnitBase::GetIncomingDamageMultiplier() const
+{
+	return IsShielded() ? FStatusRules::ShieldedDamage(1.f, Status->GetMagnitude(ShamanStatusTags::Shielded(), 1.f)) : 1.f;
+}
+
+bool AShamanUnitBase::IsImmuneToSpell(FName SpellId) const
+{
+	return IsShielded();
+}
+
+void AShamanUnitBase::HandleStatusChanged(FGameplayTag Tag, bool bActive, FName Why)
+{
+	if (Tag == ShamanStatusTags::Invisible())
+	{
+		UE_LOG(LogShaman, Log, TEXT("[Status] %s (tribe %d) %s%s"), *GetName(), GetTribeId(),
+			bActive ? TEXT("turned invisible") : TEXT("is visible again: "), bActive ? TEXT("") : *Why.ToString());
+		RefreshStatusLook();
+	}
+}
+
+void AShamanUnitBase::RefreshStatusLook()
+{
+	const bool bShown = !IsHiddenFromTribe(ShamanTribe::Player); // the player's eyes
+	PlaceholderBody->SetVisibility(bShown);
+	GetMesh()->SetVisibility(bShown);
+	RefreshTint();
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -553,6 +607,7 @@ void AShamanUnitBase::SetInsideBuilding(ABuildingActor* Building)
 void AShamanUnitBase::HandleDeath(AActor* Killer, AController*)
 {
 	StopPreaching(); // a dead preacher's listeners walk free
+	Status->RemoveAll(TEXT("Died"));
 	ListeningTo = nullptr;
 	GetCharacterMovement()->StopMovementImmediately();
 	DrownTimer = 0.f;
@@ -755,6 +810,7 @@ void AShamanUnitBase::GetOwnedGameplayTags(FGameplayTagContainer& TagContainer) 
 	static_assert(UE_ARRAY_COUNT(RoleTags) == (int32)EUnitRole::Preacher + 1, "One Unit.* tag per EUnitRole");
 	AddTag(RoleTags[FMath::Clamp((int32)Row.Role, 0, (int32)UE_ARRAY_COUNT(RoleTags) - 1)]);
 	if (IsListening()) AddTag(TEXT("State.Listening"));
+	Status->AppendTags(TagContainer); // State.Invisible, State.Shielded
 	if (!IsAlive()) AddTag(TEXT("State.Dead"));
 	if (IsRagdolling()) AddTag(TEXT("State.Ragdoll"));
 	if (DrownTimer > 0.f) AddTag(TEXT("State.InWater"));

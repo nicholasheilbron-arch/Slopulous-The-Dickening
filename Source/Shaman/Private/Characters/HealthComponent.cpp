@@ -16,8 +16,11 @@ void UHealthComponent::HandleAnyDamage(AActor* DamagedActor, float Damage, const
 {
 	if (bDead || Damage <= 0.f) return;
 	if (const IShamanDamageReceiver* R = Cast<IShamanDamageReceiver>(GetOwner()))
+	{
 		if (R->IsInvulnerable()) return;
-
+		Damage *= FMath::Max(0.f, R->GetIncomingDamageMultiplier()); // Magical Shield
+	}
+	if (Damage <= 0.f) return;
 	LastDamage = Damage;
 	LastCauser = DamageCauser;
 	Health = FMath::Max(0.f, Health - Damage);

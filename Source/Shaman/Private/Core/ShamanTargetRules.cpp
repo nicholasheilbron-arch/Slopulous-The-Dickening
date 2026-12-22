@@ -55,3 +55,21 @@ bool FShamanTargetRules::CanAffect(const AActor* Caster, const AActor* Target, E
 		if (!R->IsAlive()) return false;
 	return PassesFilter(Filter, GetActorRelation(Caster, Target), bFriendlyFire);
 }
+
+bool FShamanTargetRules::IsHiddenFrom(const AActor* Viewer, const AActor* Target)
+{
+	const ITribeOwned* T = Cast<ITribeOwned>(const_cast<AActor*>(Target));
+	return T && T->IsHiddenFromTribe(GetTribeOf(Viewer));
+}
+
+bool FShamanTargetRules::CanTarget(const AActor* Viewer, const AActor* Target, ESpellTargetFilter Filter, bool bFriendlyFire)
+{
+	return CanAffect(Viewer, Target, Filter, bFriendlyFire) && !IsHiddenFrom(Viewer, Target);
+}
+
+bool FShamanTargetRules::BlocksDirectSpell(const AActor* Caster, const AActor* Target, FName SpellId)
+{
+	if (!Target || GetActorRelation(Caster, Target) == ETribeRelation::Friendly) return false; // a shield only turns away hostile spells
+	const ISpellTarget* S = Cast<ISpellTarget>(const_cast<AActor*>(Target));
+	return S && S->IsImmuneToSpell(SpellId);
+}

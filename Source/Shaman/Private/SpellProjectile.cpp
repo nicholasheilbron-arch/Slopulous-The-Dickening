@@ -46,6 +46,8 @@ void ASpellProjectile::Init(const FSpellRow& InRow, float RangeUnits)
 		{
 			AActor* A = R.GetActor();
 			if (!A || A == GetOwner()) continue;
+			// A homing spell can't lock on to what the caster can't see (Invisibility) or what turns it away (Magical Shield).
+			if (FShamanTargetRules::IsHiddenFrom(GetOwner(), A) || FShamanTargetRules::BlocksDirectSpell(GetOwner(), A, Row.EffectId)) continue;
 			const FVector To = (A->GetActorLocation() - GetActorLocation());
 			const float Angle = FMath::RadiansToDegrees(FMath::Acos(FVector::DotProduct(To.GetSafeNormal(), GetActorForwardVector())));
 			if (Angle > HomingConeDegrees) continue;
@@ -64,6 +66,14 @@ void ASpellProjectile::OnHit(UPrimitiveComponent*, AActor* Other, UPrimitiveComp
 {
 	if (Other == GetOwner()) return;
 	const FVector Loc = Hit.ImpactPoint;
+	// Magical Shield: a spell that flies straight into a shielded enemy fails there (no blast). One that lands nearby still
+	// reaches it, as an area effect (the shield then cuts the damage).
+	if (FShamanTargetRules::BlocksDirectSpell(GetOwner(), Other, Row.EffectId))
+	{
+		UE_LOG(LogTemp, Log, TEXT("%s was turned away by %s's Magical Shield."), *Row.EffectId.ToString(), *GetNameSafe(Other));
+		Destroy();
+		return;
+	}
 
 	TArray<FOverlapResult> Overlaps;
 	GetWorld()->OverlapMultiByObjectType(Overlaps, Loc, FQuat::Identity,

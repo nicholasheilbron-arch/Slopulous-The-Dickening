@@ -7,6 +7,7 @@
 #include "Tribes/TribeMana.h"
 #include "Tribes/TribeEconomy.h"
 #include "Buildings/ConstructionRules.h"
+#include "Characters/ShamanStatusComponent.h"
 #include "ShamanGameData.generated.h"
 
 class UDataTable;
@@ -72,6 +73,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Spells") FTribeManaConfig Mana;
 	/** Projectile class per spell EffectId. Defaults FireBlast -> ADefaultSpellProjectile (placeholder visual). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Spells") TMap<FName, TSubclassOf<ASpellProjectile>> ProjectileClasses;
+	/** Statuses spells put on units (Invisibility, Magical Shield): shared tuning. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Spells") FShamanStatusConfig Status;
 
 	// Row ids used when spawning generator markers.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Spawning") FName ShamanUnitId = TEXT("Shaman");

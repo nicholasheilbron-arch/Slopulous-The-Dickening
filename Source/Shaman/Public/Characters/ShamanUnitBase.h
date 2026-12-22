@@ -13,6 +13,7 @@ class URagdollReactionComponent;
 class UStaticMeshComponent;
 class UStaticMesh;
 class UTribeMemberComponent;
+class UShamanStatusComponent;
 class ABuildingActor;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnMeleeAttack, AActor*, Target);
@@ -36,6 +37,8 @@ public:
 	UPROPERTY(VisibleAnywhere) UStaticMeshComponent* PlaceholderBody;
 	/** Gameplay identity for targeting and conversion (Convert milestone). Its TribeId is the authoritative tribe. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly) UTribeMemberComponent* TribeMember;
+	/** Timed statuses from spells (Invisibility, Magical Shield). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly) UShamanStatusComponent* Status;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(ExposeOnSpawn=true)) FName UnitId;
 	/** Tribe at spawn (-1 = Wildman). Kept in sync with TribeMember; read GetTribeId() for the live value. */
@@ -113,6 +116,12 @@ public:
 	void SetInsideBuilding(ABuildingActor* Building);
 	bool IsInsideBuilding() const { return InsideBuilding.IsValid(); }
 
+	// Spell statuses (Phase 3)
+	UFUNCTION(BlueprintCallable) bool IsInvisible() const;
+	UFUNCTION(BlueprintCallable) bool IsShielded() const;
+	/** Ends invisibility (it attacked, preached, or a revealing effect hit it). True if it was invisible. */
+	UFUNCTION(BlueprintCallable) bool Reveal(FName Why);
+
 	/** Body position (the ragdoll's when ragdolling). */
 	FVector GetBodyLocation() const;
 
@@ -127,12 +136,16 @@ public:
 
 	// ITribeOwned
 	virtual int32 GetTribeId() const override;
+	virtual bool IsHiddenFromTribe(int32 ViewerTribe) const override;
 	// IShamanInteractable
 	virtual FText GetInteractionText(const AActor* Interactor) const override;
 	virtual bool CanInteract(const AActor* Interactor) const override;
 	virtual void Interact(AActor* Interactor) override;
 	// IShamanDamageReceiver
 	virtual bool IsAlive() const override;
+	virtual float GetIncomingDamageMultiplier() const override;
+	// ISpellTarget: shielded units turn away directly targeted hostile spells
+	virtual bool IsImmuneToSpell(FName SpellId) const override;
 	// IGameplayTagAssetInterface: Faction.*, Unit.*, State.Dead / State.Ragdoll / State.InWater (derived, not stored)
 	virtual void GetOwnedGameplayTags(FGameplayTagContainer& TagContainer) const override;
 	// IShamanSaveable (F2): identity = UnitId + tribe; state = standing orders and alive/dead. Follower corpses aren't saved;
@@ -159,6 +172,9 @@ protected:
 	void ApplyVisuals();
 	AActor* FindMeleeTarget() const;
 	void UpdateWater(float DeltaSeconds);
+	UFUNCTION() void HandleStatusChanged(FGameplayTag Tag, bool bActive, FName Why);
+	/** Placeholder look of the statuses: own invisible units fade, other tribes' invisible units aren't drawn. */
+	void RefreshStatusLook();
 
 	FUnitRow Row;
 	EFollowerOrder Order = EFollowerOrder::Wander;

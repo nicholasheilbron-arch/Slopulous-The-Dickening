@@ -4,6 +4,7 @@
 #include "Characters/ShamanCharacter.h"
 #include "Characters/ShamanGuardRules.h"
 #include "Characters/UnitAbilityRules.h"
+#include "Characters/ShamanStatusComponent.h"
 
 namespace
 {
@@ -224,20 +225,22 @@ void AShamanUnitAIController::UpdateTarget(AShamanUnitBase* U)
 	// Keep the current target while it is valid and inside the leash.
 	if (AActor* T = Target.Get())
 	{
-		const bool bValid = FShamanTargetRules::CanAffect(U, T, ESpellTargetFilter::EnemiesOnly, false)
+		const bool bValid = FShamanTargetRules::CanTarget(U, T, ESpellTargetFilter::EnemiesOnly, false)
 			&& FShamanSpace::HorizontalDistance(this, T->GetActorLocation(), Anchor) <= Leash;
 		if (bValid) return;
 		Target = nullptr;
 	}
 
+	// An invisible unit doesn't go looking for fights (raids, scouting): it only takes on enemies that are close.
+	const float Aggro = U->IsInvisible() ? FMath::Min(Row.AggroRadius, UShamanGameData::Get(U)->Status.InvisibleAggroRadius) : Row.AggroRadius;
 	TArray<FOverlapResult> Hits;
 	GetWorld()->OverlapMultiByObjectType(Hits, U->GetActorLocation(), FQuat::Identity,
-		FCollisionObjectQueryParams(ECC_Pawn), FCollisionShape::MakeSphere(Row.AggroRadius));
+		FCollisionObjectQueryParams(ECC_Pawn), FCollisionShape::MakeSphere(Aggro));
 	float BestD = TNumericLimits<float>::Max();
 	for (const FOverlapResult& H : Hits)
 	{
 		AActor* A = H.GetActor();
-		if (!A || !FShamanTargetRules::CanAffect(U, A, ESpellTargetFilter::EnemiesOnly, false)) continue;
+		if (!A || !FShamanTargetRules::CanTarget(U, A, ESpellTargetFilter::EnemiesOnly, false)) continue;
 		if (FShamanSpace::HorizontalDistance(this, A->GetActorLocation(), Anchor) > Leash) continue;
 		const float D = FVector::DistSquared(A->GetActorLocation(), U->GetActorLocation());
 		if (D < BestD) { BestD = D; Target = A; }

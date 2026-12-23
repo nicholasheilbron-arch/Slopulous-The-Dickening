@@ -19,7 +19,7 @@ class UTribeMemberComponent;
  * send the rest to gather what is short. When an enemy comes close, Braves drop their work and the unit AI fights.
  *
  * Nothing here is saved: the plan is worked out again from the world, so it carries on after a load.
- * Raids, territory and spell choice are later Phase 4 milestones.
+ * Raids: UShamanRaidSubsystem. Territory and spell choice are later Phase 4 milestones.
  */
 UCLASS()
 class SHAMAN_API UShamanSettlementAISubsystem : public UTickableWorldSubsystem

@@ -52,6 +52,12 @@ struct SHAMAN_API FUnitRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0.1")) float PreachTime = 8.f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="1")) int32 PreachMaxListeners = 6;
 
+	// ---- Wrecking buildings (Phase 4.2) ------------------------------------------------------------------------------
+	/** Damage each blow (or fireball) does to an enemy building. 0 = can't harm buildings. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float BuildingDamage = 3.f;
+	/** Its fireballs set buildings on fire (FBuildingFireConfig). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bIgnitesBuildings = false;
+
 	bool HasRangedAttack() const { return RangedRange > 0.f && RangedDamage > 0.f; }
 	bool CanPreach() const { return PreachRadius > 0.f; }
 };

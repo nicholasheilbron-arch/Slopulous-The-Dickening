@@ -58,6 +58,7 @@ static const TCHAR* OrderName(EFollowerOrder O)
 	case EFollowerOrder::GuardTarget:  return TEXT("GuardTarget");
 	case EFollowerOrder::GuardSpot:    return TEXT("GuardSpot");
 	case EFollowerOrder::Patrol:       return TEXT("Patrol");
+	case EFollowerOrder::AttackTarget: return TEXT("AttackTarget");
 	default:                           return TEXT("Wander");
 	}
 }
@@ -598,6 +599,9 @@ void AShamanPlayerController::OnCommandPressed()
 		else CommandGuardTarget(Units, Building);
 		return;
 	}
+	// An enemy building: destroy it. One that can't be harmed: walk there, as before.
+	if (ABuildingActor* Enemy = PickBuilding(Mouse))
+		if (CommandAttack(Units, Enemy) > 0) return;
 	if (AResourceNode* Node = PickResourceNode(Mouse)) { CommandGather(Units, Node); return; }
 	FVector Ground;
 	if (!GetGroundUnderScreen(Mouse, Ground))
@@ -999,13 +1003,18 @@ int32 AShamanPlayerController::CommandGather(const TArray<AShamanUnitBase*>& Uni
 
 AActor* AShamanPlayerController::PickOwnBuilding(const FVector2D& ScreenPos) const
 {
+	ABuildingActor* B = PickBuilding(ScreenPos);
+	return (B && B->GetTribeId() == GetPlayerTribe()) ? B : nullptr;
+}
+
+ABuildingActor* AShamanPlayerController::PickBuilding(const FVector2D& ScreenPos) const
+{
 	FVector Origin, Dir;
 	if (!DeprojectScreenPositionToWorld(ScreenPos.X, ScreenPos.Y, Origin, Dir)) return nullptr;
 	FHitResult Hit;
 	FCollisionQueryParams Params(TEXT("ShamanRTSPickBuilding"), true, GetPawn());
 	if (!GetWorld()->LineTraceSingleByChannel(Hit, Origin, Origin + Dir * 500000.f, ECC_Visibility, Params)) return nullptr;
-	ABuildingActor* B = Cast<ABuildingActor>(Hit.GetActor());
-	return (B && B->GetTribeId() == GetPlayerTribe()) ? B : nullptr;
+	return Cast<ABuildingActor>(Hit.GetActor());
 }
 
 void AShamanPlayerController::OnGuardShamanPressed()
@@ -1149,6 +1158,18 @@ int32 AShamanPlayerController::CommandLiveIn(const TArray<AShamanUnitBase*>& Uni
 	const int32 N = Population->AssignHome(House, Members, TEXT("PlayerCommand"));
 	if (N > 0) MarkCommand(House->GetActorLocation(), false);
 	return N;
+}
+
+int32 AShamanPlayerController::CommandAttack(const TArray<AShamanUnitBase*>& Units, ABuildingActor* Building)
+{
+	RefreshPlayerTribe();
+	if (!Building || Building->IsPendingKillPending() || !Building->IsAlive() || Building->IsInvulnerable()
+		|| !FShamanTargetRules::AreHostile(GetPlayerTribe(), Building->GetTribeId())) return 0;
+	const TArray<AShamanUnitBase*> Ordered = TakeBravesForOrder(Units);
+	for (AShamanUnitBase* U : Ordered) U->SetAttackOrder(Building);
+	if (Ordered.Num() > 0) MarkCommand(Building->GetActorLocation(), false);
+	UE_LOG(LogShaman, Log, TEXT("[Command] attack %s: %d follower(s)"), *Building->GetName(), Ordered.Num());
+	return Ordered.Num();
 }
 
 int32 AShamanPlayerController::CommandCallOut(ABuildingActor* House)

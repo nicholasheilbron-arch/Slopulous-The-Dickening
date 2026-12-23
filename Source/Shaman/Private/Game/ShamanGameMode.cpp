@@ -1,5 +1,6 @@
 #include "Game/ShamanGameMode.h"
 #include "Tribes/ShamanSettlementAISubsystem.h"
+#include "Tribes/ShamanRaidSubsystem.h"
 #include "Tribes/ShamanPopulationSubsystem.h"
 #include "Game/ShamanGameData.h"
 #include "World/WorldGenerator.h"
@@ -438,6 +439,8 @@ void AShamanGameMode::ShamanTribeReport()
 			Tribes->IsTribeEliminated(Id) ? TEXT(", ELIMINATED") : TEXT(""));
 		if (const UShamanSettlementAISubsystem* Settlement = UShamanSettlementAISubsystem::Get(this))
 			if (Settlement->RunsTribe(Id)) Msg += TEXT("\n    ") + Settlement->Describe(Id);
+		if (const UShamanRaidSubsystem* RaidSystem = UShamanRaidSubsystem::Get(this))
+			if (RaidSystem->RunsTribe(Id)) Msg += TEXT("\n    ") + RaidSystem->Describe(Id);
 		if (const UShamanPopulationSubsystem* Population = UShamanPopulationSubsystem::Get(this)) Msg += TEXT("\n    ") + Population->Describe(Id);
 		UE_LOG(LogShaman, Log, TEXT("%s"), *Msg);
 		if (GEngine) GEngine->AddOnScreenDebugMessage(-1, 8.f, Tribes->GetTribeColor(Id).ToFColor(true), Msg);

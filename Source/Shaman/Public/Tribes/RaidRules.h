@@ -1,0 +1,80 @@
+#pragma once
+#include "CoreMinimal.h"
+#include "RaidRules.generated.h"
+
+/** What a raid goes after. */
+UENUM(BlueprintType)
+enum class ERaidGoal : uint8
+{
+	Outlying, // the least defended building, at the edge of the settlement if there is a choice
+	Houses,   // houses, to stop the tribe growing (any building if there are none)
+	Shaman    // the enemy Shaman, wherever she is (any building while she is dead)
+};
+
+/**
+ * Phase 4.2: how a computer-run tribe raids. Part of FTribeDefinition, so each level can play differently: early levels
+ * keep the default (outlying buildings only), harder ones give the other goals a weight, and a level about being hunted
+ * gives only the Shaman goal one.
+ */
+USTRUCT(BlueprintType)
+struct SHAMAN_API FRaidConfig
+{
+	GENERATED_BODY()
+
+	/** Off = trained units only guard their home. Ignored for the player's tribe. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Raids") bool bEnabled = true;
+
+	/** Chance of each goal, relative to the others; one is picked per raid. All 0 = outlying buildings. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Raids|Goal", meta=(ClampMin="0")) float OutlyingWeight = 1.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Raids|Goal", meta=(ClampMin="0")) float HousesWeight = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Raids|Goal", meta=(ClampMin="0")) float ShamanWeight = 0.f;
+	/** A raid goes home once it has destroyed this many buildings (or killed the Shaman it hunted). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Raids|Goal", meta=(ClampMin="1")) int32 TargetsPerRaid = 2;
+
+	/** Trained units that always stay home. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Raids|Size", meta=(ClampMin="0")) int32 HomeGuard = 1;
+	/** No raid with fewer than this many. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Raids|Size", meta=(ClampMin="1")) int32 MinRaiders = 3;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Raids|Size", meta=(ClampMin="1")) int32 MaxRaiders = 12;
+	/** Share of the trained units beyond the home guard that goes along (so raids grow with the army). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Raids|Size", meta=(ClampMin="0", ClampMax="1")) float ArmyShare = 0.75f;
+
+	/** No raid in the first seconds of a level... */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Raids|Timing", meta=(ClampMin="0")) float FirstRaidSeconds = 360.f;
+	/** ...nor this soon after the last one ended. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Raids|Timing", meta=(ClampMin="0")) float RestSeconds = 240.f;
+	/** The raiders gather at the edge of their settlement for at most this long, then leave together. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Raids|Timing", meta=(ClampMin="0")) float MusterSeconds = 20.f;
+	/** A raid that takes longer than this goes home. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Raids|Timing", meta=(ClampMin="1")) float MaxRaidSeconds = 300.f;
+
+	/** The survivors run for home once this share of the raid is dead or converted. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Raids", meta=(ClampMin="0", ClampMax="1")) float RetreatLosses = 0.5f;
+	/** Enemies this close to a building count as its defenders. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Raids", meta=(ClampMin="0")) float DefenderRadius = 1500.f;
+	/** The raided tribe is warned once a raider is this close to the target. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Raids", meta=(ClampMin="0")) float WarningRadius = 4000.f;
+};
+
+/** A building a raid could go for. */
+struct SHAMAN_API FRaidCandidate
+{
+	int32 Defenders = 0;
+	float FromCentre = 0.f;  // distance to the centre of its own settlement
+	float FromRaiders = 0.f;
+	bool bHouse = false;
+};
+
+/** The decisions, free of actors (Shaman.Raids.Rules). */
+struct SHAMAN_API FRaidRules
+{
+	/** How many of the tribe's trained units go. 0 = not strong enough. */
+	static int32 RaidSize(const FRaidConfig& Config, int32 Fighters);
+	/** Roll01 in [0,1). */
+	static ERaidGoal PickGoal(const FRaidConfig& Config, float Roll01);
+	/** Lower = better: fewest defenders first, then far from the settlement's centre and close to the raiders. */
+	static float Score(const FRaidCandidate& Candidate);
+	/** Candidates worth attacking for Goal, best first (indices). Houses: all others follow after the houses. */
+	static TArray<int32> Rank(const TArray<FRaidCandidate>& Candidates, ERaidGoal Goal);
+	static bool ShouldRetreat(const FRaidConfig& Config, int32 Started, int32 Left);
+};

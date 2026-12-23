@@ -6,6 +6,7 @@
 #include "Characters/ShamanUnitBase.h"
 #include "Game/ShamanGameMode.h"
 #include "Tribes/TribeSubsystem.h"
+#include "Tribes/ShamanRaidSubsystem.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
@@ -142,6 +143,7 @@ UShamanSaveGame* UShamanSaveSubsystem::CaptureWorld(FString* OutError)
 
 	if (const UTribeSubsystem* Tribes = W->GetSubsystem<UTribeSubsystem>())
 		Tribes->GetSaveStates(Save->Tribes, Save->bLevelWon);
+	if (const UShamanRaidSubsystem* RaidSystem = UShamanRaidSubsystem::Get(W)) RaidSystem->GetSaveStates(Save->Raids, Ctx);
 
 	UE_LOG(LogShaman, Log, TEXT("[Save] Captured %d actors, %d tribes (version %d, seed %d)."),
 		Save->Actors.Num(), Save->Tribes.Num(), Save->Version, Save->Seeds.WorldSeed);
@@ -255,6 +257,7 @@ bool UShamanSaveSubsystem::RestoreWorld(const UShamanSaveGame* Save, FString* Ou
 		ForEachSaveableComponent(A, [&Ctx](UActorComponent*, IShamanSaveable* CS) { CS->PostLoadSaveState(Ctx); });
 		if (IShamanSaveable* S = AsSaveable(A)) S->PostLoadSaveState(Ctx);
 	}
+	if (UShamanRaidSubsystem* RaidSystem = UShamanRaidSubsystem::Get(W)) RaidSystem->RestoreSaveStates(Save->Raids, Ctx);
 
 	UE_LOG(LogShaman, Log, TEXT("[Save] Restored %d actors (%d respawned, %d skipped), %d tribes (version %d, seed %d)."),
 		Save->Actors.Num(), Spawned, Skipped, Save->Tribes.Num(), Save->Version, Save->Seeds.WorldSeed);

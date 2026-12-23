@@ -70,6 +70,10 @@ public:
 	const TArray<FVector>& GetPatrolPoints() const { return PatrolPoints; }
 	int32 GetPatrolIndex() const { return PatrolIndex; }
 	void AdvancePatrol();
+	/** AttackTarget: destroy Target, an enemy building or unit. Wildmen, friends and invulnerable buildings: hold here instead. */
+	void SetAttackOrder(AActor* Target);
+	/** What the AttackTarget order is about; null (and the unit holds where it stands) once it is destroyed or no longer an enemy. */
+	AActor* ResolveAttackTarget();
 	/**
 	 * Centre of the current guard order (false when the order is not a guard order or the Shaman to guard is dead).
 	 * A GuardTarget whose actor is gone (flag removed, building destroyed) becomes a GuardSpot at its last position.
@@ -78,9 +82,16 @@ public:
 	FVector GetHomeLocation() const { return HomeLocation; }
 
 	// Combat
-	/** Melee the target (or the best hostile in front when null). Returns true if a hit was delivered. */
+	/** Melee the target (or the best hostile in front when null; a Shaman with no hostile in front hits a building there).
+	 *  Returns true if a hit was delivered. */
 	UFUNCTION(BlueprintCallable) bool TryMeleeAttack(AActor* Target);
 	float GetMeleeReach(const AActor* Target) const;
+	/** An enemy building that this unit's blows or fireballs can damage. */
+	bool CanDamageBuilding(const ABuildingActor* Building) const;
+	/** Close enough to hit Building now (fireball range for units that throw them). */
+	bool IsBuildingInReach(const ABuildingActor* Building) const;
+	/** One blow at Building, or one fireball. True if delivered or thrown. */
+	UFUNCTION(BlueprintCallable) bool TryAttackBuilding(ABuildingActor* Building);
 	bool IsMeleeReady() const;
 	UPROPERTY(BlueprintAssignable) FOnMeleeAttack OnMeleeAttack; // animation / VFX hook
 

@@ -39,6 +39,24 @@ struct SHAMAN_API FShamanSavedTribe
 	UPROPERTY() float RebirthRemaining = -1.f;
 };
 
+/** A tribe's raid, or its rest between raids (Phase 4.2, version 8). Units and the target are record ids. */
+USTRUCT()
+struct SHAMAN_API FShamanSavedRaid
+{
+	GENERATED_BODY()
+	UPROPERTY() int32 TribeId = INDEX_NONE;
+	UPROPERTY() uint8 Phase = 0;
+	UPROPERTY() uint8 Goal = 0;
+	/** Seconds left of the rest, the gathering or the raid. */
+	UPROPERTY() float Remaining = 0.f;
+	UPROPERTY() int32 Number = 0;
+	UPROPERTY() int32 Started = 0;
+	UPROPERTY() int32 TargetsDone = 0;
+	UPROPERTY() FVector MusterPoint = FVector::ZeroVector;
+	UPROPERTY() int32 TargetRecord = INDEX_NONE;
+	UPROPERTY() TArray<int32> RaiderRecords;
+};
+
 /**
  * A whole saved game (F2). Written to slots by UShamanSaveSubsystem via UGameplayStatics::SaveGameToSlot.
  * The world itself is not stored: it is regenerated from Seeds, then the saved actors replace the generated ones.
@@ -61,4 +79,5 @@ public:
 	UPROPERTY() bool bLevelWon = false;
 	UPROPERTY() TArray<FShamanSavedTribe> Tribes;
 	UPROPERTY() TArray<FShamanSavedActor> Actors;
+	UPROPERTY() TArray<FShamanSavedRaid> Raids;
 };

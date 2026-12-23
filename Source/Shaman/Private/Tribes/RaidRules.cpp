@@ -1,0 +1,43 @@
+#include "Tribes/RaidRules.h"
+
+int32 FRaidRules::RaidSize(const FRaidConfig& Config, int32 Fighters)
+{
+	const int32 Spare = Fighters - FMath::Max(0, Config.HomeGuard);
+	const int32 Min = FMath::Max(1, Config.MinRaiders);
+	if (Spare < Min) return 0;
+	return FMath::Min(Spare, FMath::Clamp(FMath::CeilToInt(Spare * Config.ArmyShare), Min, FMath::Max(Min, Config.MaxRaiders)));
+}
+
+ERaidGoal FRaidRules::PickGoal(const FRaidConfig& Config, float Roll01)
+{
+	const float Outlying = FMath::Max(0.f, Config.OutlyingWeight), Houses = FMath::Max(0.f, Config.HousesWeight), Shaman = FMath::Max(0.f, Config.ShamanWeight);
+	const float Total = Outlying + Houses + Shaman;
+	if (Total <= 0.f) return ERaidGoal::Outlying;
+	const float Roll = Roll01 * Total;
+	if (Roll < Outlying) return ERaidGoal::Outlying;
+	if (Roll < Outlying + Houses) return ERaidGoal::Houses;
+	return Shaman > 0.f ? ERaidGoal::Shaman : (Houses > 0.f ? ERaidGoal::Houses : ERaidGoal::Outlying);
+}
+
+float FRaidRules::Score(const FRaidCandidate& Candidate)
+{
+	// The defenders decide; distance only settles it between equally defended buildings on any normal map.
+	return Candidate.Defenders * 20000.f + (Candidate.FromRaiders - Candidate.FromCentre) * 0.5f;
+}
+
+TArray<int32> FRaidRules::Rank(const TArray<FRaidCandidate>& Candidates, ERaidGoal Goal)
+{
+	TArray<int32> Order;
+	for (int32 I = 0; I < Candidates.Num(); ++I) Order.Add(I);
+	Order.StableSort([&](int32 A, int32 B)
+	{
+		if (Goal == ERaidGoal::Houses && Candidates[A].bHouse != Candidates[B].bHouse) return Candidates[A].bHouse;
+		return Score(Candidates[A]) < Score(Candidates[B]);
+	});
+	return Order;
+}
+
+bool FRaidRules::ShouldRetreat(const FRaidConfig& Config, int32 Started, int32 Left)
+{
+	return Left <= 0 || (Left < Started && Started - Left >= Started * Config.RetreatLosses);
+}

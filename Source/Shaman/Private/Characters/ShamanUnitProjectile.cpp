@@ -1,6 +1,8 @@
 #include "Characters/ShamanUnitProjectile.h"
 #include "Characters/ShamanUnitBase.h"
 #include "Characters/UnitRow.h"
+#include "Buildings/BuildingActor.h"
+#include "Terrain/ShamanSpace.h"
 #include "Core/ShamanTargetRules.h"
 #include "Core/ShamanVisuals.h"
 #include "RagdollReactionComponent.h"
@@ -24,7 +26,7 @@ AShamanUnitProjectile::AShamanUnitProjectile()
 	InitialLifeSpan = 10.f; // safety net; range normally ends it far sooner
 }
 
-AShamanUnitProjectile* AShamanUnitProjectile::Launch(AShamanUnitBase* Thrower, const FVector& From, const FVector& AimAt)
+AShamanUnitProjectile* AShamanUnitProjectile::Launch(AShamanUnitBase* Thrower, const FVector& From, const FVector& AimAt, ABuildingActor* Building)
 {
 	UWorld* World = Thrower ? Thrower->GetWorld() : nullptr;
 	if (!World) return nullptr;
@@ -43,6 +45,9 @@ AShamanUnitProjectile* AShamanUnitProjectile::Launch(AShamanUnitBase* Thrower, c
 	Shot->RangeLeft = FVector::Dist(From, AimAt) + Shot->HitRadius * 2.f;
 	Shot->Damage = Row.RangedDamage;
 	Shot->Knockback = Row.RangedKnockback;
+	Shot->TargetBuilding = Building;
+	Shot->BuildingDamage = Row.BuildingDamage;
+	Shot->bIgnites = Row.bIgnitesBuildings;
 	ShamanVisuals::SetTint(Shot->Body, FLinearColor(1.f, 0.35f, 0.05f));
 	return Shot;
 }
@@ -60,7 +65,21 @@ void AShamanUnitProjectile::Advance(float Seconds)
 	if (!From) { Spend(); return; } // nobody to credit the hit to, nor to tell friend from foe
 	const FVector Start = GetActorLocation();
 	const float Step = FMath::Min(Velocity.Size() * Seconds, RangeLeft);
-	const FVector End = Start + Velocity.GetSafeNormal() * Step;
+	FVector End = Start + Velocity.GetSafeNormal() * Step;
+	// Its building: the flight ends at the wall. An enemy standing in the way is still hit first.
+	ABuildingActor* Building = TargetBuilding.Get();
+	bool bAtBuilding = false;
+	if (Building && !Building->IsPendingKillPending())
+	{
+		const float Wall = Building->GetFootprintRadius();
+		const float Before = FShamanSpace::HorizontalDistance(this, Start, Building->GetActorLocation());
+		// It flies straight at the building's middle, so the distance left to the wall is just the difference.
+		if (Before - Wall <= Step)
+		{
+			bAtBuilding = true;
+			End = Start + Velocity.GetSafeNormal() * FMath::Max(0.f, Before - Wall);
+		}
+	}
 	RangeLeft -= Step;
 
 	FCollisionQueryParams Q(SCENE_QUERY_STAT(ShamanFireball), false, this);
@@ -88,6 +107,17 @@ void AShamanUnitProjectile::Advance(float Seconds)
 		return;
 	}
 	SetActorLocation(End);
+	if (bAtBuilding)
+	{
+		HitActor = Building;
+		if (From->CanDamageBuilding(Building))
+		{
+			Building->ApplyBuildingDamage(BuildingDamage, From);
+			if (bIgnites && IsValid(Building) && Building->IsAlive()) Building->Ignite(From);
+		}
+		Spend();
+		return;
+	}
 	if (RangeLeft <= KINDA_SMALL_NUMBER) Spend();
 }
 

@@ -270,6 +270,29 @@ void AShamanUnitBase::AdvancePatrol()
 	OrderLocation = PatrolPoints[PatrolIndex];
 }
 
+void AShamanUnitBase::SetAttackOrder(AActor* Target)
+{
+	SetOrder(EFollowerOrder::AttackTarget, Target ? Target->GetActorLocation() : GetActorLocation());
+	OrderTarget = Target;
+	ResolveAttackTarget();
+}
+
+AActor* AShamanUnitBase::ResolveAttackTarget()
+{
+	if (Order != EFollowerOrder::AttackTarget) return nullptr;
+	AActor* T = OrderTarget.Get();
+	const ABuildingActor* B = Cast<ABuildingActor>(T);
+	const AShamanUnitBase* U = Cast<AShamanUnitBase>(T);
+	const bool bThere = T && !T->IsPendingKillPending() && FShamanTargetRules::AreHostile(GetTribeId(), FShamanTargetRules::GetTribeOf(T));
+	if (bThere && ((B && B->IsAlive() && !B->IsInvulnerable()) || (U && U->IsAlive())))
+	{
+		OrderLocation = T->GetActorLocation();
+		return T;
+	}
+	SetOrder(EFollowerOrder::HoldPosition, GetActorLocation());
+	return nullptr;
+}
+
 bool AShamanUnitBase::ResolveGuardCentre(FVector& OutCentre)
 {
 	switch (Order)
@@ -355,10 +378,58 @@ AActor* AShamanUnitBase::FindMeleeTarget() const
 	return Best;
 }
 
+bool AShamanUnitBase::CanDamageBuilding(const ABuildingActor* Building) const
+{
+	return Building && !Building->IsPendingKillPending() && Row.bCanFight && Row.BuildingDamage > 0.f
+		&& FShamanTargetRules::AreHostile(GetTribeId(), Building->GetTribeId()) && Building->IsAlive() && !Building->IsInvulnerable();
+}
+
+bool AShamanUnitBase::IsBuildingInReach(const ABuildingActor* Building) const
+{
+	const float ToEdge = FShamanSpace::HorizontalDistance(this, GetActorLocation(), Building->GetActorLocation()) - Building->GetFootprintRadius();
+	// Footprints are round, buildings mostly boxes: melee reach is counted from the capsule's edge.
+	return ToEdge <= FMath::Max(HasRangedAttack() ? Row.RangedRange : 0.f, Row.MeleeRange + GetCapsuleComponent()->GetScaledCapsuleRadius());
+}
+
+bool AShamanUnitBase::TryAttackBuilding(ABuildingActor* Building)
+{
+	if (!CanDamageBuilding(Building) || IsInsideBuilding() || !IsBuildingInReach(Building)) return false;
+	const FVector To = Building->GetActorLocation() - GetActorLocation();
+	if (HasRangedAttack())
+	{
+		if (!IsRangedReady()) return false;
+		SetActorRotation(FShamanSpace::UprightRotation(this, GetActorLocation(), To));
+		const FVector From = GetActorLocation() + GetActorUpVector() * (GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * 0.5f)
+			+ GetActorForwardVector() * GetCapsuleComponent()->GetScaledCapsuleRadius();
+		if (!AShamanUnitProjectile::Launch(this, From, Building->GetActorLocation() + GetActorUpVector() * 100.f, Building)) return false;
+		LastRangedTime = GetWorld()->GetTimeSeconds();
+		OnRangedAttack.Broadcast(Building);
+	}
+	else
+	{
+		if (!IsMeleeReady()) return false;
+		LastMeleeTime = GetWorld()->GetTimeSeconds();
+		SetActorRotation(FShamanSpace::UprightRotation(this, GetActorLocation(), To));
+		OnMeleeAttack.Broadcast(Building);
+		Building->ApplyBuildingDamage(Row.BuildingDamage, this);
+	}
+	Reveal(TEXT("Attacked"));
+	return true;
+}
+
 bool AShamanUnitBase::TryMeleeAttack(AActor* Target)
 {
 	if (!IsMeleeReady()) return false;
 	if (!Target) Target = FindMeleeTarget();
+	if (!Target && IsShaman())
+	{
+		// Nobody to hit: the Shaman strikes the enemy building in front of her.
+		for (TActorIterator<ABuildingActor> It(GetWorld()); It; ++It)
+			if (CanDamageBuilding(*It) && IsBuildingInReach(*It)
+				&& FVector::DotProduct(FShamanSpace::HorizontalDirection(this, GetActorLocation(), It->GetActorLocation()), GetActorForwardVector()) >= 0.2f)
+				return TryAttackBuilding(*It);
+		return false;
+	}
 	if (!Target || !FShamanTargetRules::CanTarget(this, Target, ESpellTargetFilter::EnemiesOnly, false)) return false;
 	const FVector To = Target->GetActorLocation() - GetActorLocation();
 	if (FShamanSpace::HorizontalDistance(this, GetActorLocation(), Target->GetActorLocation()) > GetMeleeReach(Target)) return false;

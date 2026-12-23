@@ -60,5 +60,6 @@ enum class EFollowerOrder : uint8
 	GuardShaman, // circle the tribe's Shaman and follow her (G)
 	GuardTarget, // circle an actor: a guard flag or one of the tribe's buildings (RMB on it)
 	GuardSpot,   // circle a spot on the ground (Ctrl+Alt double right-click; also a guarded flag that was removed)
-	Patrol       // walk a loop of points (Ctrl+RMB flags, Ctrl+Alt+RMB ground points)
+	Patrol,      // walk a loop of points (Ctrl+RMB flags, Ctrl+Alt+RMB ground points)
+	AttackTarget // go to an enemy building (or Shaman) and destroy it, fighting whoever comes close (RMB on it, raids)
 };

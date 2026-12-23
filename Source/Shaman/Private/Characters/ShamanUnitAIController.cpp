@@ -15,6 +15,9 @@ namespace
 	const float GuardLeashRadius = 1000.f;
 	/** Patrol: a point counts as reached within this ground distance. */
 	const float PatrolArrival = 170.f;
+	/** AttackTarget: takes on enemies this close on the way, and lets them go beyond the second distance. */
+	const float AttackDistraction = 900.f;
+	const float AttackChase = 1300.f;
 }
 #include "SpellComponent.h"
 #include "Game/ShamanGameData.h"
@@ -170,6 +173,11 @@ void AShamanUnitAIController::Think(AShamanUnitBase* U)
 		else if (U->GetOrder() == EFollowerOrder::FollowShaman) Activity = EUnitSimState::Following;
 		else if (U->GetOrder() == EFollowerOrder::HoldPosition || U->GetOrder() == EFollowerOrder::GuardHome || U->IsGuardOrder()) Activity = EUnitSimState::Guarding;
 		else if (U->GetOrder() == EFollowerOrder::Patrol) Activity = EUnitSimState::Moving;
+		else if (U->GetOrder() == EFollowerOrder::AttackTarget)
+		{
+			const ABuildingActor* B = Cast<ABuildingActor>(U->GetOrderTarget());
+			Activity = B && U->IsBuildingInReach(B) ? EUnitSimState::Combat : EUnitSimState::Moving;
+		}
 		U->TribeMember->SetActivity(Activity);
 	}
 }
@@ -303,6 +311,8 @@ FVector AShamanUnitAIController::GetLeashAnchor(AShamanUnitBase* U) const
 	}
 	case EFollowerOrder::Patrol:
 		return U->GetOrderLocation(); // the patrol point being walked to (AdvancePatrol)
+	case EFollowerOrder::AttackTarget:
+		return U->GetActorLocation(); // wherever its way leads: only the distance to the enemy counts
 	default: return U->GetHomeLocation();
 	}
 }
@@ -310,6 +320,7 @@ FVector AShamanUnitAIController::GetLeashAnchor(AShamanUnitBase* U) const
 float AShamanUnitAIController::GetLeashRadius(const AShamanUnitBase* U) const
 {
 	const float RowLeash = U->GetRow().LeashRadius;
+	if (U->GetOrder() == EFollowerOrder::AttackTarget) return FMath::Min(RowLeash, AttackChase);
 	return (U->IsGuardOrder() || U->GetOrder() == EFollowerOrder::Patrol) ? FMath::Min(RowLeash, GuardLeashRadius) : RowLeash;
 }
 
@@ -330,7 +341,8 @@ void AShamanUnitAIController::UpdateTarget(AShamanUnitBase* U)
 	}
 
 	// An invisible unit doesn't go looking for fights (raids, scouting): it only takes on enemies that are close.
-	const float Aggro = U->IsInvisible() ? FMath::Min(Row.AggroRadius, UShamanGameData::Get(U)->Status.InvisibleAggroRadius) : Row.AggroRadius;
+	float Aggro = U->IsInvisible() ? FMath::Min(Row.AggroRadius, UShamanGameData::Get(U)->Status.InvisibleAggroRadius) : Row.AggroRadius;
+	if (U->GetOrder() == EFollowerOrder::AttackTarget) Aggro = FMath::Min(Aggro, AttackDistraction);
 	TArray<FOverlapResult> Hits;
 	GetWorld()->OverlapMultiByObjectType(Hits, U->GetActorLocation(), FQuat::Identity,
 		FCollisionObjectQueryParams(ECC_Pawn), FCollisionShape::MakeSphere(Aggro));
@@ -450,6 +462,35 @@ void AShamanUnitAIController::FollowOrders(AShamanUnitBase* U)
 		const FVector Next = U->GetOrderLocation();
 		// Small per-unit offset so a patrolling group walks side by side instead of single file on one spot.
 		MoveToward(FShamanSpace::OffsetAlongGround(this, Next, FVector2D(FormationOffset) * 60.f), 50.f);
+		return;
+	}
+	case EFollowerOrder::AttackTarget:
+	{
+		AActor* T = U->ResolveAttackTarget();
+		if (!T) return; // destroyed: holds here from the next decision on
+		ABuildingActor* B = Cast<ABuildingActor>(T);
+		if (!B) { MoveToward(T->GetActorLocation(), 100.f); return; } // a unit: UpdateTarget takes over once it is close
+		if (U->CanDamageBuilding(B))
+		{
+			if (U->IsBuildingInReach(B))
+			{
+				StopMovement();
+				LastMoveGoal = FVector(FLT_MAX);
+				U->TryAttackBuilding(B);
+				return;
+			}
+		}
+		else if (FShamanSpace::HorizontalDistance(this, Here, T->GetActorLocation()) <= B->GetFootprintRadius() + 450.f)
+		{
+			StopMovement(); // a preacher: stays with the others and preaches to whoever comes
+			LastMoveGoal = FVector(FLT_MAX);
+			return;
+		}
+		// To the near side of it, spread out a little by unit.
+		const FVector Out = FShamanSpace::HorizontalDirection(this, T->GetActorLocation(), Here);
+		const FVector Side = FVector::CrossProduct(FShamanSpace::GetUp(this, T->GetActorLocation()), Out);
+		const FVector Wall = T->GetActorLocation() + (Out + Side * FormationOffset.X * 0.6f).GetSafeNormal() * (B->GetFootprintRadius() + 110.f);
+		MoveToward(Wall, 60.f);
 		return;
 	}
 	case EFollowerOrder::Wander:

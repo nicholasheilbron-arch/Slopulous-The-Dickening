@@ -6,6 +6,7 @@
 #include "Game/ShamanGameMode.h"
 #include "Tribes/TribeSubsystem.h"
 #include "Tribes/ShamanPopulationSubsystem.h"
+#include "Tribes/ShamanRaidSubsystem.h"
 #include "TribeComponent.h"
 #include "Player/ShamanPlayerController.h"
 #include "Player/ShamanSelectionComponent.h"
@@ -21,6 +22,7 @@
 #include "EngineUtils.h"
 #include "Characters/ShamanStatusComponent.h"
 #include "Buildings/BuildingActor.h"
+#include "Game/ShamanGameData.h"
 #include "Buildings/ShamanConstructionSubsystem.h"
 
 void AShamanHUD::DrawLine(const FString& Text, float X, float Y, const FLinearColor& Color, float Scale, bool bCentered)
@@ -125,6 +127,18 @@ void AShamanHUD::DrawHUD()
 			Pop->OpenSpots() <= 0 ? TEXT("   no free housing: no births") : TEXT(""),
 			Pop->Hungry > 0 ? *FString::Printf(TEXT("   %d HUNGRY: not healing"), Pop->Hungry) : TEXT("")),
 			BX, BY + 38.f * UI, Pop->Hungry > 0 ? FLinearColor(1.f, 0.5f, 0.3f) : FLinearColor(0.8f, 0.95f, 0.75f), 0.8f * UI);
+
+	// Raid warning, in both modes, while raiders are close to something of the player's.
+	FVector RaidWhere;
+	int32 RaiderTribe = INDEX_NONE;
+	const UShamanRaidSubsystem* RaidSystem = UShamanRaidSubsystem::Get(this);
+	if (RaidSystem && RaidSystem->FindRaidOn(MyTribe, RaidWhere, RaiderTribe))
+	{
+		const FTribeDefinition* Raider = UShamanGameData::Get(this)->GetTribe(RaiderTribe);
+		DrawLine(FString::Printf(TEXT("RAID!  The %s is attacking your settlement"), Raider ? *Raider->DisplayName.ToString() : TEXT("enemy")),
+			SW * 0.5f, 112.f * UI, FLinearColor(1.f, 0.3f, 0.2f), 1.3f * UI, true);
+		DrawGroundCircle(RaidWhere, 350.f, FLinearColor(1.f, 0.2f, 0.1f, 0.8f), 3.f);
+	}
 
 	if (!S->Spells->SpellTable)
 		DrawLine(TEXT("No spell data loaded: import Content/Data/Spells.csv as a DataTable (row type SpellRow)"), SW * 0.5f, SH - 120.f * UI, FLinearColor(1.f, 0.3f, 0.3f), 1.f * UI, true);
@@ -250,7 +264,7 @@ void AShamanHUD::DrawControlOverlay(const AShamanPlayerController* PC, float SW,
 	DrawLine(bRTS ? TEXT("RTS MODE") : TEXT("SHAMAN MODE"), SW * 0.5f, 10.f * UI,
 		bRTS ? FLinearColor(1.f, 0.85f, 0.25f) : FLinearColor(0.55f, 0.85f, 1.f), 1.4f * UI, true);
 	DrawLine(bRTS
-		? TEXT("Enter: Shaman mode   LMB: select / drag box (Shift adds)   RMB: move (on Shaman / flag / your building: guard it; your site or damaged building: build / repair; your training hut: Braves train; your house: Braves move in; on a tree, stone, ore or bush: gather)   Spell panel: LMB select, RMB charge   WASD: pan   Q/E or MMB drag: rotate   Wheel: zoom   F: focus   Home: Shaman   Backspace: clear")
+		? TEXT("Enter: Shaman mode   LMB: select / drag box (Shift adds)   RMB: move (on Shaman / flag / your building: guard it; your site or damaged building: build / repair; your training hut: Braves train; your house: Braves move in; an enemy building: destroy it; on a tree, stone, ore or bush: gather)   Spell panel: LMB select, RMB charge   WASD: pan   Q/E or MMB drag: rotate   Wheel: zoom   F: focus   Home: Shaman   Backspace: clear")
 		: TEXT("Enter: RTS mode"), SW * 0.5f, 40.f * UI, FLinearColor(1.f, 1.f, 1.f, 0.65f), 0.7f * UI, true);
 	if (bRTS)
 		DrawLine(TEXT("B: build (B again: next)   G: guard Shaman   P: plant flag   Del: remove flag or site   C on a house: call residents out   Ctrl+RMB flags: patrol   Ctrl+Alt+RMB ground: patrol (double-click: guard spot)"),
@@ -623,6 +637,15 @@ void AShamanHUD::DrawOrderOverlay(const TArray<AShamanUnitBase*>& Units, const F
 				FLinearColor Col = Sel.GuardMarkerColor;
 				Col.A = 0.55f;
 				DrawGroundCircle(C, U->GetGuardRadius(), Col, 1.5f);
+			}
+		}
+		else if (const ABuildingActor* Attacked = U->GetOrder() == EFollowerOrder::AttackTarget ? Cast<ABuildingActor>(U->GetOrderTarget()) : nullptr)
+		{
+			const FVector C = Attacked->GetActorLocation();
+			if (!Rings.ContainsByPredicate([&C](const FVector& R) { return FVector::DistSquared(R, C) < 1.f; }))
+			{
+				Rings.Add(C);
+				DrawGroundCircle(C, Attacked->GetFootprintRadius() + 60.f, FLinearColor(1.f, 0.2f, 0.1f, 0.8f), 2.f);
 			}
 		}
 		else if (U->GetOrder() == EFollowerOrder::Patrol && U->GetPatrolPoints().Num() > 0)

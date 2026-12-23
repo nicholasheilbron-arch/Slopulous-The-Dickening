@@ -24,7 +24,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnBuildingEvent, ABuildingActor*, B
  * Slice 3 milestone 3.2: a building can be a construction site. A site has none of its row's effects (no housing,
  * no drop-off, no gathering point, no build zone, no rebirth) until it is finished; Braves bring it materials from the
  * stockpile and work on it (FUnitTaskExecutor, Task.Build). Every building has health: damage can destroy it and
- * Braves can repair it (Task.Repair). Damage comes in through ApplyBuildingDamage (Lightning; raids and
+ * Braves can repair it (Task.Repair). Damage comes in through ApplyBuildingDamage (Lightning, units;
  * terrain spells later), and Ignite sets a building on fire for a while.
  */
 UCLASS()
@@ -89,7 +89,7 @@ public:
 	UFUNCTION(BlueprintCallable) float GetHealth() const { return Health; }
 	UFUNCTION(BlueprintCallable) float GetMaxHealth() const { return FMath::Max(1.f, Row.MaxHealth); }
 	UFUNCTION(BlueprintCallable) bool NeedsRepair() const { return IsComplete() && Health < GetMaxHealth() - KINDA_SMALL_NUMBER; }
-	/** Damage from spells (and raids, Phase 4). Ignored while invulnerable. At 0 the building is destroyed. Returns
+	/** Damage from spells and attacking units. Ignored while invulnerable. At 0 the building is destroyed. Returns
 	 *  the damage taken. */
 	float ApplyBuildingDamage(float Amount, AActor* DamageSource);
 	/** Restores up to Amount health (finished buildings only). Returns what was restored. */

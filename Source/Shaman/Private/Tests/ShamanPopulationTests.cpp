@@ -401,15 +401,15 @@ bool FShamanPopulationWaterTest::RunTest(const FString& Parameters)
 {
 	FTribeTestWorld W;
 	TestEqual(TEXT("No terrain: unknown"), UShamanPopulationSubsystem::FindWaterDistance(W.World, FVector::ZeroVector, 5000.f), -1.f);
-	constexpr int32 GridN = 21;
+	constexpr int32 HousingGridN = 21;
 	FWorldLayout L; // 20 cells of 500: land, with sea from X = 2500 on
-	L.GridVertices = GridN;
+	L.GridVertices = HousingGridN;
 	L.CellSize = 500.f;
 	L.HalfSize = 5000.f;
 	L.MinHeight = -200.f;
 	L.MaxHeight = 100.f;
-	for (int32 X = 0; X < GridN; ++X)
-		for (int32 Y = 0; Y < GridN; ++Y) L.Heights.Add(-L.HalfSize + X * 500.f >= 2500.f ? -200.f : 100.f);
+	for (int32 X = 0; X < HousingGridN; ++X)
+		for (int32 Y = 0; Y < HousingGridN; ++Y) L.Heights.Add(-L.HalfSize + X * 500.f >= 2500.f ? -200.f : 100.f);
 	AShamanTerrainActor* T = W.World->SpawnActorDeferred<AShamanTerrainActor>(AShamanTerrainActor::StaticClass(), FTransform::Identity);
 	T->Build(L, nullptr);
 	T->FinishSpawning(FTransform::Identity);

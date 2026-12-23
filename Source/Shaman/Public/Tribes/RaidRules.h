@@ -52,7 +52,8 @@ struct SHAMAN_API FRaidConfig
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Raids", meta=(ClampMin="0", ClampMax="1")) float RetreatLosses = 0.5f;
 	/** Enemies this close to a building count as its defenders. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Raids", meta=(ClampMin="0")) float DefenderRadius = 1500.f;
-	/** The raided tribe is warned once a raider is this close to the target. */
+	/** The raided tribe is warned once a raider is this close to the target. A raid under way also turns on a circle that
+	 *  has become vulnerable within this distance. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Raids", meta=(ClampMin="0")) float WarningRadius = 4000.f;
 };
 
@@ -63,6 +64,7 @@ struct SHAMAN_API FRaidCandidate
 	float FromCentre = 0.f;  // distance to the centre of its own settlement
 	float FromRaiders = 0.f;
 	bool bHouse = false;
+	bool bCircle = false;    // a Reincarnation Circle: only a candidate while its Shaman is dead, and then the best one
 };
 
 /** The decisions, free of actors (Shaman.Raids.Rules). */
@@ -74,7 +76,7 @@ struct SHAMAN_API FRaidRules
 	static ERaidGoal PickGoal(const FRaidConfig& Config, float Roll01);
 	/** Lower = better: fewest defenders first, then far from the settlement's centre and close to the raiders. */
 	static float Score(const FRaidCandidate& Candidate);
-	/** Candidates worth attacking for Goal, best first (indices). Houses: all others follow after the houses. */
+	/** Candidates worth attacking for Goal, best first (indices). A circle always leads. Houses: all others follow after the houses. */
 	static TArray<int32> Rank(const TArray<FRaidCandidate>& Candidates, ERaidGoal Goal);
 	static bool ShouldRetreat(const FRaidConfig& Config, int32 Started, int32 Left);
 };

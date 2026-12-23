@@ -37,6 +37,8 @@ struct SHAMAN_API FShamanSavedTribe
 	UPROPERTY() bool bEliminated = false;
 	/** Seconds until the Shaman is reborn, or < 0 if the Shaman isn't waiting for rebirth. */
 	UPROPERTY() float RebirthRemaining = -1.f;
+	/** Population capacity when the Shaman died (version 9; 0 in older saves). */
+	UPROPERTY() int32 FullPopulation = 0;
 };
 
 /** A tribe's raid, or its rest between raids (Phase 4.2, version 8). Units and the target are record ids. */

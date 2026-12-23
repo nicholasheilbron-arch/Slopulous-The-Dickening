@@ -5,6 +5,7 @@
 #include "Tribes/TribeDefinitions.h"
 #include "Tribes/TribeTaskExecution.h"
 #include "Tribes/TribeMana.h"
+#include "World/ShamanSacredGround.h"
 #include "Tribes/TribeEconomy.h"
 #include "Buildings/ConstructionRules.h"
 #include "Characters/ShamanStatusComponent.h"
@@ -61,6 +62,8 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tribes") TArray<FTribeDefinition> Tribes;  // index = tribe id
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tribes") FReincarnationConfig Reincarnation;
+	/** Raising a Reincarnation Circle on sacred ground by prayer. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tribes") FConsecrationConfig Consecration;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tribes") FLinearColor WildmenColor = FLinearColor(0.55f, 0.42f, 0.28f, 1.f);
 	/** Phase 2.2: arrival radii and failure timeouts for executed tasks (move / move to actor / guard). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tribes|Tasks") FTribeTaskExecutionConfig TaskExecution;

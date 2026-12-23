@@ -6,6 +6,7 @@
 
 class ABuildingActor;
 class AResourceNode;
+class AShamanSacredGround;
 class AShamanUnitBase;
 class UTribeComponent;
 class UTribeMemberComponent;
@@ -16,7 +17,7 @@ class UTribeMemberComponent;
  * UShamanTrainingSubsystem (trainees). Nothing is free or instant for the computer.
  *
  * Every FSettlementAIConfig::DecisionSeconds, per tribe: read the world, keep one building going, train a spare Brave,
- * send the rest to gather what is short. When an enemy comes close, Braves drop their work and the unit AI fights.
+ * send the rest to gather what is short. A tribe that lost its circle prays for a new one first. When an enemy comes close, Braves drop their work and the unit AI fights.
  *
  * Nothing here is saved: the plan is worked out again from the world, so it carries on after a load.
  * Raids: UShamanRaidSubsystem. Territory and spell choice are later Phase 4 milestones.
@@ -68,6 +69,7 @@ private:
 		bool bGathering = false;
 		bool bBuilding = false;                // or repairing
 		bool bTraining = false;
+		bool bPraying = false;                 // at sacred ground, for a new Reincarnation Circle
 		bool bResident = false;                // lives in a house (UShamanPopulationSubsystem)
 		EResourceType Resource = EResourceType::Wood;
 		AActor* Target = nullptr;
@@ -91,6 +93,8 @@ private:
 	bool OrderGather(FSettlement& S, FWorker& Worker, AResourceNode* Node);
 	/** Sends free Braves, then gatherers, to Building until it has Wanted builders. */
 	void StaffBuilding(FSettlement& S, ABuildingActor* Building, int32 Wanted, TArray<FWorker>& Workers);
+	/** Without a circle everything else waits: every Brave that has room prays at the nearest sacred ground. */
+	void PrayForCircle(int32 TribeId, FSettlement& S, const FSettlementAIConfig& Config, TArray<FWorker>& Workers, TArray<FString>& Plan);
 	/** Sends Worker to live in the nearest house with room. */
 	bool SendHome(int32 TribeId, FSettlement& S, FWorker& Worker);
 	/** Worker moves out and is free. */

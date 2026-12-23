@@ -135,8 +135,13 @@ void ABuildingActor::RefreshVisuals()
 
 bool ABuildingActor::IsInvulnerable() const
 {
-	// Spec: Reincarnation Circles are permanent; enemy circles only become vulnerable once their Shaman is gone (Phase 4).
-	return Row.bInvulnerable || Row.bIsReincarnationSite;
+	// A Reincarnation Circle can only be harmed while its tribe's Shaman is dead (any tribe's).
+	if (Row.bIsReincarnationSite)
+	{
+		const UTribeSubsystem* Tribes = GetWorld() ? GetWorld()->GetSubsystem<UTribeSubsystem>() : nullptr;
+		return !Tribes || !Tribes->IsCircleVulnerable(TribeId);
+	}
+	return Row.bInvulnerable;
 }
 
 FVector ABuildingActor::GetRebirthLocation() const
@@ -276,6 +281,8 @@ float ABuildingActor::ApplyBuildingDamage(float Amount, AActor* DamageSource)
 		Health = 0.f;
 		UE_LOG(LogShaman, Log, TEXT("[Build] %s destroyed."), *GetName());
 		OnBuildingDestroyed.Broadcast(this);
+		if (IsReincarnationSite())
+			if (UTribeSubsystem* Tribes = GetWorld()->GetSubsystem<UTribeSubsystem>()) Tribes->NotifyCircleDestroyed(this);
 		Destroy(); // EndPlay unregisters it: capacity, anchors and build zone follow
 	}
 	return Taken;
@@ -294,6 +301,7 @@ float ABuildingActor::AddRepair(float Amount)
 bool ABuildingActor::Ignite(AActor* Source)
 {
 	const FBuildingFireConfig& Fire = UShamanGameData::Get(this)->BuildingFire;
+	if (Row.bIsReincarnationSite) return false; // stone: only blows break it
 	if (Fire.BurnSeconds <= 0.f || Health <= 0.f || IsInvulnerable() || IsPendingKillPending()) return false;
 	BurnTimeLeft = FMath::Max(BurnTimeLeft, Fire.BurnSeconds);
 	BurnSource = Source;
@@ -748,7 +756,9 @@ FText ABuildingActor::GetInteractionText(const AActor* Interactor) const
 			FText::FromString(Row.Cost.ToString()));
 	if (Row.bIsReincarnationSite && Tribes)
 	{
-		const float T = UTribeSubsystem::ComputeRebirthTime(UShamanGameData::Get(this)->Reincarnation, Tribes->GetFollowerCount(TribeId));
+		const float Left = Tribes->GetRebirthRemaining(TribeId); // she is dead: what is left of it
+		const float T = Left >= 0.f ? Left : UTribeSubsystem::ComputeRebirthTime(UShamanGameData::Get(this)->Reincarnation,
+			Tribes->GetFollowerCount(TribeId), Tribes->GetPopulationCapacity(TribeId));
 		return FText::Format(LOCTEXT("Circle", "{0}: rebirth in {1}s with {2} followers"), Row.DisplayName,
 			FText::AsNumber(FMath::RoundToInt(T)), FText::AsNumber(Tribes->GetFollowerCount(TribeId)));
 	}

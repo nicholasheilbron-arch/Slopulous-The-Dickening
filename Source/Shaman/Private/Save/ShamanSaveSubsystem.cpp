@@ -103,8 +103,8 @@ UShamanSaveGame* UShamanSaveSubsystem::CaptureWorld(FString* OutError)
 		Terrain->GetEditedHeights(Save->TerrainEditIndices, Save->TerrainEditHeights);
 
 	AActor* PlayerPawn = GetPlayerPawn();
-	if (const AShamanUnitBase* Shaman = Cast<AShamanUnitBase>(PlayerPawn))
-		if (!Shaman->IsAlive()) return Fail(TEXT("the Shaman is waiting to be reborn"));
+	if (const UTribeSubsystem* Tribes = W->GetSubsystem<UTribeSubsystem>())
+		if (Tribes->IsLevelLost()) return Fail(TEXT("your tribe is defeated")); // a dead Shaman can be saved, a lost level can't
 
 	// Pass 1: ids for everything that will be saved, so references between them can be written.
 	FShamanSaveContext Ctx;

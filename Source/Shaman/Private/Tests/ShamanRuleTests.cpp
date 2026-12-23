@@ -112,14 +112,15 @@ bool FShamanPopulationFormulasTest::RunTest(const FString& Parameters)
 	C->TemporaryModifier = 2.f; // e.g. Shaman-kill reward (Phase 4)
 	TestEqual(TEXT("Temporary modifier multiplies"), C->GetManaRegen(), 2.f * R20);
 
-	// Rebirth time = Clamp(Base / (1 + k * followers), Min, Max).
-	FReincarnationConfig RC; RC.BaseTime = 12.f; RC.PerFollowerModifier = 0.08f; RC.MinTime = 3.f; RC.MaxTime = 30.f;
-	const float T0 = UTribeSubsystem::ComputeRebirthTime(RC, 0);
-	const float T3 = UTribeSubsystem::ComputeRebirthTime(RC, 3);
-	const float T500 = UTribeSubsystem::ComputeRebirthTime(RC, 500);
-	TestEqual(TEXT("No followers = base time"), T0, 12.f);
-	TestTrue(TEXT("More followers = faster rebirth"), T3 < T0);
-	TestEqual(TEXT("Rebirth clamps at MinTime"), T500, 3.f);
+	// Rebirth (PM, Phase 4.3): 5 minutes with one follower, 30 s with a full population, each follower adding the same worship.
+	const FReincarnationConfig RC;
+	auto Time = [&RC](int32 Followers, int32 Full) { return UTribeSubsystem::ComputeRebirthTime(RC, Followers, Full); };
+	TestEqual(TEXT("One follower: 5 minutes"), Time(1, 20), 300.f, 0.01f);
+	TestEqual(TEXT("Full population: 30 s"), Time(20, 20), 30.f, 0.01f);
+	TestEqual(TEXT("Nobody: no slower than one"), Time(0, 20), 300.f, 0.01f);
+	TestEqual(TEXT("Over capacity: no faster than full"), Time(50, 20), 30.f, 0.01f);
+	TestTrue(TEXT("More followers = faster rebirth"), Time(3, 20) < Time(2, 20) && Time(10, 20) < Time(3, 20));
+	TestEqual(TEXT("Worship grows evenly"), 1.f / Time(11, 21), 0.5f * (1.f / 300.f + 1.f / 30.f), 1e-5f);
 	return true;
 }
 

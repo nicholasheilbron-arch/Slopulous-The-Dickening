@@ -12,6 +12,7 @@
 #include "Tribes/TribeTaskExecution.h"
 #include "Characters/ShamanUnitBase.h"
 #include "Characters/ShamanCharacter.h"
+#include "Characters/HealthComponent.h"
 #include "Buildings/ShamanConstructionSubsystem.h"
 #include "Buildings/ShamanTrainingSubsystem.h"
 #include "World/ResourceNode.h"
@@ -173,6 +174,20 @@ namespace ShamanSettlementTestsPrivate
 using namespace ShamanSettlementTestsPrivate;
 
 #define SHAMAN_SETTLEMENT_TEST(Class, Name) IMPLEMENT_SIMPLE_AUTOMATION_TEST(Class, Name, EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::ProductFilter)
+
+SHAMAN_SETTLEMENT_TEST(FShamanDefeatPlacementTest, "Shaman.Defeat.Placement") // here for the fixture's ground and rows
+bool FShamanDefeatPlacementTest::RunTest(const FString& Parameters)
+{
+	FSettlementFixture F(1);
+	const FVector Spot(0.f, 0.f, 10.f);
+	TestTrue(TEXT("The circle is in the way"), F.Construction->CheckPlacement(1, TEXT("Campfire"), Spot).Result == EPlacementResult::Blocked);
+	F.Shaman->Health->Kill(nullptr);
+	F.W.AdvanceTimers(0.01f);
+	F.W.Tribes->GetReincarnationCircle(1)->ApplyBuildingDamage(100000.f, nullptr);
+	TestTrue(TEXT("Now sacred ground is"), F.Construction->CheckPlacement(1, TEXT("Campfire"), Spot).Result == EPlacementResult::SacredGround);
+	TestTrue(TEXT("Beside it is fine"), F.Construction->CheckPlacement(1, TEXT("Campfire"), Spot + FVector(-700.f, 0.f, 0.f)).IsOk());
+	return true;
+}
 
 SHAMAN_SETTLEMENT_TEST(FShamanSettlementRulesTest, "Shaman.Settlement.Rules")
 bool FShamanSettlementRulesTest::RunTest(const FString& Parameters)

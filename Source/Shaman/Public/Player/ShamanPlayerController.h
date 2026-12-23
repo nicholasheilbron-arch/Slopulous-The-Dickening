@@ -11,6 +11,7 @@ class AShamanUnitBase;
 class AShamanGuardFlag;
 class AResourceNode;
 class ABuildingActor;
+class AShamanSacredGround;
 class UShamanSelectionComponent;
 class UInputComponent;
 class UEnhancedInputComponent;
@@ -139,6 +140,7 @@ public:
 	/** The selected Braves go to live in House, as far as there is room (population growth). Returns how many. */
 	int32 CommandLiveIn(const TArray<AShamanUnitBase*>& Units, ABuildingActor* House);
 	/** RMB on an enemy building: the selected followers go and destroy it (the Shaman attacks for herself). 0 = it can't be harmed. */
+	int32 CommandPray(const TArray<AShamanUnitBase*>& Units, AShamanSacredGround* Ground);
 	int32 CommandAttack(const TArray<AShamanUnitBase*>& Units, ABuildingActor* Building);
 	/** Everybody who lives in House comes out, is selected and waits for orders. Returns how many. */
 	int32 CommandCallOut(ABuildingActor* House);
@@ -183,6 +185,7 @@ protected:
 	/** One of the player's buildings under a screen position (Visibility trace). */
 	AActor* PickOwnBuilding(const FVector2D& ScreenPos) const;
 	/** The building under the cursor, whoever owns it. */
+	AShamanSacredGround* PickSacredGround(const FVector2D& ScreenPos) const;
 	ABuildingActor* PickBuilding(const FVector2D& ScreenPos) const;
 	/** A resource node under a screen position (Visibility trace). */
 	AResourceNode* PickResourceNode(const FVector2D& ScreenPos) const;

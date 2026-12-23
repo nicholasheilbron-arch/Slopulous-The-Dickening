@@ -58,8 +58,8 @@ bool FShamanFollowerCountOnDeathTest::RunTest(const FString& Parameters)
 	Braves[2]->Health->Kill(nullptr); // e.g. drowned
 	Check(4, TEXT("After 2 deaths"));
 	TestEqual(TEXT("Rebirth time uses the live count"),
-		UTribeSubsystem::ComputeRebirthTime(W.Data->Reincarnation, W.Tribes->GetFollowerCount(0)),
-		UTribeSubsystem::ComputeRebirthTime(W.Data->Reincarnation, 4));
+		UTribeSubsystem::ComputeRebirthTime(W.Data->Reincarnation, W.Tribes->GetFollowerCount(0), 10),
+		UTribeSubsystem::ComputeRebirthTime(W.Data->Reincarnation, 4, 10));
 	Braves[1]->Destroy(); // corpse removal changes nothing
 	Check(4, TEXT("After a corpse is removed"));
 	return true;
@@ -86,7 +86,7 @@ bool FShamanTribeEliminationTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("With followers: not eliminated"), W.Tribes->IsTribeEliminated(1));
 		TestTrue(TEXT("With followers: rebirth scheduled"), W.Tribes->GetRebirthRemaining(1) > 0.f);
 		TestTrue(TEXT("With followers: circle stands"), IsValid(EnemyCircle) && !EnemyCircle->IsPendingKillPending());
-		W.AdvanceTimers(60.f);
+		W.AdvanceTimers(301.f);
 		TestTrue(TEXT("Enemy Shaman reincarnated"), Enemy->IsAlive());
 
 		// 2) Its last follower dies, then the Shaman dies with 0 followers: circle destroyed, tribe eliminated, level won.
@@ -99,17 +99,17 @@ bool FShamanTribeEliminationTest::RunTest(const FString& Parameters)
 		TestNull(TEXT("0 followers: no circle left for the tribe"), W.Tribes->GetReincarnationCircle(1));
 		TestEqual(TEXT("0 followers: no rebirth scheduled"), W.Tribes->GetRebirthRemaining(1), -1.f);
 		TestTrue(TEXT("Last enemy tribe eliminated: level won"), W.Tribes->IsLevelWon());
-		W.AdvanceTimers(60.f);
+		W.AdvanceTimers(301.f);
 		TestFalse(TEXT("Eliminated Shaman never comes back"), Enemy->IsAlive());
 
 		// 3) The player's Shaman dies with 0 followers: player circle untouched, normal reincarnation.
 		TestEqual(TEXT("Player has 0 followers"), W.Tribes->GetFollowerCount(0), 0);
 		Player->Health->Kill(nullptr);
 		W.AdvanceTimers(0.01f);
-		TestFalse(TEXT("Player tribe never eliminated by this rule"), W.Tribes->IsTribeEliminated(0));
+		TestFalse(TEXT("Player tribe not beaten while its circle stands"), W.Tribes->IsTribeEliminated(0));
 		TestTrue(TEXT("Player circle stands"), IsValid(PlayerCircle) && !PlayerCircle->IsPendingKillPending());
 		TestTrue(TEXT("Player rebirth scheduled"), W.Tribes->GetRebirthRemaining(0) > 0.f);
-		W.AdvanceTimers(60.f);
+		W.AdvanceTimers(301.f);
 		TestTrue(TEXT("Player reincarnated"), Player->IsAlive());
 	}
 	{

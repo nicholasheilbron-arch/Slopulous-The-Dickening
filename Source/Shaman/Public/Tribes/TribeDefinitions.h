@@ -22,15 +22,19 @@ struct SHAMAN_API FTribeDefinition
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FRaidConfig Raids;
 };
 
-/** RebirthTime = Clamp(BaseTime / (1 + PerFollowerModifier * Followers), MinTime, MaxTime). */
+/**
+ * How long a dead Shaman is gone: the same rule for every tribe. Her followers' worship brings her back, each adding the same
+ * amount: SlowestSeconds with one follower, FastestSeconds with a full population. It is counted as she waits, so followers
+ * lost meanwhile slow it down.
+ */
 USTRUCT(BlueprintType)
 struct SHAMAN_API FReincarnationConfig
 {
 	GENERATED_BODY()
-	UPROPERTY(EditAnywhere, BlueprintReadOnly) float BaseTime = 12.f;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly) float PerFollowerModifier = 0.08f;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MinTime = 3.f;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MaxTime = 30.f;
-	/** Phase 1: enemy Shamans also reincarnate. Phase 4 turns this off and makes enemy circles destructible. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bEnemyShamansReincarnate = true;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="1")) float SlowestSeconds = 300.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="1")) float FastestSeconds = 30.f;
+
+	/** Shaman-kill reward: the tribe that killed an enemy Shaman makes this many times its mana, for this long. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="1")) float KillManaMultiplier = 2.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float KillManaSeconds = 60.f;
 };

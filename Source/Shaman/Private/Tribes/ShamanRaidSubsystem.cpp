@@ -195,6 +195,14 @@ void UShamanRaidSubsystem::Step(int32 TribeId, FRaid& R, const FRaidConfig& Conf
 	}
 
 	if (Clock >= R.PhaseUntil) { EndRaid(TribeId, R, &Config, TEXT("took too long")); return; }
+	const ABuildingActor* Present = Cast<ABuildingActor>(R.Target.Get());
+	if (!Present || !Present->IsReincarnationSite() || !IsTargetValid(TribeId, Present))
+		if (ABuildingActor* Circle = FindOpenCircle(TribeId, R, Config))
+		{
+			UE_LOG(LogShaman, Log, TEXT("[Raid] tribe %d turns on the circle %s: its Shaman is dead."), TribeId, *Circle->GetName());
+			R.Target = Circle;
+			R.TargetTribe = Circle->GetTribeId();
+		}
 	if (!IsTargetValid(TribeId, R.Target.Get()))
 	{
 		// Destroyed (or killed), by whomever: that one is done.
@@ -231,6 +239,7 @@ void UShamanRaidSubsystem::TryLaunch(int32 TribeId, FRaid& R, const FRaidConfig&
 	const UTribeSubsystem* Tribes = GetWorld()->GetSubsystem<UTribeSubsystem>();
 	const UShamanSettlementAISubsystem* Settlement = UShamanSettlementAISubsystem::Get(this);
 	FVector Anchor;
+	if (Tribes->IsShamanless(TribeId)) return; // everybody is needed to protect the circle, or the prayer for one
 	if (!Tribes->GetSettlementAnchor(TribeId, Anchor) || (Settlement && Settlement->IsAlarmed(TribeId))) return;
 	TArray<AShamanUnitBase*> Free;
 	int32 Army = 0;
@@ -352,12 +361,29 @@ AActor* UShamanRaidSubsystem::PickTarget(int32 TribeId, ERaidGoal Goal, const FV
 			C.FromCentre = bCentre ? FShamanSpace::HorizontalDistance(this, Centre, Where) : 0.f;
 			C.FromRaiders = FShamanSpace::HorizontalDistance(this, From, Where);
 			C.bHouse = B->IsHouse();
+			C.bCircle = B->IsReincarnationSite();
 			Buildings.Add(B);
 		}
 	}
 	const TArray<int32> Order = FRaidRules::Rank(Candidates, Goal);
 	for (int32 I = 0; I < FMath::Min(Order.Num(), ShamanRaids::MaxReachChecks); ++I)
 		if (CanReach(From, Buildings[Order[I]])) return Buildings[Order[I]];
+	return nullptr;
+}
+
+ABuildingActor* UShamanRaidSubsystem::FindOpenCircle(int32 TribeId, const FRaid& R, const FRaidConfig& Config) const
+{
+	const UTribeSubsystem* Tribes = GetWorld()->GetSubsystem<UTribeSubsystem>();
+	for (int32 Id = 0; Id < Tribes->GetNumTribes(); ++Id)
+	{
+		if (!FShamanTargetRules::AreHostile(TribeId, Id) || !Tribes->IsCircleVulnerable(Id)) continue;
+		const FVector From = GetCentre(R);
+		for (ABuildingActor* B : Tribes->GetBuildings(Id))
+			if (B->IsReincarnationSite() && IsTargetValid(TribeId, B)
+				&& FShamanSpace::HorizontalDistance(this, From, B->GetActorLocation()) <= Config.WarningRadius
+				&& R.Raiders.ContainsByPredicate([B](const TWeakObjectPtr<AShamanUnitBase>& U) { return U->CanDamageBuilding(B); })
+				&& CanReach(From, B)) return B;
+	}
 	return nullptr;
 }
 

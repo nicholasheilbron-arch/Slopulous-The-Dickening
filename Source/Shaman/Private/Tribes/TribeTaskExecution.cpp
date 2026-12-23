@@ -10,6 +10,7 @@
 #include "Buildings/BuildingActor.h"
 #include "Characters/ShamanUnitBase.h"
 #include "World/ResourceNode.h"
+#include "World/ShamanSacredGround.h"
 #include "EngineUtils.h"
 #include "GameFramework/Actor.h"
 #include "Engine/World.h"
@@ -33,6 +34,8 @@ ETaskExecKind FTribeTaskExecutionRules::KindOf(const FGameplayTag& Type)
 	if (Train.IsValid() && Type == Train) return ETaskExecKind::Train;
 	static const FGameplayTag LiveIn = FGameplayTag::RequestGameplayTag(TEXT("Task.LiveIn"), false);
 	if (LiveIn.IsValid() && Type == LiveIn) return ETaskExecKind::LiveIn;
+	static const FGameplayTag Pray = FGameplayTag::RequestGameplayTag(TEXT("Task.Pray"), false);
+	if (Pray.IsValid() && Type == Pray) return ETaskExecKind::Pray;
 	EResourceType Res;
 	if (FGatherRules::ResourceOfTag(Type, Res)) return ETaskExecKind::Gather;
 	return ETaskExecKind::None;
@@ -64,6 +67,11 @@ bool FTribeTaskExecutionRules::HasValidTarget(const FTribeTask& Task, ETaskExecK
 	{
 		const ABuildingActor* B = Cast<ABuildingActor>(Task.TargetActor.Get());
 		return B && !B->IsPendingKillPending();
+	}
+	case ETaskExecKind::Pray:
+	{
+		const AShamanSacredGround* G = Cast<AShamanSacredGround>(Task.TargetActor.Get());
+		return G && !G->IsPendingKillPending();
 	}
 	default:
 		return false;
@@ -160,6 +168,7 @@ const TCHAR* FTribeTaskExecutionRules::KindName(ETaskExecKind Kind)
 	case ETaskExecKind::Repair:         return TEXT("Repair");
 	case ETaskExecKind::Train:          return TEXT("Train");
 	case ETaskExecKind::LiveIn:         return TEXT("LiveIn");
+	case ETaskExecKind::Pray:           return TEXT("Pray");
 	default:                            return TEXT("None");
 	}
 }
@@ -371,6 +380,20 @@ void FUnitTaskExecutor::Begin(int32 InTaskId)
 		if (HasControl()) Update(Progress.StartTime);
 		return;
 	}
+	if (Kind == ETaskExecKind::Pray)
+	{
+		SacredGround = Cast<AShamanSacredGround>(T->TargetActor.Get());
+		bPraying = false;
+		if (!SacredGround.IsValid() || !SacredGround->AddPrayer(M))
+		{
+			Finish(ETribeTaskState::Failed, SacredGround.IsValid() ? SacredGround->CheckPrayer(M) : FName(TEXT("InvalidTarget")), ETaskMoveResult::InvalidTarget);
+			return;
+		}
+		Goal = SacredGround->GetPrayerSpot(M);
+		Mover->StopTaskMove();
+		Update(Progress.StartTime);
+		return;
+	}
 	if (!ResolveGoal(*T, Goal))
 	{
 		Finish(ETribeTaskState::Failed, TEXT("InvalidTarget"), ETaskMoveResult::InvalidTarget);
@@ -428,6 +451,11 @@ void FUnitTaskExecutor::Update(double Now)
 	if (Kind == ETaskExecKind::LiveIn)
 	{
 		UpdateLiveIn(Now);
+		return;
+	}
+	if (Kind == ETaskExecKind::Pray)
+	{
+		UpdatePray(Now);
 		return;
 	}
 
@@ -531,6 +559,10 @@ void FUnitTaskExecutor::Disrupt(double Now)
 		if (ResidentPhase == EResidentPhase::Harvesting) { ReleaseNodeSlot(); EnterResidentPhase(EResidentPhase::ToNode, Now); }
 		LastWorkTime = -1.0; // no work done from afar
 		break;
+	case ETaskExecKind::Pray:
+		bPraying = false;
+		LastWorkTime = -1.0;
+		break;
 	default:
 		break;
 	}
@@ -576,6 +608,7 @@ void FUnitTaskExecutor::Release(bool bStopMovement)
 	ReleaseBuild();    // a builder that stops gives back its reservation, its load and its place (needs TaskTribe)
 	ReleaseTrain();    // a trainee that stops leaves the line, or the building with its materials refunded
 	ReleaseLiveIn();   // a resident that stops moves out
+	ReleasePray();
 	GatherGoalActor = nullptr;
 	TaskId = INDEX_NONE;
 	TaskTribe = nullptr;
@@ -1148,6 +1181,50 @@ void FUnitTaskExecutor::ReleaseTrain()
 	TrainBuilding = nullptr;
 	TrainedUnitId = NAME_None;
 	bInTrainingQueue = false;
+}
+
+// ---- Pray (Phase 4.3) ---------------------------------------------------------------------------------------------------
+
+void FUnitTaskExecutor::UpdatePray(double Now)
+{
+	UTribeMemberComponent* M = Member.Get();
+	AShamanSacredGround* Ground = SacredGround.Get();
+	if (!Ground || Ground->IsPendingKillPending())
+	{
+		// A circle rose here: ours (done) or another tribe's.
+		const UTribeSubsystem* Tribes = M->GetWorld()->GetSubsystem<UTribeSubsystem>();
+		bool bOurs = false;
+		if (Tribes)
+			for (const ABuildingActor* B : Tribes->GetBuildings(M->TribeId))
+				bOurs |= B->IsReincarnationSite() && FShamanSpace::HorizontalDistance(M, B->GetActorLocation(), Goal) < 1000.f;
+		if (bOurs) Finish(ETribeTaskState::Completed, NAME_None, ETaskMoveResult::Arrived);
+		else Finish(ETribeTaskState::Failed, TEXT("TargetLost"), ETaskMoveResult::TargetLost);
+		return;
+	}
+	const float Dist = FShamanSpace::HorizontalDistance(M, M->GetOwner()->GetActorLocation(), Goal);
+	if (!bPraying || Dist > Acceptance * 2.f) // on the way, or pushed off its place
+	{
+		if (bPraying) { bPraying = false; Progress.Reset(Now); }
+		LastWorkTime = -1.0;
+		M->SetTaskActivity(EUnitSimState::Moving);
+		bool bFailed = false;
+		if (!WalkLeg(nullptr, Goal, Acceptance, Now, bFailed)) return;
+		bPraying = true;
+		LastResult = ETaskMoveResult::OnStation;
+	}
+	Progress.LastProgressTime = Now;
+	M->SetTaskActivity(EUnitSimState::Working);
+	const float Dt = LastWorkTime >= 0.0 ? (float)FMath::Max(0.0, Now - LastWorkTime) : 0.f;
+	LastWorkTime = Now;
+	if (Ground->Pray(M->TribeId, Dt)) Finish(ETribeTaskState::Completed, NAME_None, ETaskMoveResult::Arrived);
+}
+
+void FUnitTaskExecutor::ReleasePray()
+{
+	if (AShamanSacredGround* Ground = SacredGround.Get()) Ground->RemovePrayer(Member.Get());
+	if (SacredGround.IsValid() || bPraying) LastWorkTime = -1.0;
+	SacredGround = nullptr;
+	bPraying = false;
 }
 
 // ---- Living in a house (population growth) ---------------------------------------------------------------------------

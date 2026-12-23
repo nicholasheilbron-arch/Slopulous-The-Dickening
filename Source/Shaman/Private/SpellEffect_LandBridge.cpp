@@ -3,6 +3,7 @@
 #include "World/ShamanTerrainActor.h"
 #include "World/ResourceNode.h"
 #include "World/ShamanGuardFlag.h"
+#include "World/ShamanSacredGround.h"
 #include "Buildings/BuildingActor.h"
 #include "Terrain/ShamanTerrainSubsystem.h"
 #include "Core/ShamanVisuals.h"
@@ -44,6 +45,8 @@ FSpellEffectResult USpellEffect_LandBridge::Execute(const FSpellEffectContext& C
 	TArray<FTerrainKeepDisc> Keep;
 	for (TActorIterator<ABuildingActor> It(World); It; ++It)
 		if (IsValid(*It)) Keep.Add({ FVector2D(It->GetActorLocation()), It->GetFootprintRadius() + BuildingMargin });
+	for (TActorIterator<AShamanSacredGround> It(World); It; ++It) // as the circle that stood there
+		if (IsValid(*It)) Keep.Add({ FVector2D(It->GetActorLocation()), It->Radius + BuildingMargin });
 
 	FBox Bounds;
 	const int32 Changed = Terrain->ApplyLandBridge(Shape, Keep, Bounds);

@@ -380,7 +380,7 @@ void AShamanGameMode::DrawDebug() const
 				const FString Txt = FString::Printf(TEXT("Tribe %d circle | Shaman %s | followers %d | rebirth time %.1fs"), Id,
 					!S ? TEXT("none") : S->IsAlive() ? TEXT("alive") : *FString::Printf(TEXT("reborn in %.1fs"), R),
 					Tribes->GetFollowerCount(Id),
-					UTribeSubsystem::ComputeRebirthTime(ActiveData->Reincarnation, Tribes->GetFollowerCount(Id)));
+					UTribeSubsystem::ComputeRebirthTime(ActiveData->Reincarnation, Tribes->GetFollowerCount(Id), Tribes->GetPopulationCapacity(Id)));
 				DrawDebugString(W, Circle->GetActorLocation() + FVector(0, 0, 300.f), Txt, nullptr, Tribes->GetTribeColor(Id).ToFColor(true), 0.f, true);
 			}
 }
@@ -436,7 +436,8 @@ void AShamanGameMode::ShamanTribeReport()
 		FString Msg = FString::Printf(TEXT("Tribe %d (%s): followers %d, living members %d, available workers %d, open tasks %d, buildings %d, settlement %s%s"),
 			Id, *Tribes->GetFactionTag(Id).ToString(), Tribes->GetFollowerCount(Id), Tribes->GetLivingMemberCount(Id), Tribes->GetAvailableWorkerCount(Id),
 			TC ? TC->GetOpenTaskCount() : 0, Tribes->GetBuildings(Id).Num(), bAnchor ? TEXT("yes") : TEXT("none"),
-			Tribes->IsTribeEliminated(Id) ? TEXT(", ELIMINATED") : TEXT(""));
+			Tribes->IsTribeEliminated(Id) ? TEXT(", ELIMINATED") : !Tribes->IsShamanless(Id) ? TEXT("")
+				: Tribes->GetReincarnationCircle(Id) ? *FString::Printf(TEXT(", Shaman dead (back in %.0f s)"), Tribes->GetRebirthRemaining(Id)) : TEXT(", Shaman dead, NO CIRCLE"));
 		if (const UShamanSettlementAISubsystem* Settlement = UShamanSettlementAISubsystem::Get(this))
 			if (Settlement->RunsTribe(Id)) Msg += TEXT("\n    ") + Settlement->Describe(Id);
 		if (const UShamanRaidSubsystem* RaidSystem = UShamanRaidSubsystem::Get(this))

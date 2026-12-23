@@ -63,7 +63,7 @@ FTribeManaBreakdown USpellComponent::ComputeTribeMana() const
 	B.bShamanAlive = Self && Self->IsAlive();
 	if (B.bShamanAlive) B.PerMinute += FTribeManaRules::RatePerMinute(true, EUnitRole::Shaman, EUnitSimState::Idle, true, ManaConfig);
 	const UTribeComponent* Tribe = GetOwner() ? GetOwner()->FindComponentByClass<UTribeComponent>() : nullptr;
-	if (!Tribe) return B;
+	if (!Tribe) { B.PerMinute *= GetManaBonus(); return B; }
 	for (const UTribeMemberComponent* M : Tribe->GetFollowers())
 	{
 		if (!M || M->GetOwner() == GetOwner()) continue; // the Shaman is counted above
@@ -75,18 +75,27 @@ FTribeManaBreakdown USpellComponent::ComputeTribeMana() const
 		B.Moving += Activity == ETribeManaActivity::Moving ? 1 : 0;
 		B.Idle += Activity == ETribeManaActivity::Idle ? 1 : 0;
 	}
+	B.PerMinute *= GetManaBonus();
 	return B;
 }
 
 float USpellComponent::GetManaRegen() const
 {
 	if (bTribeManaGeneration) return GetManaBreakdown().PerMinute / 60.f; // Populous: only living members make mana
-	return BaseRegen * (1.f + RegenPerFollower * FollowerCount) * TemporaryModifier;
+	return BaseRegen * (1.f + RegenPerFollower * FollowerCount) * TemporaryModifier * GetManaBonus();
+}
+
+void USpellComponent::GrantManaBonus(float Multiplier, float Seconds)
+{
+	if (Multiplier <= 1.f || Seconds <= 0.f) return;
+	ManaBonus = Multiplier;
+	ManaBonusLeft = FMath::Max(ManaBonusLeft, Seconds);
 }
 
 void USpellComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* F)
 {
 	Super::TickComponent(DeltaTime, TickType, F);
+	AdvanceManaBonus(DeltaTime);
 	if (!bUseChargeEconomy)
 	{
 		Mana = FMath::Min(MaxMana, Mana + GetManaRegen() * DeltaTime); // Phase 1 rule, unchanged
@@ -495,6 +504,8 @@ void USpellComponent::SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx)
 		CooldownEnd.Reset();
 		for (const TPair<FName, float>& P : Left) CooldownEnd.Add(P.Key, Now + P.Value);
 	}
+	if (Ctx.Version >= 9) { Ar << ManaBonus; Ar << ManaBonusLeft; }
+	else ManaBonusLeft = 0.f;
 }
 
 void USpellComponent::PostLoadSaveState(const FShamanSaveContext& Ctx)

@@ -38,6 +38,7 @@
 #include "Buildings/BuildingActor.h"
 #include "Game/ShamanGameData.h"
 #include "World/ResourceNode.h"
+#include "World/ShamanSacredGround.h"
 #include "Tribes/TribeEconomy.h"
 
 static TAutoConsoleVariable<int32> CVarShamanDebugSelection(
@@ -602,6 +603,9 @@ void AShamanPlayerController::OnCommandPressed()
 	// An enemy building: destroy it. One that can't be harmed: walk there, as before.
 	if (ABuildingActor* Enemy = PickBuilding(Mouse))
 		if (CommandAttack(Units, Enemy) > 0) return;
+	// Sacred ground: Braves pray for a circle there. Without Braves in the selection: walk there.
+	if (AShamanSacredGround* Sacred = PickSacredGround(Mouse))
+		if (CommandPray(Units, Sacred) > 0) return;
 	if (AResourceNode* Node = PickResourceNode(Mouse)) { CommandGather(Units, Node); return; }
 	FVector Ground;
 	if (!GetGroundUnderScreen(Mouse, Ground))
@@ -1007,6 +1011,16 @@ AActor* AShamanPlayerController::PickOwnBuilding(const FVector2D& ScreenPos) con
 	return (B && B->GetTribeId() == GetPlayerTribe()) ? B : nullptr;
 }
 
+AShamanSacredGround* AShamanPlayerController::PickSacredGround(const FVector2D& ScreenPos) const
+{
+	FVector Origin, Dir;
+	if (!DeprojectScreenPositionToWorld(ScreenPos.X, ScreenPos.Y, Origin, Dir)) return nullptr;
+	FHitResult Hit;
+	FCollisionQueryParams Params(TEXT("ShamanRTSPickSacredGround"), true, GetPawn());
+	if (!GetWorld()->LineTraceSingleByChannel(Hit, Origin, Origin + Dir * 500000.f, ECC_Visibility, Params)) return nullptr;
+	return Cast<AShamanSacredGround>(Hit.GetActor());
+}
+
 ABuildingActor* AShamanPlayerController::PickBuilding(const FVector2D& ScreenPos) const
 {
 	FVector Origin, Dir;
@@ -1157,6 +1171,23 @@ int32 AShamanPlayerController::CommandLiveIn(const TArray<AShamanUnitBase*>& Uni
 		if (FShamanSelectionRules::IsSelectable(U, GetPlayerTribe()) && !U->IsShaman() && U->TribeMember) Members.Add(U->TribeMember);
 	const int32 N = Population->AssignHome(House, Members, TEXT("PlayerCommand"));
 	if (N > 0) MarkCommand(House->GetActorLocation(), false);
+	return N;
+}
+
+int32 AShamanPlayerController::CommandPray(const TArray<AShamanUnitBase*>& Units, AShamanSacredGround* Ground)
+{
+	RefreshPlayerTribe();
+	if (!Ground || Ground->IsPendingKillPending()) return 0;
+	TArray<UTribeMemberComponent*> Members;
+	for (AShamanUnitBase* U : Units)
+		if (FShamanSelectionRules::IsSelectable(U, GetPlayerTribe()) && !U->IsShaman() && U->TribeMember) Members.Add(U->TribeMember);
+	const int32 N = Ground->SendToPray(Members, TEXT("PlayerCommand"));
+	if (N == 0) return 0;
+	// Afterwards they wait beside the circle.
+	for (AShamanUnitBase* U : Units)
+		if (U && U->TribeMember && Members.Contains(U->TribeMember) && U->TribeMember->HasTask() && Ground->IsPraying(U->TribeMember))
+			U->SetOrder(EFollowerOrder::HoldPosition, Ground->GetPrayerSpot(U->TribeMember));
+	MarkCommand(Ground->GetActorLocation(), false);
 	return N;
 }
 

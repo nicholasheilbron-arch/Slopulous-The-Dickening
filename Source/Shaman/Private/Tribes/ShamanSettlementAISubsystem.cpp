@@ -10,6 +10,7 @@
 #include "Game/ShamanGameData.h"
 #include "Terrain/ShamanSpace.h"
 #include "World/ResourceNode.h"
+#include "World/ShamanSacredGround.h"
 #include "Core/ShamanLog.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -194,7 +195,8 @@ void UShamanSettlementAISubsystem::CollectWorkers(int32 TribeId, const FSettleme
 				W.Target = T->TargetActor.Get();
 				W.bGathering = FGatherRules::ResourceOfTag(T->Type, W.Resource);
 				W.bBuilding = !W.bGathering && ShamanSettlementAI::IsBuildTag(T->Type);
-				W.bTraining = !W.bGathering && !W.bBuilding;
+				W.bPraying = T->Type == FGameplayTag::RequestGameplayTag(TEXT("Task.Pray"), false);
+				W.bTraining = !W.bGathering && !W.bBuilding && !W.bPraying;
 			}
 		}
 		else
@@ -354,6 +356,42 @@ void UShamanSettlementAISubsystem::StaffBuilding(FSettlement& S, ABuildingActor*
 		}
 }
 
+void UShamanSettlementAISubsystem::PrayForCircle(int32 TribeId, FSettlement& S, const FSettlementAIConfig& Config,
+	TArray<FWorker>& Workers, TArray<FString>& Plan)
+{
+	TArray<AShamanUnitBase*> Hostiles;
+	CollectHostiles(TribeId, Hostiles);
+	FVector From = Workers[0].Unit->GetActorLocation();
+	GetWorld()->GetSubsystem<UTribeSubsystem>()->GetSettlementAnchor(TribeId, From);
+	AShamanSacredGround* Ground = nullptr;
+	float Best = TNumericLimits<float>::Max();
+	bool bHeld = false; // by an enemy
+	for (TActorIterator<AShamanSacredGround> It(GetWorld()); It; ++It)
+	{
+		if (It->IsPendingKillPending() || IsAvoided(S, *It)) continue;
+		if (IsHostileNear(Hostiles, It->GetActorLocation(), It->Radius, Config)) { bHeld = true; continue; }
+		const float D = FShamanSpace::HorizontalDistance(this, From, It->GetActorLocation());
+		if (D < Best) { Best = D; Ground = *It; }
+	}
+	if (!Ground)
+	{
+		Plan.Add(bHeld ? TEXT("no circle: the enemy holds the sacred ground") : TEXT("no circle and no sacred ground"));
+		return;
+	}
+	for (FWorker& W : Workers)
+	{
+		if (W.bPraying || W.bTraining || !Ground->CheckPrayer(W.Member).IsNone()) continue;
+		if (W.bResident) CallFromHome(S, W);
+		else if ((W.bGathering || W.bBuilding) && Release(S, W.Member, TEXT("Prays"))) W.bFree = true;
+		if (!W.bFree || Ground->SendToPray({ W.Member }, TaskSource) == 0) continue;
+		NoteOrder(S, W.Member, Ground);
+		W.bFree = W.bGathering = W.bBuilding = false;
+		W.Target = Ground;
+		W.bPraying = true;
+	}
+	Plan.Add(FString::Printf(TEXT("%d praying for a circle (%.0f%%)"), Ground->GetPrayerCount(TribeId), Ground->GetProgress01() * 100.f));
+}
+
 // ---- The plan -----------------------------------------------------------------------------------------------------------
 
 void UShamanSettlementAISubsystem::Decide(int32 TribeId, FSettlement& S, const FSettlementAIConfig& Config)
@@ -394,6 +432,9 @@ void UShamanSettlementAISubsystem::Decide(int32 TribeId, FSettlement& S, const F
 	};
 	TArray<FString> Plan;
 	AddDemand(FResourceCost(0, 0, 0, FMath::CeilToInt(Tribes->GetFollowerCount(TribeId) * Config.MealFoodPerFollower))); // meals come first
+
+	// Before anything else: a circle for the Shaman to return to.
+	if (!Tribes->GetReincarnationCircle(TribeId)) PrayForCircle(TribeId, S, Config, Workers, Plan);
 
 	// 0. Some Braves live in the houses: without them nobody is born.
 	int32 HousingSpots = 0, Residents = 0;

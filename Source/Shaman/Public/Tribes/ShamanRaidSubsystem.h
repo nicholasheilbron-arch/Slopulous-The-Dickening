@@ -83,6 +83,8 @@ private:
 	bool IsTargetValid(int32 TribeId, const AActor* Target) const;
 	/** Best target the raiders standing at From can reach, or null. */
 	AActor* PickTarget(int32 TribeId, ERaidGoal Goal, const FVector& From, const FRaidConfig& Config) const;
+	/** A circle near the raid whose Shaman is dead, if the raiders can damage it: the chance not to miss. */
+	ABuildingActor* FindOpenCircle(int32 TribeId, const FRaid& R, const FRaidConfig& Config) const;
 	bool CanReach(const FVector& From, const AActor* Target) const;
 	void PruneRaiders(int32 TribeId, FRaid& R) const;
 	FVector GetCentre(const FRaid& R) const;

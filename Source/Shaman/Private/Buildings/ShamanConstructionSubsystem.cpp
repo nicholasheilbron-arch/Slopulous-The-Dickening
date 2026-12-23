@@ -11,6 +11,7 @@
 #include "Engine/DataTable.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "World/ShamanSacredGround.h"
 #include "GameplayTagContainer.h"
 
 UShamanConstructionSubsystem* UShamanConstructionSubsystem::Get(const UObject* WorldContext)
@@ -117,6 +118,7 @@ FPlacementCheck UShamanConstructionSubsystem::CheckPlacement(int32 TribeId, FNam
 	}
 	Out.SlopeDegrees = Slope;
 	Out.Result = FConstructionRules::Evaluate(Row->bPlayerBuildable, bFootprintGround, bInZone, bWater, Slope, bBlocked, Config);
+	if (Out.IsOk() && AShamanSacredGround::IsOnSacredGround(GetWorld(), Ground, Out.FootprintRadius)) Out.Result = EPlacementResult::SacredGround;
 	return Out;
 }
 

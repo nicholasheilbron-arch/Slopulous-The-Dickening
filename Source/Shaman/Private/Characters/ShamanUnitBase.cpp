@@ -721,7 +721,7 @@ void AShamanUnitBase::HandleDeath(AActor* Killer, AController*)
 
 	if (IsShaman())
 	{
-		if (Tribes) Tribes->NotifyShamanDied(this);
+		if (Tribes) Tribes->NotifyShamanDied(this, Killer);
 	}
 	else if (Row.CorpseLifetime > 0.f)
 	{

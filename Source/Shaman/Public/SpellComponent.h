@@ -85,6 +85,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) float RegenPerFollower = 0.25f;
 	UPROPERTY(BlueprintReadWrite) int32 FollowerCount = 3;
 	UPROPERTY(BlueprintReadWrite) float TemporaryModifier = 1.f;
+	/** The tribe makes Multiplier times its mana for Seconds (Shaman-kill reward). Another one starts it over; they don't add up. */
+	UFUNCTION(BlueprintCallable) void GrantManaBonus(float Multiplier, float Seconds);
+	UFUNCTION(BlueprintCallable) float GetManaBonus() const { return ManaBonusLeft > 0.f ? ManaBonus : 1.f; }
+	UFUNCTION(BlueprintCallable) float GetManaBonusLeft() const { return ManaBonusLeft; }
+	/** Runs the bonus down (TickComponent calls it). */
+	void AdvanceManaBonus(float Seconds) { ManaBonusLeft = FMath::Max(0.f, ManaBonusLeft - Seconds); }
 
 	/** Spell charges instead of mana-at-cast (see class comment). Set by AShamanCharacter for the player tribe. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Charges") bool bUseChargeEconomy = false;
@@ -186,6 +192,8 @@ public:
 
 private:
 	FTribeManaBreakdown ComputeTribeMana() const;
+	float ManaBonus = 1.f;
+	float ManaBonusLeft = 0.f;
 	void ChargeStep(float Step, float RegenPerSecond);
 	void ConsumeCharge(FName SpellId);
 	void NotifySpellbookChanged(FName SpellId) { OnSpellbookChanged.Broadcast(SpellId); }

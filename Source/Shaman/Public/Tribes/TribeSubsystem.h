@@ -32,10 +32,12 @@ struct FTribeState
 	TArray<TWeakObjectPtr<ABuildingActor>> Buildings;
 	TWeakObjectPtr<ABuildingActor> Circle;
 	FTribeSettlement Settlement;
-	double RebirthAt = -1.0;                              // world time of pending rebirth, -1 = none
+	bool bAwaitingRebirth = false;                        // the Shaman is dead, the tribe is not beaten
+	float RebirthProgress = 0.f;                          // 0..1 of the worship she needs; stands still without a circle
+	int32 FullPopulation = 0;                             // the tribe's capacity when she died (losing houses doesn't help)
 	float RestoredRebirthDelay = -1.f;                    // save restore: next death check uses this delay once
-	bool bShamanEliminated = false;
-	FTimerHandle RebirthTimer;
+	bool bShamanEliminated = false;                       // the whole tribe is beaten
+	FTimerHandle RebirthTimer;                            // runs while bAwaitingRebirth
 	FTimerHandle DeathCheckTimer;
 };
 
@@ -68,7 +70,7 @@ public:
 	UFUNCTION(BlueprintCallable) AShamanUnitBase* GetShaman(int32 TribeId) const;
 	UFUNCTION(BlueprintCallable) ABuildingActor* GetReincarnationCircle(int32 TribeId) const;
 	UFUNCTION(BlueprintCallable) FLinearColor GetTribeColor(int32 TribeId) const;
-	/** Seconds until the tribe's Shaman is reborn, or -1 if not dead. */
+	/** Seconds until the tribe's Shaman is reborn at the present worship, or -1 if she isn't dead or has no circle. */
 	UFUNCTION(BlueprintCallable) float GetRebirthRemaining(int32 TribeId) const;
 	TArray<AShamanUnitBase*> GetFollowers(int32 TribeId) const;
 
@@ -90,20 +92,33 @@ public:
 	/**
 	 * Called by a Shaman when it dies. Resolved at the end of the frame, after every other death of the same event
 	 * (e.g. one Blast killing the Shaman and its last followers):
-	 *  - enemy tribe with 0 followers left: its Reincarnation Circle is destroyed and the tribe is eliminated;
-	 *  - otherwise (and always for the player's tribe): rebirth timer at the tribe's circle, as before.
+	 *  - tribe beaten (see IsTribeEliminated): eliminated, and an enemy tribe's circles go with it;
+	 *  - otherwise she waits: her followers' worship brings her back at the tribe's circle (FReincarnationConfig). While
+	 *    she is dead her circles can be destroyed; without one the worship starts over once Braves have raised another
+	 *    (AShamanSacredGround).
+	 * Killer's tribe, if it is another one, gets the Shaman-kill reward.
 	 */
-	void NotifyShamanDied(AShamanUnitBase* Shaman);
+	void NotifyShamanDied(AShamanUnitBase* Shaman, const AActor* Killer = nullptr);
+	/** A Reincarnation Circle was destroyed: it leaves sacred ground. Called just before the actor goes. */
+	void NotifyCircleDestroyed(ABuildingActor* Circle);
+	/** The tribe's circles can be damaged: its Shaman is dead. */
+	UFUNCTION(BlueprintCallable) bool IsCircleVulnerable(int32 TribeId) const;
+	/** The tribe's Shaman is dead (waiting for rebirth, with or without a circle) and the tribe fights on. */
+	UFUNCTION(BlueprintCallable) bool IsShamanless(int32 TribeId) const;
 
-	/** Tribe's Shaman can no longer return (circle destroyed / gone). */
+	/** The tribe is beaten: its Shaman is dead and nobody is left. The player's tribe also needs to have lost its circle:
+	 *  while that stands she always comes back, however slowly. */
 	UFUNCTION(BlueprintCallable) bool IsTribeEliminated(int32 TribeId) const;
 	/** Every enemy (non-player-controlled) tribe is eliminated: the level is won. */
 	UFUNCTION(BlueprintCallable) bool IsLevelWon() const { return bLevelWon; }
+	/** The player's tribe is beaten. */
+	UFUNCTION(BlueprintCallable) bool IsLevelLost() const;
 
 	UPROPERTY(BlueprintAssignable) FOnTribeEvent OnTribeEliminated;
+	UPROPERTY(BlueprintAssignable) FOnTribeEvent OnCircleDestroyed;
 	UPROPERTY(BlueprintAssignable) FOnLevelWon OnLevelWon;
 
-	static float ComputeRebirthTime(const FReincarnationConfig& Config, int32 Followers);
+	static float ComputeRebirthTime(const FReincarnationConfig& Config, int32 Followers, int32 FullPopulation);
 
 	// ---- Save system (F2) ----
 	/** Per-tribe elimination and pending rebirth, plus the level-won flag. */
@@ -128,6 +143,13 @@ private:
 	void RefreshCapacity(int32 TribeId);
 	void DoRebirth(int32 TribeId);
 	void ResolveShamanDeath(int32 TribeId);
+	void AdvanceRebirth(int32 TribeId);
+	void StopWaiting(FTribeState& T);
+	/** Shaman dead and nobody left to bring her back. */
+	bool IsBeaten(const FTribeState& T) const;
+	/** Keeps T.Circle on a standing circle, the present one if possible. */
+	void RefreshCircle(FTribeState& T, const ABuildingActor* Except = nullptr);
+	void LeaveSacredGround(const ABuildingActor* Circle);
 	void RefreshSettlement(FTribeState& T);
 	void EliminateTribe(FTribeState& T, const TCHAR* Reason);
 	void CheckLevelWon();

@@ -31,6 +31,7 @@ TArray<int32> FRaidRules::Rank(const TArray<FRaidCandidate>& Candidates, ERaidGo
 	for (int32 I = 0; I < Candidates.Num(); ++I) Order.Add(I);
 	Order.StableSort([&](int32 A, int32 B)
 	{
+		if (Candidates[A].bCircle != Candidates[B].bCircle) return Candidates[A].bCircle;
 		if (Goal == ERaidGoal::Houses && Candidates[A].bHouse != Candidates[B].bHouse) return Candidates[A].bHouse;
 		return Score(Candidates[A]) < Score(Candidates[B]);
 	});

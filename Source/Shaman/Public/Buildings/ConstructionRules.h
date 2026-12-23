@@ -29,7 +29,8 @@ enum class EPlacementResult : uint8
 	OutsideBuildZone,
 	TooSteep,
 	InWater,
-	Blocked           // overlaps another building
+	Blocked,          // overlaps another building
+	SacredGround      // a circle stood here: only prayer raises something on it
 };
 
 /** What a builder should do next at a site. */

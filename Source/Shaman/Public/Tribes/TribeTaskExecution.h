@@ -10,6 +10,7 @@ class UTribeComponent;
 class UTribeMemberComponent;
 class AResourceNode;
 class ABuildingActor;
+class AShamanSacredGround;
 class AActor;
 
 /**
@@ -38,7 +39,8 @@ enum class ETaskExecKind : uint8
 	Build,           // Task.Build (3.2): bring a site (TargetActor) its materials from the stockpile and work on it until it is finished
 	Repair,          // Task.Repair (3.2): work on a damaged finished building (TargetActor) until it is at full health
 	Train,           // Task.Train (3.3): walk to a training building (TargetActor), wait in line, train inside, come out as its unit
-	LiveIn            // Task.LiveIn (population): live in a house (TargetActor), fetch what its next size needs, renovate it; until cancelled
+	LiveIn,           // Task.LiveIn (population): live in a house (TargetActor), fetch what its next size needs, renovate it; until cancelled
+	Pray              // Task.Pray (4.3): pray at sacred ground (TargetActor) until a circle rises there
 };
 
 /** What a resident is doing (Task.LiveIn). */
@@ -252,6 +254,9 @@ private:
 	// Train (Slice 3 milestone 3.3)
 	void BeginTrain(const FTribeTask& Task);
 	void UpdateTrain(double Now);
+	/** At sacred ground (4.3). */
+	void UpdatePray(double Now);
+	void ReleasePray();
 	/** Out of the building's line (or out of the building, refunded) when the task stops before the unit is trained. */
 	void ReleaseTrain();
 	// Living in a house (population). A resident's walk that fails ends the trip, not the task, unless it can't get home.
@@ -308,6 +313,9 @@ private:
 	bool bHomeMaterialReserved = false;         // one bundle of GatherType reserved at the house
 	double NextOutingAt = 0.0;
 	TWeakObjectPtr<AResourceNode> AvoidNode;    // couldn't be reached last time
+
+	TWeakObjectPtr<AShamanSacredGround> SacredGround;
+	bool bPraying = false;
 
 	TWeakObjectPtr<ABuildingActor> TrainBuilding;
 	FName TrainedUnitId;           // what the building turns its trainees into (the task is done once the unit is one)

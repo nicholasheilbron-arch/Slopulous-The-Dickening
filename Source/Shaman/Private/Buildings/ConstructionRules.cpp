@@ -105,6 +105,7 @@ const TCHAR* FConstructionRules::PlacementName(EPlacementResult R)
 	case EPlacementResult::TooSteep:         return TEXT("ground too steep");
 	case EPlacementResult::InWater:          return TEXT("in water");
 	case EPlacementResult::Blocked:          return TEXT("too close to another building");
+	case EPlacementResult::SacredGround:     return TEXT("sacred ground: only a circle can rise here, by prayer");
 	default:                                 return TEXT("?");
 	}
 }

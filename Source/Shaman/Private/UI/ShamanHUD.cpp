@@ -128,6 +128,10 @@ void AShamanHUD::DrawHUD()
 			Pop->Hungry > 0 ? *FString::Printf(TEXT("   %d HUNGRY: not healing"), Pop->Hungry) : TEXT("")),
 			BX, BY + 38.f * UI, Pop->Hungry > 0 ? FLinearColor(1.f, 0.5f, 0.3f) : FLinearColor(0.8f, 0.95f, 0.75f), 0.8f * UI);
 
+	if (S->Spells->GetManaBonusLeft() > 0.f)
+		DrawLine(FString::Printf(TEXT("Enemy Shaman slain: mana x%.1f for %.0f s"), S->Spells->GetManaBonus(), S->Spells->GetManaBonusLeft()),
+			BX, BY - 22.f * UI, FLinearColor(0.6f, 0.85f, 1.f), 0.9f * UI);
+
 	// Raid warning, in both modes, while raiders are close to something of the player's.
 	FVector RaidWhere;
 	int32 RaiderTribe = INDEX_NONE;
@@ -188,7 +192,9 @@ void AShamanHUD::DrawHUD()
 		const float T = Tribes ? Tribes->GetRebirthRemaining(MyTribe) : -1.f;
 		const FString Msg = T >= 0.f
 			? FString::Printf(TEXT("You have fallen. Reborn at the Reincarnation Circle in %.1fs"), T)
-			: (Tribes && Tribes->IsTribeEliminated(MyTribe)) ? FString(TEXT("You have fallen and no Reincarnation Circle remains."))
+			: (Tribes && Tribes->IsTribeEliminated(MyTribe)) ? FString(TEXT("You have fallen and nobody is left to bring you back."))
+			: (Tribes && Tribes->IsShamanless(MyTribe) && !Tribes->GetReincarnationCircle(MyTribe))
+				? FString(TEXT("Your circle is destroyed. Send Braves to pray on sacred ground (RTS mode, right-click) to raise a new one."))
 			: FString(TEXT("You have fallen."));
 		DrawLine(Msg, SW * 0.5f, SH * 0.4f, FLinearColor(1.f, 0.85f, 0.6f), 1.6f * UI, true);
 	}
@@ -196,6 +202,13 @@ void AShamanHUD::DrawHUD()
 	// Level complete (every enemy tribe eliminated). Minimal presentation: a banner; no end-of-level flow yet.
 	if (Tribes && Tribes->IsLevelWon())
 		DrawLine(TEXT("VICTORY - every enemy tribe is eliminated"), SW * 0.5f, SH * 0.2f, FLinearColor(1.f, 0.85f, 0.2f), 2.f * UI, true);
+
+	if (Tribes && Tribes->IsLevelLost())
+		DrawLine(TEXT("DEFEAT - your Shaman is dead, your circle is gone and no follower is left"), SW * 0.5f, SH * 0.2f, FLinearColor(1.f, 0.25f, 0.2f), 2.f * UI, true);
+	// The player's circle is open to attack.
+	if (const ABuildingActor* Circle = Tribes && Tribes->IsCircleVulnerable(MyTribe) ? Tribes->GetReincarnationCircle(MyTribe) : nullptr)
+		DrawLine(FString::Printf(TEXT("Protect your Reincarnation Circle: it can be destroyed until you return (%.0f / %.0f)"), Circle->GetHealth(), Circle->GetMaxHealth()),
+			SW * 0.5f, SH * 0.4f + 34.f * UI, FLinearColor(1.f, 0.6f, 0.4f), 1.f * UI, true);
 
 	// Enemy Shaman status (top-left).
 	if (Tribes)
@@ -205,8 +218,8 @@ void AShamanHUD::DrawHUD()
 			if (Id == MyTribe) continue;
 			const AShamanUnitBase* E = Tribes->GetShaman(Id);
 			const float T = Tribes->GetRebirthRemaining(Id);
-			const FString State = Tribes->IsTribeEliminated(Id) ? TEXT("eliminated (circle destroyed)") : !E ? TEXT("unknown") : E->IsAlive() ? TEXT("alive")
-				: T >= 0.f ? FString::Printf(TEXT("reincarnating (%.0fs)"), T) : TEXT("dead");
+			const FString State = Tribes->IsTribeEliminated(Id) ? TEXT("defeated") : !E ? TEXT("unknown") : E->IsAlive() ? TEXT("alive")
+				: T >= 0.f ? FString::Printf(TEXT("DEAD, back in %.0fs: destroy the circle!"), T) : TEXT("dead, no circle");
 			DrawLine(FString::Printf(TEXT("Enemy Shaman: %s   followers %d"), *State, Tribes->GetFollowerCount(Id)), 20.f, 12.f + 22.f * UI * (Id - 1), Tribes->GetTribeColor(Id), 0.85f * UI);
 		}
 	}
@@ -264,7 +277,7 @@ void AShamanHUD::DrawControlOverlay(const AShamanPlayerController* PC, float SW,
 	DrawLine(bRTS ? TEXT("RTS MODE") : TEXT("SHAMAN MODE"), SW * 0.5f, 10.f * UI,
 		bRTS ? FLinearColor(1.f, 0.85f, 0.25f) : FLinearColor(0.55f, 0.85f, 1.f), 1.4f * UI, true);
 	DrawLine(bRTS
-		? TEXT("Enter: Shaman mode   LMB: select / drag box (Shift adds)   RMB: move (on Shaman / flag / your building: guard it; your site or damaged building: build / repair; your training hut: Braves train; your house: Braves move in; an enemy building: destroy it; on a tree, stone, ore or bush: gather)   Spell panel: LMB select, RMB charge   WASD: pan   Q/E or MMB drag: rotate   Wheel: zoom   F: focus   Home: Shaman   Backspace: clear")
+		? TEXT("Enter: Shaman mode   LMB: select / drag box (Shift adds)   RMB: move (on Shaman / flag / your building: guard it; your site or damaged building: build / repair; your training hut: Braves train; your house: Braves move in; an enemy building: destroy it; on a tree, stone, ore or bush: gather; on sacred ground: Braves pray for a circle)   Spell panel: LMB select, RMB charge   WASD: pan   Q/E or MMB drag: rotate   Wheel: zoom   F: focus   Home: Shaman   Backspace: clear")
 		: TEXT("Enter: RTS mode"), SW * 0.5f, 40.f * UI, FLinearColor(1.f, 1.f, 1.f, 0.65f), 0.7f * UI, true);
 	if (bRTS)
 		DrawLine(TEXT("B: build (B again: next)   G: guard Shaman   P: plant flag   Del: remove flag or site   C on a house: call residents out   Ctrl+RMB flags: patrol   Ctrl+Alt+RMB ground: patrol (double-click: guard spot)"),
@@ -703,6 +716,27 @@ void AShamanHUD::DrawConstructionOverlay(const AShamanPlayerController* PC, floa
 		DrawLine(TEXT("LMB place   Shift+LMB place more   B next building   RMB / Backspace stop"), SW * 0.5f, 122.f * UI,
 			FLinearColor(1.f, 1.f, 1.f, 0.65f), 0.7f * UI, true);
 	}
+
+	// Phase 4.3: prayer at sacred ground, and the health of an enemy circle while it can be destroyed.
+	auto DrawOver = [&](const AActor* A, float Share, const FLinearColor& Color, const FString& Text)
+	{
+		FVector2D S;
+		if (!PlayerOwner->ProjectWorldLocationToScreen(A->GetActorLocation() + FShamanSpace::GetUp(this, A->GetActorLocation()) * 200.f, S, false)) return;
+		if (S.X < 0.f || S.Y < 0.f || S.X > SW || S.Y > SH) return;
+		DrawBar(S.X - 70.f * UI, S.Y, 140.f * UI, 12.f * UI, Share, Color, Text);
+	};
+	for (TActorIterator<AShamanSacredGround> It(GetWorld()); It; ++It)
+	{
+		if (It->IsPendingKillPending()) continue;
+		const int32 By = It->GetState().TribeId;
+		DrawOver(*It, It->GetProgress01(), By >= 0 ? Tribes->GetTribeColor(By) : FLinearColor(0.6f, 0.6f, 0.6f),
+			FString::Printf(TEXT("Sacred ground %d%%  (%d praying)"), FMath::FloorToInt(It->GetProgress01() * 100.f), It->GetPrayerCount(Tribe)));
+	}
+	for (int32 Id = 0; Id < Tribes->GetNumTribes(); ++Id)
+		if (Id != Tribe && Tribes->IsCircleVulnerable(Id))
+			for (const ABuildingActor* B : Tribes->GetBuildings(Id))
+				if (B->IsReincarnationSite()) DrawOver(B, B->GetHealth() / B->GetMaxHealth(), FLinearColor(0.9f, 0.25f, 0.2f),
+					FString::Printf(TEXT("Enemy circle %.0f / %.0f"), B->GetHealth(), B->GetMaxHealth()));
 
 	const UShamanPopulationSubsystem* Population = UShamanPopulationSubsystem::Get(this);
 	// Progress bars over the player's sites, houses, busy training buildings (3.3) and damaged buildings (visible ones only).

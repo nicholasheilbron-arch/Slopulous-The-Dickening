@@ -5,11 +5,16 @@
 #include "TribeComponent.h"
 #include "TribeMemberComponent.h"
 #include "TribeRegistrySubsystem.h"
+#include "SpellComponent.h"
+#include "World/ShamanSacredGround.h"
+#include "Core/ShamanTargetRules.h"
 #include "Core/ShamanLog.h"
 #include "Game/ShamanGameData.h"
 #include "Engine/DataTable.h"
 #include "Engine/World.h"
 #include "TimerManager.h"
+
+namespace { constexpr float RebirthStep = 0.25f; }
 
 void UTribeSubsystem::InitTribes(const TArray<FTribeDefinition>& Definitions, const FReincarnationConfig& InRebirth)
 {
@@ -72,8 +77,7 @@ void UTribeSubsystem::RegisterBuilding(ABuildingActor* B)
 	if (!T) return;
 	// Idempotent: called again when a construction site is finished (3.2) or a building's state is loaded.
 	T->Buildings.AddUnique(B);
-	if (B->IsReincarnationSite()) T->Circle = B;
-	else if (T->Circle.Get() == B) T->Circle = nullptr;
+	RefreshCircle(*T);
 	if (B->IsGatheringPoint()) T->Settlement.GatheringPoint = B;
 	else if (T->Settlement.GatheringPoint.Get() == B) T->Settlement.GatheringPoint = nullptr;
 	RefreshSettlement(*T);
@@ -85,7 +89,7 @@ void UTribeSubsystem::UnregisterBuilding(ABuildingActor* B)
 	for (FTribeState& T : Tribes)
 	{
 		if (T.Buildings.Remove(B) > 0) RefreshCapacity(T.TribeId);
-		if (T.Circle.Get() == B) T.Circle = nullptr;
+		RefreshCircle(T, B);
 		if (T.Settlement.GatheringPoint.Get() == B) T.Settlement.GatheringPoint = nullptr;
 		RefreshSettlement(T);
 	}
@@ -109,6 +113,14 @@ AShamanUnitBase* UTribeSubsystem::GetShaman(int32 TribeId) const
 	return T ? T->Shaman.Get() : nullptr;
 }
 
+void UTribeSubsystem::RefreshCircle(FTribeState& T, const ABuildingActor* Except)
+{
+	const auto Stands = [Except](const ABuildingActor* B) { return B && B != Except && !B->IsPendingKillPending() && B->IsReincarnationSite(); };
+	if (Stands(T.Circle.Get())) return;
+	T.Circle = nullptr;
+	for (const TWeakObjectPtr<ABuildingActor>& B : T.Buildings) if (Stands(B.Get())) { T.Circle = B; return; }
+}
+
 ABuildingActor* UTribeSubsystem::GetReincarnationCircle(int32 TribeId) const
 {
 	const FTribeState* T = Find(TribeId);
@@ -124,8 +136,8 @@ FLinearColor UTribeSubsystem::GetTribeColor(int32 TribeId) const
 float UTribeSubsystem::GetRebirthRemaining(int32 TribeId) const
 {
 	const FTribeState* T = Find(TribeId);
-	if (!T || T->RebirthAt < 0.0) return -1.f;
-	return FMath::Max(0.f, (float)(T->RebirthAt - GetWorld()->GetTimeSeconds()));
+	if (!T || !T->bAwaitingRebirth || !T->Circle.IsValid()) return -1.f;
+	return FMath::Max(0.f, 1.f - T->RebirthProgress) * ComputeRebirthTime(Rebirth, GetFollowerCount(TribeId), T->FullPopulation);
 }
 
 TArray<AShamanUnitBase*> UTribeSubsystem::GetFollowers(int32 TribeId) const
@@ -147,17 +159,71 @@ const FUnitRow* UTribeSubsystem::FindUnitRow(const UObject* WorldContext, FName 
 	return Data && Data->UnitTable ? Data->UnitTable->FindRow<FUnitRow>(UnitId, TEXT("Unit"), false) : nullptr;
 }
 
-float UTribeSubsystem::ComputeRebirthTime(const FReincarnationConfig& C, int32 Followers)
+float UTribeSubsystem::ComputeRebirthTime(const FReincarnationConfig& C, int32 Followers, int32 FullPopulation)
 {
-	const float Modifier = 1.f + FMath::Max(0.f, C.PerFollowerModifier) * FMath::Max(0, Followers);
-	return FMath::Clamp(C.BaseTime / Modifier, C.MinTime, FMath::Max(C.MinTime, C.MaxTime));
+	const float Slow = FMath::Max(1.f, C.SlowestSeconds), Fast = FMath::Clamp(C.FastestSeconds, 1.f, Slow);
+	const float Share = FMath::Clamp((Followers - 1.f) / (FMath::Max(2, FullPopulation) - 1.f), 0.f, 1.f);
+	return 1.f / FMath::Lerp(1.f / Slow, 1.f / Fast, Share); // worship per second grows evenly with every follower
 }
 
-void UTribeSubsystem::NotifyShamanDied(AShamanUnitBase* Shaman)
+bool UTribeSubsystem::IsShamanless(int32 TribeId) const
+{
+	const FTribeState* T = Find(TribeId);
+	const AShamanUnitBase* S = T && !T->bShamanEliminated ? T->Shaman.Get() : nullptr;
+	return S && !S->IsAlive();
+}
+
+bool UTribeSubsystem::IsCircleVulnerable(int32 TribeId) const
+{
+	return IsShamanless(TribeId);
+}
+
+bool UTribeSubsystem::IsBeaten(const FTribeState& T) const
+{
+	return GetFollowerCount(T.TribeId) == 0 && (!T.Def.bPlayerControlled || !T.Circle.IsValid());
+}
+
+void UTribeSubsystem::StopWaiting(FTribeState& T)
+{
+	T.bAwaitingRebirth = false;
+	T.RebirthProgress = 0.f;
+	T.FullPopulation = 0;
+	GetWorld()->GetTimerManager().ClearTimer(T.RebirthTimer);
+}
+
+void UTribeSubsystem::NotifyCircleDestroyed(ABuildingActor* Circle)
+{
+	FTribeState* T = Circle ? Find(Circle->GetTribeId()) : nullptr;
+	if (!T) return;
+	LeaveSacredGround(Circle);
+	RefreshCircle(*T, Circle);
+	if (!T->Circle.IsValid()) T->RebirthProgress = 0.f; // the worship starts over at the next circle
+	UE_LOG(LogShaman, Log, TEXT("[Circle] a Reincarnation Circle of tribe %d is destroyed%s."), T->TribeId,
+		T->Circle.IsValid() ? TEXT(" (it has another)") : TEXT(": no rebirth until its Braves raise a new one"));
+	OnCircleDestroyed.Broadcast(T->TribeId);
+}
+
+void UTribeSubsystem::LeaveSacredGround(const ABuildingActor* Circle)
+{
+	AShamanSacredGround::SpawnAt(GetWorld(), Circle->GetActorTransform(), Circle->BuildingId, Circle->GetFootprintRadius());
+}
+
+void UTribeSubsystem::NotifyShamanDied(AShamanUnitBase* Shaman, const AActor* Killer)
 {
 	FTribeState* T = Shaman ? Find(Shaman->GetTribeId()) : nullptr;
 	if (!T) return;
 	OnShamanDied.Broadcast(T->TribeId, Shaman);
+	// The killer may be a projectile: whoever threw it counts.
+	int32 KillerTribe = FShamanTargetRules::GetTribeOf(Killer);
+	if (KillerTribe < 0 && Killer) KillerTribe = FShamanTargetRules::GetTribeOf(Killer->GetInstigator() ? Killer->GetInstigator() : Killer->GetOwner());
+	if (KillerTribe >= 0 && KillerTribe != T->TribeId)
+		if (const AShamanUnitBase* Winner = GetShaman(KillerTribe))
+			if (USpellComponent* Magic = Winner->FindComponentByClass<USpellComponent>())
+			{
+				Magic->GrantManaBonus(Rebirth.KillManaMultiplier, Rebirth.KillManaSeconds);
+				UE_LOG(LogShaman, Log, TEXT("Tribe %d killed the Shaman of tribe %d: mana x%.1f for %.0f s."), KillerTribe, T->TribeId,
+					Rebirth.KillManaMultiplier, Rebirth.KillManaSeconds);
+			}
 	// Decide once this frame's other deaths are in (a Blast can kill the Shaman and its last followers together;
 	// overlap order is arbitrary).
 	FTimerDelegate D = FTimerDelegate::CreateUObject(this, &UTribeSubsystem::ResolveShamanDeath, T->TribeId);
@@ -171,37 +237,55 @@ void UTribeSubsystem::ResolveShamanDeath(int32 TribeId)
 	const AShamanUnitBase* S = T->Shaman.Get();
 	if (S && S->IsAlive()) return; // already back (e.g. regenerate)
 
-	const int32 Followers = GetFollowerCount(T->TribeId);
-	const bool bPlayer = T->Def.bPlayerControlled;
-	if (!T->Circle.IsValid()) { EliminateTribe(*T, TEXT("no Reincarnation Circle")); return; }
-	if (!bPlayer && !Rebirth.bEnemyShamansReincarnate) { EliminateTribe(*T, TEXT("enemy reincarnation disabled")); return; }
-	if (!bPlayer && Followers == 0) { EliminateTribe(*T, TEXT("Shaman died with 0 followers")); return; }
+	if (IsBeaten(*T)) { EliminateTribe(*T, TEXT("Shaman dead, nobody left")); return; }
 
-	float Delay = ComputeRebirthTime(Rebirth, Followers);
-	if (T->RestoredRebirthDelay >= 0.f) // death replayed by a save restore: keep the saved time left
+	const int32 Followers = GetFollowerCount(T->TribeId);
+	T->bAwaitingRebirth = true;
+	T->RebirthProgress = 0.f;
+	if (T->FullPopulation <= 0) T->FullPopulation = ComputeCapacity(*T); // set already: replayed by a save restore
+	if (T->RestoredRebirthDelay >= 0.f) // ...which also keeps the saved time left
 	{
-		Delay = FMath::Max(T->RestoredRebirthDelay, KINDA_SMALL_NUMBER);
+		T->RebirthProgress = FMath::Clamp(1.f - T->RestoredRebirthDelay / ComputeRebirthTime(Rebirth, Followers, T->FullPopulation), 0.f, 1.f);
 		T->RestoredRebirthDelay = -1.f;
 	}
-	T->RebirthAt = GetWorld()->GetTimeSeconds() + Delay;
-	FTimerDelegate D = FTimerDelegate::CreateUObject(this, &UTribeSubsystem::DoRebirth, T->TribeId);
-	GetWorld()->GetTimerManager().SetTimer(T->RebirthTimer, D, Delay, false);
-	UE_LOG(LogShaman, Log, TEXT("Shaman of tribe %d reborn in %.1fs (%d followers)."), T->TribeId, Delay, Followers);
+	FTimerDelegate D = FTimerDelegate::CreateUObject(this, &UTribeSubsystem::AdvanceRebirth, T->TribeId);
+	GetWorld()->GetTimerManager().SetTimer(T->RebirthTimer, D, RebirthStep, true);
+	if (T->Circle.IsValid())
+	{
+		UE_LOG(LogShaman, Log, TEXT("Shaman of tribe %d reborn in %.1fs (%d of %d followers)."), T->TribeId, GetRebirthRemaining(T->TribeId), Followers, T->FullPopulation);
+	}
+	else
+	{
+		UE_LOG(LogShaman, Log, TEXT("Shaman of tribe %d can't return: no Reincarnation Circle (%d followers fight on)."), T->TribeId, Followers);
+	}
+}
+
+void UTribeSubsystem::AdvanceRebirth(int32 TribeId)
+{
+	FTribeState* T = Find(TribeId);
+	if (!T || !T->bAwaitingRebirth) return;
+	const AShamanUnitBase* S = T->Shaman.Get();
+	if (S && S->IsAlive()) { StopWaiting(*T); return; } // already back (e.g. regenerate)
+	if (!S) { EliminateTribe(*T, TEXT("Shaman gone")); return; }
+	if (IsBeaten(*T)) { EliminateTribe(*T, TEXT("Shaman dead, the last follower is gone")); return; }
+	if (!T->Circle.IsValid()) { T->RebirthProgress = 0.f; return; }
+	T->RebirthProgress += RebirthStep / ComputeRebirthTime(Rebirth, GetFollowerCount(TribeId), T->FullPopulation);
+	if (T->RebirthProgress >= 1.f - 1e-4f) DoRebirth(TribeId);
 }
 
 void UTribeSubsystem::EliminateTribe(FTribeState& T, const TCHAR* Reason)
 {
 	T.bShamanEliminated = true;
-	T.RebirthAt = -1.0;
-	GetWorld()->GetTimerManager().ClearTimer(T.RebirthTimer);
-	// The player's own circle is never destroyed here; an enemy circle goes with its tribe.
+	StopWaiting(T);
+	// An enemy tribe's circles go with it and leave sacred ground (the player's tribe is only beaten once it has none).
 	if (!T.Def.bPlayerControlled)
-		if (ABuildingActor* C = T.Circle.Get())
-		{
-			T.Circle = nullptr;
-			C->Destroy(); // EndPlay unregisters the building
-		}
-	UE_LOG(LogShaman, Log, TEXT("Tribe %d eliminated (%s)%s."), T.TribeId, Reason, T.Def.bPlayerControlled ? TEXT("") : TEXT("; its Reincarnation Circle is destroyed"));
+		for (const TWeakObjectPtr<ABuildingActor>& B : TArray<TWeakObjectPtr<ABuildingActor>>(T.Buildings)) // EndPlay unregisters
+			if (B.IsValid() && B->IsReincarnationSite())
+			{
+				LeaveSacredGround(B.Get());
+				B->Destroy();
+			}
+	UE_LOG(LogShaman, Log, TEXT("Tribe %d eliminated (%s)%s."), T.TribeId, Reason, T.Def.bPlayerControlled ? TEXT(": level lost") : TEXT(""));
 	OnTribeEliminated.Broadcast(T.TribeId);
 	CheckLevelWon();
 }
@@ -212,9 +296,14 @@ bool UTribeSubsystem::IsTribeEliminated(int32 TribeId) const
 	return T && T->bShamanEliminated;
 }
 
+bool UTribeSubsystem::IsLevelLost() const
+{
+	return Tribes.ContainsByPredicate([](const FTribeState& T) { return T.Def.bPlayerControlled && T.bShamanEliminated; });
+}
+
 void UTribeSubsystem::CheckLevelWon()
 {
-	if (bLevelWon) return;
+	if (bLevelWon || IsLevelLost()) return;
 	int32 Enemies = 0;
 	for (const FTribeState& T : Tribes)
 	{
@@ -237,6 +326,7 @@ void UTribeSubsystem::GetSaveStates(TArray<FShamanSavedTribe>& Out, bool& bOutLe
 		S.TribeId = T.TribeId;
 		S.bEliminated = T.bShamanEliminated;
 		S.RebirthRemaining = GetRebirthRemaining(T.TribeId);
+		S.FullPopulation = T.FullPopulation;
 	}
 	bOutLevelWon = bLevelWon;
 }
@@ -246,9 +336,8 @@ void UTribeSubsystem::RestoreSaveStates(const TArray<FShamanSavedTribe>& States,
 	FTimerManager& TM = GetWorld()->GetTimerManager();
 	for (FTribeState& T : Tribes)
 	{
-		TM.ClearTimer(T.RebirthTimer);
+		StopWaiting(T);
 		TM.ClearTimer(T.DeathCheckTimer);
-		T.RebirthAt = -1.0;
 		T.RestoredRebirthDelay = -1.f;
 		T.bShamanEliminated = false;
 	}
@@ -257,6 +346,7 @@ void UTribeSubsystem::RestoreSaveStates(const TArray<FShamanSavedTribe>& States,
 		{
 			T->bShamanEliminated = S.bEliminated;
 			T->RestoredRebirthDelay = S.bEliminated ? -1.f : S.RebirthRemaining;
+			T->FullPopulation = S.FullPopulation;
 		}
 	bLevelWon = bInLevelWon; // no broadcast: a loaded win is not a new win
 }
@@ -265,10 +355,10 @@ void UTribeSubsystem::DoRebirth(int32 TribeId)
 {
 	FTribeState* T = Find(TribeId);
 	if (!T) return;
-	T->RebirthAt = -1.0;
 	AShamanUnitBase* S = T->Shaman.Get();
-	ABuildingActor* C = T->Circle.Get();
-	if (!S || !C) { EliminateTribe(*T, TEXT("Shaman or circle gone at rebirth")); return; }
+	const ABuildingActor* C = T->Circle.Get();
+	if (!S || !C) return;
+	StopWaiting(*T);
 	S->Reincarnate(C->GetRebirthLocation(), C->GetActorRotation());
 	OnShamanReborn.Broadcast(TribeId, S);
 }

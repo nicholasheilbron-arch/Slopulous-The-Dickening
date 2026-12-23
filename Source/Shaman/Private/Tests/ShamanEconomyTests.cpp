@@ -230,6 +230,35 @@ bool FShamanEconomyGatherRulesTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+SHAMAN_ECONOMY_TEST(FShamanEconomyGatherDisruptedTest, "Shaman.Economy.GatherDisrupted")
+bool FShamanEconomyGatherDisruptedTest::RunTest(const FString& Parameters)
+{
+	// FUnitTaskExecutor::Disrupt, used for a task given to a unit that is panicking: work in hand is dropped (no wood
+	// earned from afar) and the unit goes back to it after. (Panic itself cancels the task: Shaman.Spells.Swarm.Task.)
+	FEconomyFixture F(1);
+	AResourceNode* Tree = F.SpawnNode(TEXT("Tree"), MakeRow(EResourceType::Wood, 3, 4.f, 2, 0.f, false), FVector(2500.f, 400.f, 0.f));
+	FUnitTaskExecutor& E = F.Execs[0];
+	const int32 Id = F.OrderGather(0, Tree);
+	FEconomyFixture::PutAt(F.Braves[0], Tree->GetActorLocation());
+	F.Step(0.25);
+	F.Step(3.0);
+	TestTrue(TEXT("Working the tree"), E.GetGatherPhase() == EGatherPhase::Harvesting && Tree->GetGathererCount() == 1);
+
+	E.Disrupt(F.T);
+	TestTrue(TEXT("Disrupted: the harvest is dropped and the slot freed"), E.GetGatherPhase() == EGatherPhase::ToNode && Tree->GetGathererCount() == 0);
+	TestTrue(TEXT("...but the task carries on"), F.StateOf(Id) == ETribeTaskState::Active && E.HasControl());
+	FEconomyFixture::PutAt(F.Braves[0], FVector(-3000.f, 3000.f, 0.f)); // it ran off
+	F.Step(5.0);
+	TestTrue(TEXT("Nothing harvested from afar"), !F.Braves[0]->TribeMember->IsCarrying() && Tree->Remaining == 3);
+
+	FEconomyFixture::PutAt(F.Braves[0], Tree->GetActorLocation());
+	F.Step(0.25);
+	TestTrue(TEXT("Back at the tree, working again"), E.GetGatherPhase() == EGatherPhase::Harvesting);
+	F.Step(4.1);
+	TestTrue(TEXT("A full harvest later: carrying wood"), F.Braves[0]->TribeMember->IsCarrying() && Tree->Remaining == 2);
+	return true;
+}
+
 SHAMAN_ECONOMY_TEST(FShamanEconomyGatherLoopTest, "Shaman.Economy.GatherLoop")
 bool FShamanEconomyGatherLoopTest::RunTest(const FString& Parameters)
 {

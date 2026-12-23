@@ -1,6 +1,8 @@
 #include "SpellEffectDispatcherComponent.h"
 #include "SpellEffect_ConvertUnits.h"
 #include "SpellEffect_ApplyStatus.h"
+#include "SpellEffect_LandBridge.h"
+#include "SpellEffect_StatusArea.h"
 #include "SpellComponent.h"
 #include "SpellRow.h"
 #include "Engine/DataTable.h"
@@ -25,6 +27,18 @@ USpellEffectDispatcherComponent::USpellEffectDispatcherComponent()
 	};
 	AddStatus(TEXT("Invisibility"), TEXT("State.Invisible"), 1.f);
 	AddStatus(TEXT("MagicalShield"), TEXT("State.Shielded"), 0.4f); // shielded units take 40% of the damage
+	Effects.Add(CreateDefaultSubobject<USpellEffect_LandBridge>(TEXT("LandBridge"))); // terrain: raises a path to the target
+	{
+		// Swarm: a roaming insect cloud that panics enemy followers inside it (they flee and drop what they do) and slowly
+		// hurts every enemy in it, Shamans too (the row's Damage, per second).
+		USpellEffect_StatusArea* Swarm = CreateDefaultSubobject<USpellEffect_StatusArea>(TEXT("InsectSwarm"));
+		Swarm->EffectId = TEXT("InsectSwarm");
+		Swarm->StatusName = TEXT("State.Swarming");
+		Swarm->TargetFilter = ESpellTargetFilter::EnemiesOnly;
+		Swarm->bFleeFrom = true;
+		Swarm->Movement.bMoves = true; // roams, and drifts after enemies near it
+		Effects.Add(Swarm);
+	}
 }
 
 void USpellEffectDispatcherComponent::BeginPlay()
@@ -57,6 +71,7 @@ void USpellEffectDispatcherComponent::HandleSpellCast(FName SpellId, FName Effec
 	Ctx.Target = Target;
 	Ctx.Radius = Radius;
 	Ctx.Duration = Duration;
+	if (const FSpellRow* Row = BoundSpells ? BoundSpells->GetSpellRow(SpellId) : nullptr) Ctx.Damage = Row->Damage;
 	Dispatch(Ctx);
 }
 

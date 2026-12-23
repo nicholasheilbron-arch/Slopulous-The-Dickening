@@ -343,7 +343,7 @@ bool FShamanSpellPanelTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Blast shows its real name"), M.Slots[IB].DisplayName.ToString(), BlastBefore.DisplayName.ToString());
 	TestEqual(TEXT("Blast shows its real mana cost"), M.Slots[IB].ManaCost, BlastBefore.ManaCost);
 	TestTrue(TEXT("Convert is discoverable (\"?\"), not selected"), M.Slots[IC].State == EShamanSpellSlotState::Discoverable && !M.Slots[IC].bSelected);
-	TestEqual(TEXT("Unknown spells without an effect are not shown"), M.FindSlot(TEXT("Swarm")), (int32)INDEX_NONE);
+	TestEqual(TEXT("Unknown spells without an effect are not shown"), M.FindSlot(TEXT("Hypnotize")), (int32)INDEX_NONE);
 	TestEqual(TEXT("Every table row is either shown or counted as not implemented"), M.Slots.Num() + M.NumHiddenUnimplemented, NumRows);
 	int32 NumAvailable = 0;
 	for (const FShamanSpellSlot& S : M.Slots) NumAvailable += S.State == EShamanSpellSlotState::Available ? 1 : 0;
@@ -369,10 +369,10 @@ bool FShamanSpellPanelTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Selecting never casts (mana unchanged)"), Spells->Mana, ManaBefore);
 	TestEqual(TEXT("Selecting never casts (no cooldown)"), Spells->GetCooldownRemaining(TEXT("Convert")), 0.f);
 
-	Spells->LearnSpell(TEXT("Swarm")); // console-learned, no effect handler yet
+	Spells->LearnSpell(TEXT("Hypnotize")); // console-learned, no effect handler yet
 	const int32 Before = FShamanSpellPanelModel::Build(Spells, F.S0->EffectDispatcher, NAME_None).Slots.Num();
 	M = FShamanSpellPanelModel::Build(Spells, F.S0->EffectDispatcher, NAME_None);
-	const int32 IS = M.FindSlot(TEXT("Swarm"));
+	const int32 IS = M.FindSlot(TEXT("Hypnotize"));
 	TestTrue(TEXT("A known but unimplemented spell is shown as not implemented"), IS != INDEX_NONE && M.Slots[IS].State == EShamanSpellSlotState::Unimplemented && !M.Slots[IS].bSelected);
 	TestEqual(TEXT("Rebuilding never duplicates slots"), M.Slots.Num(), Before);
 

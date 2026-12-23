@@ -40,6 +40,7 @@ public:
 	/** Last goal handed to the movement layer (FVector(FLT_MAX) = none). Debug/tests. */
 	FVector GetLastMoveGoal() const { return LastMoveGoal; }
 	const FUnitTaskExecutor& GetTaskExecutor() const { return TaskExecutor; }
+	bool IsPanicking() const { return bPanicking; }
 
 	/** Movement layer for task execution (see IUnitTaskMover). Flat worlds: navmesh path (to GoalActor itself when given,
 	 *  partial paths allowed so big actors are reached at their edge), or a straight-line move when there is no usable
@@ -68,6 +69,8 @@ protected:
 	/** FollowShaman / GuardShaman while the Shaman is dead: wait at the Reincarnation Circle. */
 	void WaitForShaman(AShamanUnitBase* U);
 	void Think(AShamanUnitBase* U);
+	/** Swarm panic: run from the swarm, nothing else. Starting to panic cancels the unit's task. True while panicking (Think does nothing more). */
+	bool UpdatePanic(AShamanUnitBase* U, double Now);
 	void SteerOnSurface(AShamanUnitBase* U);
 
 	TWeakObjectPtr<AActor> Target;
@@ -81,6 +84,13 @@ protected:
 	float SurfaceAcceptance = 100.f;
 	float DecisionTimer = 0.f;
 	double LastThinkTime = -1.0; // preaching advances by the time between decisions (3.3)
+	// Swarm panic (Phase 3)
+	bool bPanicking = false;
+	float PanicTurn = 0.f;            // degrees added to the flee direction each time the unit gets stuck
+	double PanicCheckTime = 0.0;
+	FVector PanicCheckPos = FVector::ZeroVector;
+	FVector PanicStartPos = FVector::ZeroVector;
+	bool bPanicForgotTask = false;    // the panic cancelled a task: the unit stays where its flight ends
 	float RandFloat();
 
 	/** Executes the pawn's Active task (Phase 2.2). */

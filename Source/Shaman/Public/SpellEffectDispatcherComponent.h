@@ -11,7 +11,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnSpellEffectResolved, const FSpel
 /**
  * Effect registry for non-projectile spells. Listens to the owner's USpellComponent::OnSpellCast (unchanged)
  * and routes FSpellRow.EffectId to the matching USpellEffect instance. Add next to USpellComponent on any caster
- * (player Shaman, enemy Shamans, Stone Head scripts). Ships with ConvertWildmen, Invisibility and MagicalShield; later effects are added to Effects.
+ * (player Shaman, enemy Shamans, Stone Head scripts). Ships with ConvertWildmen, Invisibility, MagicalShield, LandBridge and InsectSwarm (Swarm); later effects are added to Effects.
  * Binds at BeginPlay to the USpellComponent already on the actor; use one dispatcher per caster.
  */
 UCLASS(ClassGroup=(Shaman), meta=(BlueprintSpawnableComponent))

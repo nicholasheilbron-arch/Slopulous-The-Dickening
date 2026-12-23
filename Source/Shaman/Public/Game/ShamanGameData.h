@@ -8,6 +8,7 @@
 #include "Tribes/TribeEconomy.h"
 #include "Buildings/ConstructionRules.h"
 #include "Characters/ShamanStatusComponent.h"
+#include "Characters/HealthComponent.h"
 #include "ShamanGameData.generated.h"
 
 class UDataTable;
@@ -45,6 +46,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tables") UDataTable* ResourceTable = nullptr;  // FResourceRow
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat") UHitReactionConfig* HitReaction = nullptr;
+	/** Slow healing for all units (Shamans, followers, Wildmen), paused for a while after damage. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat") FHealthRegenConfig HealthRegen;
 
 	/** WorldSeed 0 = pick a random seed each run (it is logged and shown on the HUD). Override with ?Seed=123. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="World") FWorldSeeds Seeds;

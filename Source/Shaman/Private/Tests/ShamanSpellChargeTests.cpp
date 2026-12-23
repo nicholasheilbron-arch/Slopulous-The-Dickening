@@ -73,7 +73,7 @@ namespace ShamanSpellChargeTestsPrivate
 		Add(TEXT("Three"),   MakeChargeRow(ESpellTargeting::Projectile, 1.f, 3, TEXT("FireBlast")));
 		Add(TEXT("Four"),    MakeChargeRow(ESpellTargeting::Projectile, 1.f, 4, TEXT("FireBlast")));
 		Add(TEXT("Nine"),    MakeChargeRow(ESpellTargeting::Projectile, 1.f, 9, TEXT("FireBlast"))); // clamped to 4
-		Add(TEXT("Swarm"),   MakeChargeRow(ESpellTargeting::Ground, 50.f, 3, TEXT("InsectSwarm"), 4.f, 30.f)); // no effect handler
+		Add(TEXT("Swarm"),   MakeChargeRow(ESpellTargeting::Ground, 50.f, 3, TEXT("NoHandlerYet"), 4.f, 30.f)); // no effect handler
 		FSpellRow Arm = MakeChargeRow(ESpellTargeting::Ground, 0.f, 0, TEXT("Armageddon"));
 		Arm.bSuperSpell = true;
 		Add(TEXT("Armageddon"), Arm);

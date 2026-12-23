@@ -465,6 +465,7 @@ bool AShamanUnitBase::UpdatePreaching(float DeltaSeconds)
 	{
 		return U && !U->IsPendingKillPending() && U->IsAlive() && !U->IsInsideBuilding() && U->TribeMember
 			&& !FShamanTargetRules::IsHiddenFrom(this, U) // can't preach to someone it can't see
+			&& !U->IsPanicking() // Swarm: too busy running to listen
 			&& FPreachRules::CanPreachTo(MyTribe, U->GetTribeId(), U->TribeMember->IsFollower(), U->GetRow().Role);
 	};
 
@@ -520,6 +521,7 @@ bool AShamanUnitBase::UpdatePreaching(float DeltaSeconds)
 
 bool AShamanUnitBase::IsInvisible() const { return Status && Status->Has(ShamanStatusTags::Invisible()); }
 bool AShamanUnitBase::IsShielded() const { return Status && Status->Has(ShamanStatusTags::Shielded()); }
+bool AShamanUnitBase::IsPanicking() const { return Status && Status->Has(ShamanStatusTags::Swarming()); }
 
 bool AShamanUnitBase::Reveal(FName Why)
 {
@@ -709,6 +711,7 @@ void AShamanUnitBase::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	if (!IsAlive()) return;
+	Health->AdvanceRegen(DeltaSeconds, UShamanGameData::Get(this)->HealthRegen); // all units, trainees inside a building too
 	if (IsInsideBuilding()) return; // hidden in a training building: no water, no hazards
 	UpdateWater(DeltaSeconds);
 }

@@ -476,6 +476,45 @@ void FUnitTaskExecutor::PauseWatchdog(double Now)
 	if (HasControl() && PausedSince < 0.0) PausedSince = Now;
 }
 
+void FUnitTaskExecutor::Disrupt(double Now)
+{
+	if (!HasControl()) return;
+	switch (Kind)
+	{
+	case ETaskExecKind::Gather:
+		if (GatherPhase == EGatherPhase::Harvesting)
+		{
+			ReleaseNodeSlot();
+			EnterGatherPhase(EGatherPhase::ToNode, Now); // the same node, if it still has room
+		}
+		break;
+	case ETaskExecKind::Build:
+	case ETaskExecKind::Repair:
+		if (BuildPhase == EBuildPhase::AtSite) EnterBuildPhase(EBuildPhase::ToSite, Now); // no work done from afar
+		break;
+	case ETaskExecKind::Train:
+		if (bInTrainingQueue)
+		{
+			UTribeMemberComponent* M = Member.Get();
+			ABuildingActor* Building = TrainBuilding.Get();
+			// Only one still waiting in line: a trainee inside the building can't be reached by anything outside.
+			if (M && Building && !Building->IsPendingKillPending() && Building->GetTrainee() != M)
+			{
+				Building->LeaveTrainingQueue(M);
+				bInTrainingQueue = false;
+			}
+		}
+		break;
+	default:
+		break;
+	}
+	// Whatever move was under way is gone: issue it again once free.
+	bMoveIssued = false;
+	LastRequestedGoal = FVector(FLT_MAX);
+	LastRequestTime = -1000.0;
+	PauseWatchdog(Now);
+}
+
 void FUnitTaskExecutor::Finish(ETribeTaskState Final, FName Reason, ETaskMoveResult Result)
 {
 	const int32 Id = TaskId;

@@ -121,6 +121,12 @@ public:
 	UFUNCTION(BlueprintCallable) bool IsShielded() const;
 	/** Ends invisibility (it attacked, preached, or a revealing effect hit it). True if it was invisible. */
 	UFUNCTION(BlueprintCallable) bool Reveal(FName Why);
+	/** Swarm: panicking (State.Swarming). The AI drops its fight, task, preaching or listening and runs from FleeFrom. */
+	UFUNCTION(BlueprintCallable) bool IsPanicking() const;
+	/** Where to run from and how far that reaches (set by the area that panics it; not saved, the area sets it again).
+	 *  Source: a thing that moves (the Swarm cloud). While it exists the unit runs from where it is now, not where it was. */
+	void SetFleeFrom(const FVector& Center, float Radius, const AActor* Source = nullptr) { FleeFromCenter = Center; FleeFromRadius = Radius; FleeFromSource = Source; bHasFleeFrom = true; }
+	bool GetFleeFrom(FVector& OutCenter, float& OutRadius) const { OutCenter = FleeFromSource.IsValid() ? FleeFromSource->GetActorLocation() : FleeFromCenter; OutRadius = FleeFromRadius; return bHasFleeFrom; }
 
 	/** Body position (the ragdoll's when ragdolling). */
 	FVector GetBodyLocation() const;
@@ -194,6 +200,10 @@ protected:
 	// 3.3
 	AActor* FindRangedTarget() const;
 	double LastRangedTime = -1000.0;
+	FVector FleeFromCenter = FVector::ZeroVector;
+	float FleeFromRadius = 0.f;
+	TWeakObjectPtr<const AActor> FleeFromSource;
+	bool bHasFleeFrom = false;
 	struct FPreachListener { TWeakObjectPtr<AShamanUnitBase> Unit; float Progress = 0.f; };
 	TArray<FPreachListener> PreachListeners;
 	TWeakObjectPtr<AShamanUnitBase> ListeningTo;

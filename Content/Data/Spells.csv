@@ -1,7 +1,7 @@
 ---,DisplayName,Description,Targeting,ManaCost,RangeRaw,Radius,CastTime,Cooldown,Damage,Knockback,Duration,BuildingDamageMultiplier,ProjectileSpeed,bHoming,bIgnites,bSuperSpell,bOneShot,EffectId,UnlockCondition,TerrainEffectId,TargetFilter,bFriendlyFire,MaxCharges,bChargingByDefault,Icon,ChargeManaCost
 Blast,Blast (Taka),Tracking fire blast. Low mana cost. Hurls nearby followers into the air.,Projectile,5,10,300,0.4,1.0,40,1.0,0,1.0,2500,true,true,false,false,FireBlast,Start,,AllUnits,true,4,true,,100
 Convert,Convert,Converts wildmen in the radius into Braves of your tribe.,Ground,5,100,500,0.6,2.0,0,0,0,1.0,0,false,false,false,false,ConvertWildmen,Start,,WildmenOnly,false,4,false,,100
-Swarm,Swarm,"Insects make enemy followers flee in panic; they abandon preaching, boats, and balloons.",Ground,50,30,600,0.6,4.0,0,0,12,1.0,0,false,false,false,false,InsectSwarm,Locked,,EnemiesOnly,false,3,false,,400
+Swarm,Swarm,"Roaming insects slowly sting enemies and make their followers flee in panic; they abandon preaching, boats, and balloons.",Ground,50,30,600,0.6,4.0,1,0,12,1.0,0,false,false,false,false,InsectSwarm,Locked,,EnemiesOnly,false,3,false,,400
 Invisibility,Invisibility,Followers turn invisible until they start fighting.,Ground,25,30,500,0.5,3.0,0,0,20,1.0,0,false,false,false,false,Invisibility,Locked,,FriendlyOnly,false,3,false,,500
 MagicalShield,Magical Shield,Shields followers from direct spells and cuts the damage they take.,Ground,30,30,500,0.5,3.0,0,0,25,1.0,0,false,false,false,false,MagicalShield,Locked,,FriendlyOnly,false,3,false,,500
 LandBridge,Land Bridge,Raises a land bridge from the Shaman to the target point.,Ground,30,50,300,0.8,3.0,0,0,0,1.0,0,false,false,false,false,LandBridge,Locked,LandBridge,AllUnits,false,3,false,,600

@@ -5,6 +5,9 @@
 #include "Characters/ShamanGuardRules.h"
 #include "Characters/UnitAbilityRules.h"
 #include "Characters/ShamanStatusComponent.h"
+#include "Spells/PanicRules.h"
+#include "World/ShamanTerrainActor.h"
+#include "Core/ShamanLog.h"
 
 namespace
 {
@@ -22,6 +25,7 @@ namespace
 #include "Terrain/ShamanTerrainSubsystem.h"
 #include "Navigation/ShamanSurfaceNavigation.h"
 #include "Navigation/PathFollowingComponent.h"
+#include "TribeComponent.h"
 #include "TribeMemberComponent.h"
 #include "NavigationSystem.h"
 #include "Engine/World.h"
@@ -106,6 +110,9 @@ void AShamanUnitAIController::Think(AShamanUnitBase* U)
 	const float ThinkDt = LastThinkTime < 0.0 ? 0.f : (float)FMath::Clamp(Now - LastThinkTime, 0.0, 0.5);
 	LastThinkTime = Now;
 
+	// Phase 3 Swarm: a panicking unit only runs (before anything else: it even stops listening to a preacher).
+	if (UpdatePanic(U, Now)) return;
+
 	// 3.3: held by an enemy preacher. Stands still and listens (its task waits; nothing else happens) until it converts
 	// or the preacher is killed or stops.
 	if (AShamanUnitBase* Preacher = U->GetPreacher())
@@ -165,6 +172,97 @@ void AShamanUnitAIController::Think(AShamanUnitBase* U)
 		else if (U->GetOrder() == EFollowerOrder::Patrol) Activity = EUnitSimState::Moving;
 		U->TribeMember->SetActivity(Activity);
 	}
+}
+
+bool AShamanUnitAIController::UpdatePanic(AShamanUnitBase* U, double Now)
+{
+	if (!U->IsPanicking() || U->IsInsideBuilding())
+	{
+		if (bPanicking)
+		{
+			// Calm again: drop the flight. A task given meanwhile issues its own move; autonomous behaviour picks up as usual.
+			bPanicking = false;
+			StopMovement();
+			LastMoveGoal = FVector(FLT_MAX);
+			// Its task was forgotten: stay where the flight ended, unless it was given something new to do meanwhile.
+			if (bPanicForgotTask && U->GetOrder() == EFollowerOrder::HoldPosition && U->GetOrderLocation().Equals(PanicStartPos, 1.f)
+				&& !(U->TribeMember && U->TribeMember->HasTask()))
+				U->SetOrder(EFollowerOrder::HoldPosition, U->GetActorLocation());
+			bPanicForgotTask = false;
+		}
+		return false;
+	}
+	const UShamanGameData* Data = UShamanGameData::Get(U);
+	const FShamanStatusConfig Cfg = Data ? Data->Status : FShamanStatusConfig();
+	const FVector Here = U->GetActorLocation();
+	if (!bPanicking)
+	{
+		bPanicking = true;
+		PanicTurn = 0.f;
+		PanicCheckTime = Now;
+		PanicCheckPos = Here;
+		StopMovement(); // whatever move was under way (a task, a chase, following) stops
+		LastMoveGoal = FVector(FLT_MAX);
+		// PM decision: panic cancels the task (the unit forgets it) rather than pausing it.
+		bPanicForgotTask = false;
+		PanicStartPos = Here;
+		if (UTribeMemberComponent* M = U->TribeMember)
+			if (M->HasTask())
+				if (UTribeComponent* Tribe = UTribeComponent::FindTribeFor(U))
+					bPanicForgotTask = Tribe->CancelTask(M->GetCurrentTaskId(), TEXT("Panic"));
+		// Move and gather commands also leave a "hold there" order behind: forget that too, or the unit would walk back.
+		// Guard, patrol and follow orders are standing orders, not tasks: they stay.
+		if (bPanicForgotTask && U->GetOrder() == EFollowerOrder::HoldPosition) U->SetOrder(EFollowerOrder::HoldPosition, Here);
+		UE_LOG(LogShaman, Verbose, TEXT("%s panics."), *U->GetName());
+	}
+	// Everything else stops: fighting, preaching (its listeners go free), listening (the preacher lets go of a unit
+	// that panics). A task given to it while it panics waits until it is calm, with no work done from afar.
+	Target = nullptr;
+	U->StopPreaching();
+	TaskExecutor.Disrupt(Now);
+	if (U->TribeMember) U->TribeMember->SetActivity(EUnitSimState::Moving);
+
+	// No headway for a while (a wall, the shore, a cliff, the map edge): try another way. A unit is never stuck for good.
+	if (Now - PanicCheckTime >= Cfg.PanicStuckTime)
+	{
+		if (FShamanSpace::HorizontalDistance(this, Here, PanicCheckPos) < 100.f)
+		{
+			PanicTurn += 90.f;
+			StopMovement();
+			LastMoveGoal = FVector(FLT_MAX);
+		}
+		PanicCheckTime = Now;
+		PanicCheckPos = Here;
+	}
+
+	FVector Source;
+	float SourceRadius;
+	if (!U->GetFleeFrom(Source, SourceRadius)) { Source = Here; SourceRadius = 0.f; }
+	const float Fallback = FPanicRules::FallbackAngleFor(U->GetUniqueID());
+	FVector Goal;
+	FVector Ground;
+	FPlanetFrame Planet;
+	if (FShamanSpace::GetPlanet(this, Planet))
+	{
+		// Planet: away along the ground (the tangent plane here); no map edge.
+		const FVector Up = FShamanSpace::GetUp(this, Here);
+		FVector Away = FVector::VectorPlaneProject(Here - Source, Up);
+		if (Away.SizeSquared() < 1.f) Away = FVector::VectorPlaneProject(FRotator(0.f, Fallback, 0.f).Vector(), Up);
+		Away = Away.GetSafeNormal().RotateAngleAxis(PanicTurn, Up);
+		const float Along = FMath::Max(Cfg.PanicFleeDistance * 0.5f, SourceRadius + Cfg.PanicFleeDistance - (float)FVector::Dist(Here, Source));
+		Goal = Here + Away * Along;
+		if (FShamanSpace::ProjectToGround(this, Goal + Up * 500.f, Ground)) Goal = Ground;
+	}
+	else
+	{
+		const AShamanTerrainActor* Terrain = AShamanTerrainActor::Find(this);
+		const FVector2D G2 = FPanicRules::FleeGoal(FVector2D(Here), FVector2D(Source), SourceRadius, Cfg.PanicFleeDistance, PanicTurn,
+			Fallback, Terrain ? Terrain->GetHalfSize() : 0.f, Cfg.PanicEdgeMargin);
+		Goal = FVector(G2, Here.Z);
+		if (FShamanSpace::ProjectToGround(this, FVector(G2, Here.Z + 2000.f), Ground)) Goal = Ground;
+	}
+	MoveToward(Goal, 60.f, /*RepathDistance*/ 250.f);
+	return true;
 }
 
 void AShamanUnitAIController::StopMovement()

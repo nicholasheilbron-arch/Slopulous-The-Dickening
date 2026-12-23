@@ -174,6 +174,10 @@ public:
 	void Update(double Now);
 	/** The unit cannot move for a while (ragdoll, stagger): don't count it as stuck. */
 	void PauseWatchdog(double Now);
+	/** The unit can't get to its task for now (one given to it while it panics; panic itself
+	 *  cancels the task it had). Work in hand stops: a harvest in progress is dropped and its node slot
+	 *  freed, a builder leaves the site, a unit waiting in a training line leaves the line. The task itself stays: once the unit is free again it walks back and carries on. */
+	void Disrupt(double Now);
 
 	/** An executable task is Active and this executor drives the unit (autonomous behaviour must yield). */
 	bool HasControl() const { return TaskId != INDEX_NONE; }

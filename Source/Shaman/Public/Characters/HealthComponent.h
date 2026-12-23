@@ -7,6 +7,17 @@
 class UDamageType;
 class AController;
 
+/** Slow healing for every unit (UShamanGameData::HealthRegen). */
+USTRUCT(BlueprintType)
+struct SHAMAN_API FHealthRegenConfig
+{
+	GENERATED_BODY()
+	/** Share of max health healed per second, in percent. 0 = no regeneration. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float PercentPerSecond = 1.f;
+	/** Healing starts this long after the last damage, so slow damage over time (Swarm) is never healed away as it lands. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float DelayAfterDamage = 5.f;
+};
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnHealthChanged, float, Health, float, MaxHealth, float, Delta);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnDied, AActor*, Killer, AController*, KillerController);
 
@@ -17,18 +28,28 @@ class SHAMAN_API UHealthComponent : public UActorComponent, public IShamanSaveab
 {
 	GENERATED_BODY()
 public:
-	// IShamanSaveable (F2): current and max health. Death itself is replayed by the owning unit.
-	virtual void SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx) override { Ar << MaxHealth; Ar << Health; }
+	// IShamanSaveable (F2): current and max health, time since the last damage (version 5). Death itself is replayed by the owning unit.
+	virtual void SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx) override
+	{
+		Ar << MaxHealth;
+		Ar << Health;
+		if (Ctx.Version >= 5) Ar << SecondsSinceDamage;
+	}
 	virtual void PostLoadSaveState(const FShamanSaveContext& Ctx) override { OnHealthChanged.Broadcast(Health, MaxHealth, 0.f); }
 	UHealthComponent();
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MaxHealth = 100.f;
 	UPROPERTY(BlueprintReadOnly) float Health = 100.f;
 
-	UFUNCTION(BlueprintCallable) void InitHealth(float InMax) { MaxHealth = FMath::Max(1.f, InMax); Health = MaxHealth; bDead = false; }
-	UFUNCTION(BlueprintCallable) void ResetHealth() { Health = MaxHealth; bDead = false; }
+	UFUNCTION(BlueprintCallable) void InitHealth(float InMax) { MaxHealth = FMath::Max(1.f, InMax); Health = MaxHealth; bDead = false; SecondsSinceDamage = NeverDamaged; }
+	UFUNCTION(BlueprintCallable) void ResetHealth() { Health = MaxHealth; bDead = false; SecondsSinceDamage = NeverDamaged; }
 	UFUNCTION(BlueprintCallable) bool IsDead() const { return bDead; }
 	UFUNCTION(BlueprintCallable) float GetHealthFraction() const { return MaxHealth > 0.f ? Health / MaxHealth : 0.f; }
+	/** Damage with every normal rule (invulnerable, Magical Shield, death). OnTakeAnyDamage ends up here; damage over time
+	 *  (AShamanStatusArea) calls it directly. */
+	void ApplyDamage(float Damage, AActor* DamageCauser, AController* InstigatedBy);
+	/** Moves regeneration on by Seconds (the owning unit's Tick calls this). Heals only once DelayAfterDamage has passed. */
+	void AdvanceRegen(float Seconds, const FHealthRegenConfig& Config);
 	/** Instant death (drowning, swamp, out of world). */
 	UFUNCTION(BlueprintCallable) void Kill(AActor* Killer);
 
@@ -44,7 +65,9 @@ protected:
 
 private:
 	void Die(AActor* Killer, AController* KillerController);
+	static constexpr float NeverDamaged = 1.e6f;
 	bool bDead = false;
+	float SecondsSinceDamage = NeverDamaged;
 	float LastDamage = 0.f;
 	TWeakObjectPtr<AActor> LastCauser;
 };

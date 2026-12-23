@@ -10,6 +10,8 @@ namespace ShamanStatusTags
 {
 	SHAMAN_API const FGameplayTag& Invisible();
 	SHAMAN_API const FGameplayTag& Shielded();
+	/** Swarm panic: the unit drops what it is doing and flees the insects. */
+	SHAMAN_API const FGameplayTag& Swarming();
 }
 
 /** Tuning shared by every status (UShamanGameData::Status). Per-spell values live on the spell's effect. */
@@ -19,6 +21,12 @@ struct SHAMAN_API FShamanStatusConfig
 	GENERATED_BODY()
 	/** An invisible unit doesn't go looking for fights: it only picks targets this close (it still fights back up close). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float InvisibleAggroRadius = 350.f;
+	/** Swarm: how far past the cloud's edge a panicking unit runs. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float PanicFleeDistance = 700.f;
+	/** Swarm: panicking units never run closer than this to the edge of the flat map. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float PanicEdgeMargin = 400.f;
+	/** Swarm: a panicking unit that makes no headway for this long tries another direction (no getting stuck). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float PanicStuckTime = 1.5f;
 };
 
 /** Pure status rules (no world), shared by targeting, the AI and the HUD. */

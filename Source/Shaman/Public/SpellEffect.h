@@ -18,6 +18,7 @@ struct SHAMAN_API FSpellEffectContext
 	UPROPERTY(BlueprintReadOnly) FVector Target = FVector::ZeroVector;
 	UPROPERTY(BlueprintReadOnly) float Radius = 0.f;    // FSpellRow::Radius
 	UPROPERTY(BlueprintReadOnly) float Duration = 0.f;  // FSpellRow::Duration
+	UPROPERTY(BlueprintReadOnly) float Damage = 0.f;    // FSpellRow::Damage (lingering areas: per second)
 };
 
 USTRUCT(BlueprintType)

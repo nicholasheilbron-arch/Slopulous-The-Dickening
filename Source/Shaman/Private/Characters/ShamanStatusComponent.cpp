@@ -14,6 +14,12 @@ const FGameplayTag& ShamanStatusTags::Shielded()
 	return Tag;
 }
 
+const FGameplayTag& ShamanStatusTags::Swarming()
+{
+	static const FGameplayTag Tag = FGameplayTag::RequestGameplayTag(TEXT("State.Swarming"), false);
+	return Tag;
+}
+
 UShamanStatusComponent::UShamanStatusComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;

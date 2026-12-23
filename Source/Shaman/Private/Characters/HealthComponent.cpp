@@ -14,6 +14,22 @@ void UHealthComponent::BeginPlay()
 
 void UHealthComponent::HandleAnyDamage(AActor* DamagedActor, float Damage, const UDamageType*, AController* InstigatedBy, AActor* DamageCauser)
 {
+	ApplyDamage(Damage, DamageCauser, InstigatedBy);
+}
+
+void UHealthComponent::AdvanceRegen(float Seconds, const FHealthRegenConfig& Config)
+{
+	if (bDead || Seconds <= 0.f) return;
+	SecondsSinceDamage = FMath::Min(SecondsSinceDamage + Seconds, NeverDamaged);
+	const float HealTime = FMath::Min(Seconds, SecondsSinceDamage - Config.DelayAfterDamage);
+	if (HealTime <= 0.f || Health >= MaxHealth || Config.PercentPerSecond <= 0.f) return;
+	const float Before = Health;
+	Health = FMath::Min(MaxHealth, Health + MaxHealth * Config.PercentPerSecond * 0.01f * HealTime);
+	OnHealthChanged.Broadcast(Health, MaxHealth, Health - Before);
+}
+
+void UHealthComponent::ApplyDamage(float Damage, AActor* DamageCauser, AController* InstigatedBy)
+{
 	if (bDead || Damage <= 0.f) return;
 	if (const IShamanDamageReceiver* R = Cast<IShamanDamageReceiver>(GetOwner()))
 	{
@@ -22,6 +38,7 @@ void UHealthComponent::HandleAnyDamage(AActor* DamagedActor, float Damage, const
 	}
 	if (Damage <= 0.f) return;
 	LastDamage = Damage;
+	SecondsSinceDamage = 0.f;
 	LastCauser = DamageCauser;
 	Health = FMath::Max(0.f, Health - Damage);
 	OnHealthChanged.Broadcast(Health, MaxHealth, -Damage);

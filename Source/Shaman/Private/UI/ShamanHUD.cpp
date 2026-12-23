@@ -723,7 +723,7 @@ void AShamanHUD::DrawConstructionOverlay(const AShamanPlayerController* PC, floa
 			bOurs ? FLinearColor(0.4f, 1.f, 0.5f) : FLinearColor(1.f, 0.45f, 0.3f), FString());
 	}
 
-	// Phase 3: time left on Magical Shield (blue) and Invisibility (pale) over every unit the player can see.
+	// Phase 3: time left on Magical Shield (blue), Invisibility (pale) and Swarm panic (yellow) over every unit the player can see.
 	for (TActorIterator<AShamanUnitBase> It(GetWorld()); It; ++It)
 	{
 		const AShamanUnitBase* U = *It;
@@ -739,6 +739,11 @@ void AShamanHUD::DrawConstructionOverlay(const AShamanPlayerController* PC, floa
 			Y -= 6.f * UI;
 		}
 		if (U->IsInvisible())
+		{
 			DrawBar(S.X - 20.f * UI, Y, 40.f * UI, 4.f * UI, U->Status->GetTimeLeft01(ShamanStatusTags::Invisible()), FLinearColor(0.85f, 0.9f, 1.f), FString());
+			Y -= 6.f * UI;
+		}
+		if (U->IsPanicking()) // Swarm
+			DrawBar(S.X - 20.f * UI, Y, 40.f * UI, 4.f * UI, U->Status->GetTimeLeft01(ShamanStatusTags::Swarming()), FLinearColor(0.95f, 0.8f, 0.1f), FString());
 	}
 }

@@ -634,7 +634,7 @@ void AShamanUnitBase::HandleDeath(AActor* Killer, AController*)
 	// Death launch (hit-reaction stand-in) only for deaths dealt by something. Deaths without a killer (drowning,
 	// left the world) used the whole remaining health as "damage": ~8000 uu/s for a Shaman, enough to circle a
 	// planet. Shamans never get a death launch: their body must stay put until reincarnation.
-	const float LaunchDamage = (Killer && !IsShaman()) ? FMath::Max(Health->GetLastDamage(), 1.f) : 0.f;
+	const float LaunchDamage = (Killer && !IsShaman()) ? FMath::Max(Health->GetLastImpact(), 1.f) : 0.f;
 	HitReaction->EnterDeathRagdoll(Dir, LaunchDamage);
 	if (GetMesh()->GetSkeletalMeshAsset()) GetCharacterMovement()->DisableMovement(); // real ragdoll takes over
 	if (IsShaman()) FreezeCorpse();
@@ -711,8 +711,10 @@ void AShamanUnitBase::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	if (!IsAlive()) return;
-	Health->AdvanceRegen(DeltaSeconds, UShamanGameData::Get(this)->HealthRegen); // all units, trainees inside a building too
-	if (IsInsideBuilding()) return; // hidden in a training building: no water, no hazards
+	FHealthRegenConfig Regen = UShamanGameData::Get(this)->HealthRegen; // all units, those inside a building too
+	if (TribeMember->IsHungry()) Regen.PercentPerSecond = 0.f; // too long without food: the pause after damage still runs down
+	Health->AdvanceRegen(DeltaSeconds, Regen);
+	if (IsInsideBuilding()) return; // hidden in a building: no water, no hazards
 	UpdateWater(DeltaSeconds);
 }
 

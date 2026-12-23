@@ -10,6 +10,7 @@
 #include "Game/ShamanGameData.h"
 #include "Tribes/TribeSubsystem.h"
 #include "Core/ShamanInterfaces.h"
+#include "Core/ShamanTargetRules.h"
 #include "Core/ShamanDebug.h"
 #include "Camera/CameraComponent.h"
 #include "GameFramework/SpringArmComponent.h"
@@ -70,12 +71,12 @@ void AShamanCharacter::BeginPlay()
 	const bool bWantCharges = Data->bPlayerUsesSpellCharges && TribeDef && TribeDef->bPlayerControlled && Spells->SpellTable;
 	bChargeDataMissing = bWantCharges && !USpellComponent::TableHasChargeData(Spells->SpellTable);
 	Spells->bUseChargeEconomy = bWantCharges && !bChargeDataMissing;
+	Spells->ManaConfig = Data->Mana; // also read without charges: the training share of an enemy tribe (Phase 4.1)
 	if (Spells->bUseChargeEconomy)
 	{
 		// Populous mana: made only by the tribe's living members (per minute, by activity); the level starts with an empty
 		// pool, so the first mana goes straight into charging Blast.
 		Spells->bTribeManaGeneration = true;
-		Spells->ManaConfig = Data->Mana;
 		Spells->MaxMana = Data->Mana.PoolCap;
 		Spells->Mana = FMath::Min(Data->Mana.StartingMana, Spells->MaxMana);
 	}
@@ -127,17 +128,48 @@ bool AShamanCharacter::SelectSpell(FName SpellId)
 	return true;
 }
 
+void AShamanCharacter::GetAimView(FVector& ViewLoc, FRotator& ViewRot) const
+{
+	if (const APlayerController* PC = Cast<APlayerController>(GetController())) PC->GetPlayerViewPoint(ViewLoc, ViewRot);
+	else { ViewLoc = GetActorLocation() + FShamanSpace::GetUp(this, GetActorLocation()) * 60.f; ViewRot = GetActorRotation(); }
+}
+
 FVector AShamanCharacter::GetAimPoint() const
 {
-	const AController* C = GetController();
 	FVector ViewLoc; FRotator ViewRot;
-	if (const APlayerController* PC = Cast<APlayerController>(C)) PC->GetPlayerViewPoint(ViewLoc, ViewRot);
-	else { ViewLoc = GetActorLocation() + FShamanSpace::GetUp(this, GetActorLocation()) * 60.f; ViewRot = GetActorRotation(); }
+	GetAimView(ViewLoc, ViewRot);
 	const FVector End = ViewLoc + ViewRot.Vector() * AimTraceDistance;
 	FHitResult Hit;
 	FCollisionQueryParams Params(TEXT("ShamanAim"), true, this);
 	if (GetWorld()->LineTraceSingleByChannel(Hit, ViewLoc, End, ECC_Visibility, Params)) return Hit.ImpactPoint;
 	return End;
+}
+
+FVector AShamanCharacter::GetSpellAimPoint(FName SpellId) const
+{
+	const FVector Aim = GetAimPoint();
+	const FSpellRow* SpellRow = Spells->GetSpellRow(SpellId);
+	const USpellEffect* Effect = SpellRow ? EffectDispatcher->FindEffect(SpellRow->EffectId) : nullptr;
+	if (!Effect || !Effect->AimsAtUnits()) return Aim;
+	// Unit capsules ignore the crosshair trace (it lands on the ground behind them), so look for a body along the same line,
+	// from level with the Shaman to where that trace ended.
+	FVector ViewLoc; FRotator ViewRot;
+	GetAimView(ViewLoc, ViewRot);
+	const FVector Dir = (Aim - ViewLoc).GetSafeNormal();
+	const FVector Start = ViewLoc + Dir * FMath::Clamp(FVector::DotProduct(GetActorLocation() - ViewLoc, Dir), 0.0, FVector::Dist(ViewLoc, Aim));
+	TArray<FHitResult> Hits;
+	GetWorld()->SweepMultiByObjectType(Hits, Start, Aim, FQuat::Identity, FCollisionObjectQueryParams(ECC_Pawn),
+		FCollisionShape::MakeSphere(UnitAimRadius), FCollisionQueryParams(TEXT("ShamanUnitAim"), false, this));
+	float Best = TNumericLimits<float>::Max();
+	FVector Point = Aim;
+	for (const FHitResult& H : Hits)
+	{
+		const AShamanUnitBase* U = Cast<AShamanUnitBase>(H.GetActor());
+		// An invisible enemy must not give itself away by pulling the aim.
+		if (!U || !FShamanTargetRules::CanTarget(this, U, SpellRow->TargetFilter, SpellRow->bFriendlyFire)) continue;
+		if (H.Distance < Best) { Best = H.Distance; Point = U->GetActorLocation(); }
+	}
+	return Point;
 }
 
 bool AShamanCharacter::TryCastSpell(FName SpellId, FVector AimPoint)
@@ -355,7 +387,7 @@ void AShamanCharacter::LookUpAtRate(float V) { InputLookUp(V * BaseLookUpRate * 
 void AShamanCharacter::InputCast()
 {
 	const FName Id = GetSelectedSpellId();
-	if (!Id.IsNone()) TryCastSpell(Id, GetAimPoint());
+	if (!Id.IsNone()) TryCastSpell(Id, GetSpellAimPoint(Id));
 }
 
 void AShamanCharacter::InputMelee() { TryMeleeAttack(nullptr); }

@@ -3,6 +3,7 @@
 #include "SpellEffect_ApplyStatus.h"
 #include "SpellEffect_LandBridge.h"
 #include "SpellEffect_StatusArea.h"
+#include "SpellEffect_Strike.h"
 #include "SpellComponent.h"
 #include "SpellRow.h"
 #include "Engine/DataTable.h"
@@ -39,6 +40,12 @@ USpellEffectDispatcherComponent::USpellEffectDispatcherComponent()
 		Swarm->Movement.bMoves = true; // roams, and drifts after enemies near it
 		Effects.Add(Swarm);
 	}
+	{
+		// Lightning: strikes one spot; everything it does to units and buildings comes from the row.
+		USpellEffect_Strike* Lightning = CreateDefaultSubobject<USpellEffect_Strike>(TEXT("Lightning"));
+		Lightning->EffectId = TEXT("Lightning");
+		Effects.Add(Lightning);
+	}
 }
 
 void USpellEffectDispatcherComponent::BeginPlay()
@@ -71,7 +78,15 @@ void USpellEffectDispatcherComponent::HandleSpellCast(FName SpellId, FName Effec
 	Ctx.Target = Target;
 	Ctx.Radius = Radius;
 	Ctx.Duration = Duration;
-	if (const FSpellRow* Row = BoundSpells ? BoundSpells->GetSpellRow(SpellId) : nullptr) Ctx.Damage = Row->Damage;
+	if (const FSpellRow* Row = BoundSpells ? BoundSpells->GetSpellRow(SpellId) : nullptr)
+	{
+		Ctx.Damage = Row->Damage;
+		Ctx.Knockback = Row->Knockback;
+		Ctx.BuildingDamageMultiplier = Row->BuildingDamageMultiplier;
+		Ctx.bIgnites = Row->bIgnites;
+		Ctx.TargetFilter = Row->TargetFilter;
+		Ctx.bFriendlyFire = Row->bFriendlyFire;
+	}
 	Dispatch(Ctx);
 }
 

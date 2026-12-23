@@ -46,8 +46,9 @@ public:
 	UFUNCTION(BlueprintCallable) bool IsDead() const { return bDead; }
 	UFUNCTION(BlueprintCallable) float GetHealthFraction() const { return MaxHealth > 0.f ? Health / MaxHealth : 0.f; }
 	/** Damage with every normal rule (invulnerable, Magical Shield, death). OnTakeAnyDamage ends up here; damage over time
-	 *  (AShamanStatusArea) calls it directly. */
-	void ApplyDamage(float Damage, AActor* DamageCauser, AController* InstigatedBy);
+	 *  (AShamanStatusArea) calls it directly.
+	 *  Impact: how hard a killing blow throws the body, when that differs from the damage (below 0 = same as Damage). */
+	void ApplyDamage(float Damage, AActor* DamageCauser, AController* InstigatedBy, float Impact = -1.f);
 	/** Moves regeneration on by Seconds (the owning unit's Tick calls this). Heals only once DelayAfterDamage has passed. */
 	void AdvanceRegen(float Seconds, const FHealthRegenConfig& Config);
 	/** Instant death (drowning, swamp, out of world). */
@@ -55,6 +56,7 @@ public:
 
 	AActor* GetLastDamageCauser() const { return LastCauser.Get(); }
 	float GetLastDamage() const { return LastDamage; }
+	float GetLastImpact() const { return LastImpact; }
 
 	UPROPERTY(BlueprintAssignable) FOnHealthChanged OnHealthChanged;
 	UPROPERTY(BlueprintAssignable) FOnDied OnDied;
@@ -69,5 +71,6 @@ private:
 	bool bDead = false;
 	float SecondsSinceDamage = NeverDamaged;
 	float LastDamage = 0.f;
+	float LastImpact = 0.f;
 	TWeakObjectPtr<AActor> LastCauser;
 };

@@ -5,6 +5,7 @@
 #include "SpellEffectDispatcherComponent.h"
 #include "Game/ShamanGameMode.h"
 #include "Tribes/TribeSubsystem.h"
+#include "Tribes/ShamanPopulationSubsystem.h"
 #include "TribeComponent.h"
 #include "Player/ShamanPlayerController.h"
 #include "Player/ShamanSelectionComponent.h"
@@ -82,7 +83,7 @@ void AShamanHUD::DrawHUD()
 	// Bars (bottom-left). Tribe mana adds two flow lines, so the block starts higher.
 	const bool bTribeMana = S->Spells->bTribeManaGeneration;
 	const float BX = 30.f * UI, BW = 320.f * UI, BH = 22.f * UI;
-	float BY = SH - (bTribeMana ? 150.f : 110.f) * UI;
+	float BY = SH - (bTribeMana ? 168.f : 128.f) * UI;
 	DrawBar(BX, BY, BW, BH, S->Health->GetHealthFraction(), FLinearColor(0.75f, 0.1f, 0.1f),
 		FString::Printf(TEXT("Health %.0f / %.0f"), S->Health->Health, S->Health->MaxHealth));
 	BY += BH + 10.f * UI;
@@ -118,6 +119,12 @@ void AShamanHUD::DrawHUD()
 	DrawLine(FString::Printf(TEXT("Followers %d / %d   (more followers = faster mana & rebirth)"), Followers, Cap), BX, BY, FLinearColor::White, 0.85f * UI);
 	if (MyTribeComp) // Slice 3: what the tribe has gathered
 		DrawLine(FString::Printf(TEXT("Stockpile:  %s"), *MyTribeComp->GetStockpile().ToString()), BX, BY + 20.f * UI, FLinearColor(0.95f, 0.85f, 0.6f), 0.8f * UI);
+	const UShamanPopulationSubsystem* Population = UShamanPopulationSubsystem::Get(this);
+	if (const FTribePopulation* Pop = Population ? Population->GetTribe(MyTribe) : nullptr)
+		DrawLine(FString::Printf(TEXT("Housing:  %d Brave(s), %d spot(s), %d inside%s%s"), Pop->Braves, Pop->HousingSpots, Pop->BravesInside,
+			Pop->OpenSpots() <= 0 ? TEXT("   no free housing: no births") : TEXT(""),
+			Pop->Hungry > 0 ? *FString::Printf(TEXT("   %d HUNGRY: not healing"), Pop->Hungry) : TEXT("")),
+			BX, BY + 38.f * UI, Pop->Hungry > 0 ? FLinearColor(1.f, 0.5f, 0.3f) : FLinearColor(0.8f, 0.95f, 0.75f), 0.8f * UI);
 
 	if (!S->Spells->SpellTable)
 		DrawLine(TEXT("No spell data loaded: import Content/Data/Spells.csv as a DataTable (row type SpellRow)"), SW * 0.5f, SH - 120.f * UI, FLinearColor(1.f, 0.3f, 0.3f), 1.f * UI, true);
@@ -243,10 +250,10 @@ void AShamanHUD::DrawControlOverlay(const AShamanPlayerController* PC, float SW,
 	DrawLine(bRTS ? TEXT("RTS MODE") : TEXT("SHAMAN MODE"), SW * 0.5f, 10.f * UI,
 		bRTS ? FLinearColor(1.f, 0.85f, 0.25f) : FLinearColor(0.55f, 0.85f, 1.f), 1.4f * UI, true);
 	DrawLine(bRTS
-		? TEXT("Enter: Shaman mode   LMB: select / drag box (Shift adds)   RMB: move (on Shaman / flag / your building: guard it; your site or damaged building: build / repair; your training hut: Braves train; on a tree, stone, ore or bush: gather)   Spell panel: LMB select, RMB charge   WASD: pan   Q/E or MMB drag: rotate   Wheel: zoom   F: focus   Home: Shaman   Backspace: clear")
+		? TEXT("Enter: Shaman mode   LMB: select / drag box (Shift adds)   RMB: move (on Shaman / flag / your building: guard it; your site or damaged building: build / repair; your training hut: Braves train; your house: Braves move in; on a tree, stone, ore or bush: gather)   Spell panel: LMB select, RMB charge   WASD: pan   Q/E or MMB drag: rotate   Wheel: zoom   F: focus   Home: Shaman   Backspace: clear")
 		: TEXT("Enter: RTS mode"), SW * 0.5f, 40.f * UI, FLinearColor(1.f, 1.f, 1.f, 0.65f), 0.7f * UI, true);
 	if (bRTS)
-		DrawLine(TEXT("B: build (B again: next)   G: guard Shaman   P: plant flag   Del: remove flag or site   Ctrl+RMB flags: patrol   Ctrl+Alt+RMB ground: patrol (double-click: guard spot)"),
+		DrawLine(TEXT("B: build (B again: next)   G: guard Shaman   P: plant flag   Del: remove flag or site   C on a house: call residents out   Ctrl+RMB flags: patrol   Ctrl+Alt+RMB ground: patrol (double-click: guard spot)"),
 			SW * 0.5f, 56.f * UI, FLinearColor(1.f, 1.f, 1.f, 0.55f), 0.65f * UI, true);
 	if (bRTS && PC->IsRouteOpen())
 		DrawLine(FString::Printf(TEXT("Patrol route: %d / %d points (release Ctrl to finish)"), PC->GetRoutePoints().Num(), PC->MaxPatrolPoints),
@@ -674,24 +681,38 @@ void AShamanHUD::DrawConstructionOverlay(const AShamanPlayerController* PC, floa
 			FLinearColor(1.f, 1.f, 1.f, 0.65f), 0.7f * UI, true);
 	}
 
-	// Progress bars over the player's sites, busy training buildings (3.3) and damaged buildings (visible ones only).
+	const UShamanPopulationSubsystem* Population = UShamanPopulationSubsystem::Get(this);
+	// Progress bars over the player's sites, houses, busy training buildings (3.3) and damaged buildings (visible ones only).
 	for (const ABuildingActor* B : Tribes->GetBuildings(Tribe))
 	{
 		if (!B || B->IsPendingKillPending()) continue;
 		const bool bSite = B->IsUnderConstruction();
-		const bool bTraining = B->IsTrainingBuilding() && B->GetTrainingQueueLength() > 0;
-		if (!bSite && !bTraining && !B->NeedsRepair()) continue;
+		const bool bBurning = B->IsBurning(); // a fire shows the health bar, whatever else goes on there
+		const bool bTraining = B->IsTrainingBuilding() && B->GetTrainingQueueLength() > 0 && !bBurning;
+		const bool bLivedIn = B->IsHouse() && !bBurning && !B->NeedsRepair() && B->GetResidents().Num() > 0;
+		if (!bSite && !bTraining && !bBurning && !bLivedIn && !B->NeedsRepair()) continue;
 		const FVector Up = FShamanSpace::GetUp(this, B->GetActorLocation());
 		FVector2D S;
 		if (!PlayerOwner->ProjectWorldLocationToScreen(B->GetActorLocation() + Up * 320.f, S, false)) continue;
 		if (S.X < 0.f || S.Y < 0.f || S.X > SW || S.Y > SH) continue;
 		const float W = 110.f * UI, H = 12.f * UI;
-		if (bSite)
+		if (bSite && !bBurning)
 		{
 			const FConstructionState& St = B->GetConstructionState();
 			DrawBar(S.X - W * 0.5f, S.Y, W, H, B->GetBuildProgress01(), FLinearColor(0.95f, 0.75f, 0.3f),
 				FString::Printf(TEXT("%s %d%%  %s / %s  (%d)"), *B->GetRow().DisplayName.ToString(), FMath::RoundToInt(B->GetBuildProgress01() * 100.f),
 					*St.Delivered.ToString(), *B->GetRow().Cost.ToString(), B->GetBuilderCount()));
+		}
+		else if (bLivedIn)
+		{
+			const FBuildingUpgrade* Next = B->GetNextUpgrade();
+			const FString Grow = !Next ? FString() : B->IsReadyToRenovate()
+				? FString::Printf(TEXT("  renovating %d%%"), FMath::RoundToInt(B->GetRenovationProgress01() * 100.f))
+				: FString::Printf(TEXT("  next size %s / %s"), *B->GetRenovationState().Delivered.ToString(), *Next->Cost.ToString());
+			const FHousePopulation* Living = Population ? Population->GetHouse(B) : nullptr;
+			DrawBar(S.X - W * 0.5f, S.Y, W, H, B->GetBirthProgress(), FLinearColor(0.45f, 0.8f, 0.4f),
+				FString::Printf(TEXT("%s %d / %d  %s%s"), *B->GetRow().DisplayName.ToString(), B->GetResidents().Num(), B->GetPopulationCapacity(),
+					Living ? FPopulationRules::BlockName(Living->Block) : TEXT(""), *Grow));
 		}
 		else if (bTraining)
 		{
@@ -704,7 +725,7 @@ void AShamanHUD::DrawConstructionOverlay(const AShamanPlayerController* PC, floa
 		else
 		{
 			DrawBar(S.X - W * 0.5f, S.Y, W, H, B->GetHealth() / B->GetMaxHealth(), FLinearColor(0.9f, 0.25f, 0.2f),
-				FString::Printf(TEXT("%s %.0f / %.0f"), *B->GetRow().DisplayName.ToString(), B->GetHealth(), B->GetMaxHealth()));
+				FString::Printf(TEXT("%s%s %.0f / %.0f"), *B->GetRow().DisplayName.ToString(), bBurning ? TEXT(" ON FIRE") : TEXT(""), B->GetHealth(), B->GetMaxHealth()));
 		}
 	}
 

@@ -136,6 +136,10 @@ public:
 	int32 CommandBuild(const TArray<AShamanUnitBase*>& Units, ABuildingActor* Building);
 	/** The selected Braves go to train at Building (3.3, one at a time inside). Returns how many; 0 if none are Braves. */
 	int32 CommandTrain(const TArray<AShamanUnitBase*>& Units, ABuildingActor* Building);
+	/** The selected Braves go to live in House, as far as there is room (population growth). Returns how many. */
+	int32 CommandLiveIn(const TArray<AShamanUnitBase*>& Units, ABuildingActor* House);
+	/** Everybody who lives in House comes out, is selected and waits for orders. Returns how many. */
+	int32 CommandCallOut(ABuildingActor* House);
 	/** Cancels one of the player's sites (refunds delivered materials). */
 	bool CancelOwnSite(ABuildingActor* Site);
 
@@ -170,6 +174,7 @@ protected:
 	void OnPlaceFlagPressed();
 	void OnRemoveFlagPressed();
 	void OnBuildPressed();
+	void OnCallOutPressed();
 	void UpdatePlacementPreview();
 	/** The player's guard flag under a screen position (screen-space pick on the pole: easy to hit). */
 	AShamanGuardFlag* PickGuardFlag(const FVector2D& ScreenPos) const;

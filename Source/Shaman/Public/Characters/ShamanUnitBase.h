@@ -111,10 +111,11 @@ public:
 	/** Becomes another unit row in place (a trained Brave): stats, full health and look change; tribe, orders, carried
 	 *  load and position stay. */
 	void ChangeUnitType(FName NewUnitId);
-	/** Inside a training building (hidden, no collision or movement, can't be targeted) while Building is set; out
+	/** Inside a building, training there or living in it (hidden, no collision or movement, can't be targeted) while Building is set; out
 	 *  again, where it went in, with null. */
 	void SetInsideBuilding(ABuildingActor* Building);
 	bool IsInsideBuilding() const { return InsideBuilding.IsValid(); }
+	ABuildingActor* GetInsideBuilding() const { return InsideBuilding.Get(); }
 
 	// Spell statuses (Phase 3)
 	UFUNCTION(BlueprintCallable) bool IsInvisible() const;

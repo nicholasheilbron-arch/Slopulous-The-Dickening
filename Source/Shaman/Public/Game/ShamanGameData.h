@@ -9,6 +9,7 @@
 #include "Buildings/ConstructionRules.h"
 #include "Characters/ShamanStatusComponent.h"
 #include "Characters/HealthComponent.h"
+#include "Tribes/PopulationRules.h"
 #include "ShamanGameData.generated.h"
 
 class UDataTable;
@@ -48,6 +49,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat") UHitReactionConfig* HitReaction = nullptr;
 	/** Slow healing for all units (Shamans, followers, Wildmen), paused for a while after damage. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat") FHealthRegenConfig HealthRegen;
+	/** Fires on buildings (Lightning): length, damage, how long the occupants run. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat") FBuildingFireConfig BuildingFire;
 
 	/** WorldSeed 0 = pick a random seed each run (it is logged and shown on the HUD). Override with ?Seed=123. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="World") FWorldSeeds Seeds;
@@ -65,6 +68,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tribes|Economy") FTribeEconomyConfig Economy;
 	/** Slice 3 milestone 3.2: placement limits, build and repair speed, auto-sent builders. Costs are in DT_Buildings. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tribes|Construction") FConstructionConfig Construction;
+	/** Births, meals, water, squalor and how residents spend their day. House sizes are in DT_Buildings (Upgrades). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tribes|Population") FPopulationConfig Population;
 
 	/** Spells every Shaman starts with (spec: TAKA / Blast only). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Spells") TArray<FName> StartingSpells;

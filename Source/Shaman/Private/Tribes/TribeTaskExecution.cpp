@@ -31,6 +31,8 @@ ETaskExecKind FTribeTaskExecutionRules::KindOf(const FGameplayTag& Type)
 	if (Repair.IsValid() && Type == Repair) return ETaskExecKind::Repair;
 	static const FGameplayTag Train = FGameplayTag::RequestGameplayTag(TEXT("Task.Train"), false);
 	if (Train.IsValid() && Type == Train) return ETaskExecKind::Train;
+	static const FGameplayTag LiveIn = FGameplayTag::RequestGameplayTag(TEXT("Task.LiveIn"), false);
+	if (LiveIn.IsValid() && Type == LiveIn) return ETaskExecKind::LiveIn;
 	EResourceType Res;
 	if (FGatherRules::ResourceOfTag(Type, Res)) return ETaskExecKind::Gather;
 	return ETaskExecKind::None;
@@ -58,6 +60,7 @@ bool FTribeTaskExecutionRules::HasValidTarget(const FTribeTask& Task, ETaskExecK
 	case ETaskExecKind::Build:
 	case ETaskExecKind::Repair:
 	case ETaskExecKind::Train:
+	case ETaskExecKind::LiveIn:
 	{
 		const ABuildingActor* B = Cast<ABuildingActor>(Task.TargetActor.Get());
 		return B && !B->IsPendingKillPending();
@@ -76,7 +79,8 @@ float FTribeTaskExecutionRules::AcceptanceFor(const FTribeTask& Task, ETaskExecK
 	case ETaskExecKind::Gather:      return Config.ActorArrivalRadius;
 	case ETaskExecKind::Build:
 	case ETaskExecKind::Repair:
-	case ETaskExecKind::Train:       return Config.ActorArrivalRadius;
+	case ETaskExecKind::Train:
+	case ETaskExecKind::LiveIn:      return Config.ActorArrivalRadius;
 	case ETaskExecKind::Guard:       return Config.GuardRadius;
 	default:                         return Config.ArrivalRadius;
 	}
@@ -155,6 +159,7 @@ const TCHAR* FTribeTaskExecutionRules::KindName(ETaskExecKind Kind)
 	case ETaskExecKind::Build:          return TEXT("Build");
 	case ETaskExecKind::Repair:         return TEXT("Repair");
 	case ETaskExecKind::Train:          return TEXT("Train");
+	case ETaskExecKind::LiveIn:         return TEXT("LiveIn");
 	default:                            return TEXT("None");
 	}
 }
@@ -360,6 +365,12 @@ void FUnitTaskExecutor::Begin(int32 InTaskId)
 		if (HasControl()) Update(Progress.StartTime);
 		return;
 	}
+	if (Kind == ETaskExecKind::LiveIn)
+	{
+		BeginLiveIn(*T);
+		if (HasControl()) Update(Progress.StartTime);
+		return;
+	}
 	if (!ResolveGoal(*T, Goal))
 	{
 		Finish(ETribeTaskState::Failed, TEXT("InvalidTarget"), ETaskMoveResult::InvalidTarget);
@@ -414,6 +425,11 @@ void FUnitTaskExecutor::Update(double Now)
 		UpdateTrain(Now);
 		return;
 	}
+	if (Kind == ETaskExecKind::LiveIn)
+	{
+		UpdateLiveIn(Now);
+		return;
+	}
 
 	FVector NewGoal;
 	const bool bTargetValid = ResolveGoal(*T, NewGoal);
@@ -460,9 +476,15 @@ bool FUnitTaskExecutor::IssueMove(double Now)
 	// Ask the movement layer to stop a little inside the arrival radius so arrival is detected reliably.
 	const FTribeTask* T = FindRunningTask();
 	const bool bLegs = Kind == ETaskExecKind::Gather || Kind == ETaskExecKind::Build || Kind == ETaskExecKind::Repair
-		|| Kind == ETaskExecKind::Train;
+		|| Kind == ETaskExecKind::Train || Kind == ETaskExecKind::LiveIn;
 	AActor* GoalActor = (Kind == ETaskExecKind::MoveToActor && T) ? T->TargetActor.Get() : (bLegs ? GatherGoalActor.Get() : nullptr);
 	const ETaskMoveRequest Answer = Mover->RequestTaskMove(Goal, GoalActor, Acceptance * 0.75f);
+	if (Kind == ETaskExecKind::LiveIn && Answer != ETaskMoveRequest::Accepted) // UpdateLiveIn decides what that means
+	{
+		LastResult = Answer == ETaskMoveRequest::Failed ? ETaskMoveResult::RequestFailed : ETaskMoveResult::Unreachable;
+		LastReason = Answer == ETaskMoveRequest::Failed ? FName(TEXT("NoPath")) : FName(TEXT("Unreachable"));
+		return false;
+	}
 	if (Answer == ETaskMoveRequest::Failed) { Finish(ETribeTaskState::Failed, TEXT("NoPath"), ETaskMoveResult::RequestFailed); return false; }
 	if (Answer == ETaskMoveRequest::Unreachable) { Finish(ETribeTaskState::Failed, TEXT("Unreachable"), ETaskMoveResult::Unreachable); return false; }
 	bMoveIssued = true;
@@ -504,6 +526,10 @@ void FUnitTaskExecutor::Disrupt(double Now)
 				bInTrainingQueue = false;
 			}
 		}
+		break;
+	case ETaskExecKind::LiveIn:
+		if (ResidentPhase == EResidentPhase::Harvesting) { ReleaseNodeSlot(); EnterResidentPhase(EResidentPhase::ToNode, Now); }
+		LastWorkTime = -1.0; // no work done from afar
 		break;
 	default:
 		break;
@@ -549,6 +575,7 @@ void FUnitTaskExecutor::Release(bool bStopMovement)
 	ReleaseNodeSlot(); // a gatherer that stops frees its place at the node
 	ReleaseBuild();    // a builder that stops gives back its reservation, its load and its place (needs TaskTribe)
 	ReleaseTrain();    // a trainee that stops leaves the line, or the building with its materials refunded
+	ReleaseLiveIn();   // a resident that stops moves out
 	GatherGoalActor = nullptr;
 	TaskId = INDEX_NONE;
 	TaskTribe = nullptr;
@@ -578,6 +605,11 @@ FString FUnitTaskExecutor::Describe() const
 	if (HasControl() && Kind == ETaskExecKind::Train)
 		return FString::Printf(TEXT("exec Train #%d: %s %s"), TaskId, *TrainedUnitId.ToString(),
 			!bInTrainingQueue ? TEXT("(walking)") : TrainBuilding.IsValid() && TrainBuilding->GetTrainee() == Member.Get() ? TEXT("(inside)") : TEXT("(in line)"));
+	if (HasControl() && Kind == ETaskExecKind::LiveIn)
+	{
+		static const TCHAR* PhaseNames[] = { TEXT("walking home"), TEXT("home"), TEXT("fetching"), TEXT("harvesting"), TEXT("renovating") };
+		return FString::Printf(TEXT("exec LiveIn #%d: %s"), TaskId, PhaseNames[FMath::Clamp((int32)ResidentPhase, 0, 4)]);
+	}
 	if (HasControl())
 		return FString::Printf(TEXT("exec %s #%d: %s"), FTribeTaskExecutionRules::KindName(Kind), TaskId, FTribeTaskExecutionRules::MoveResultName(LastResult));
 	if (PendingTaskId != INDEX_NONE) return FString::Printf(TEXT("exec: #%d assigned, waiting for start"), PendingTaskId);
@@ -605,7 +637,7 @@ bool FUnitTaskExecutor::IsUsableNode(const AResourceNode* Node) const
 		&& Node->HasFreeSlotFor(Member.Get());
 }
 
-AResourceNode* FUnitTaskExecutor::FindNextNode() const
+AResourceNode* FUnitTaskExecutor::FindNextNode(float Radius) const
 {
 	// Runs only when a node runs out or fills up (not per frame): a plain scan of the world's resource nodes.
 	const UTribeMemberComponent* M = Member.Get();
@@ -617,7 +649,7 @@ AResourceNode* FUnitTaskExecutor::FindNextNode() const
 	for (TActorIterator<AResourceNode> It(W); It; ++It)
 	{
 		AResourceNode* N = *It;
-		if (!N || N->IsPendingKillPending()) continue;
+		if (!N || N->IsPendingKillPending() || (Kind == ETaskExecKind::LiveIn && N == AvoidNode.Get())) continue;
 		FGatherNodeCandidate C;
 		C.DistanceFromUnit = FShamanSpace::HorizontalDistance(M, Here, N->GetActorLocation());
 		C.DistanceFromOrigin = FShamanSpace::HorizontalDistance(M, GatherOrigin, N->GetActorLocation());
@@ -627,7 +659,7 @@ AResourceNode* FUnitTaskExecutor::FindNextNode() const
 		Candidates.Add(C);
 		Nodes.Add(N);
 	}
-	const int32 Pick = FGatherRules::PickNode(Candidates, UShamanGameData::Get(M)->Economy.NodeSearchRadius);
+	const int32 Pick = FGatherRules::PickNode(Candidates, Radius > 0.f ? Radius : UShamanGameData::Get(M)->Economy.NodeSearchRadius);
 	return Pick == INDEX_NONE ? nullptr : Nodes[Pick];
 }
 
@@ -903,8 +935,9 @@ bool FUnitTaskExecutor::WalkLeg(AActor* GoalActor, const FVector& GoalAt, float 
 		LastResult = ETaskMoveResult::Arrived;
 		return true;
 	}
+	if (S.Action == ETaskStepAction::Fail && Kind == ETaskExecKind::LiveIn) { bOutFailed = true; LastReason = S.Reason; LastResult = S.Result; return false; }
 	if (S.Action == ETaskStepAction::Fail) { bOutFailed = true; Finish(ETribeTaskState::Failed, S.Reason, S.Result); return false; }
-	if (!IssueMove(Now)) bOutFailed = true; // IssueMove finished the task
+	if (!IssueMove(Now)) bOutFailed = true; // IssueMove finished the task (except a resident's)
 	return false;
 }
 
@@ -1115,4 +1148,208 @@ void FUnitTaskExecutor::ReleaseTrain()
 	TrainBuilding = nullptr;
 	TrainedUnitId = NAME_None;
 	bInTrainingQueue = false;
+}
+
+// ---- Living in a house (population growth) ---------------------------------------------------------------------------
+
+void FUnitTaskExecutor::BeginLiveIn(const FTribeTask& Task)
+{
+	UTribeMemberComponent* M = Member.Get();
+	ABuildingActor* House = Cast<ABuildingActor>(Task.TargetActor.Get());
+	Home = nullptr;
+	bHomeMaterialReserved = false;
+	NextOutingAt = 0.0;
+	AvoidNode = nullptr;
+	GatherNode = nullptr;
+	bHoldingSlot = false;
+	GatherTrips = 0;
+	const FName Why = House ? House->CheckResident(M) : FName(TEXT("InvalidTarget"));
+	if (!Why.IsNone())
+	{
+		Finish(ETribeTaskState::Failed, Why, ETaskMoveResult::InvalidTarget);
+		return;
+	}
+	House->AddResident(M); // its place is taken from here on, not only once it arrives
+	Home = House;
+	UE_LOG(LogShaman, Log, TEXT("[Task] %s started task #%d: lives in %s now (%d of %d)."), *GetNameSafe(M->GetOwner()), TaskId,
+		*House->GetName(), House->GetResidents().Num(), House->GetPopulationCapacity());
+	Mover->StopTaskMove();
+	EnterResidentPhase(EResidentPhase::ToHouse, Progress.StartTime);
+}
+
+void FUnitTaskExecutor::EnterResidentPhase(EResidentPhase NewPhase, double Now)
+{
+	ResidentPhase = NewPhase;
+	Progress.Reset(Now);
+	bMoveIssued = false;
+	LastRequestedGoal = FVector(FLT_MAX);
+	LastRequestTime = -1000.0;
+	GatherGoalActor = nullptr;
+	LastWorkTime = -1.0;
+}
+
+bool FUnitTaskExecutor::SetOutForMaterial(double Now)
+{
+	ABuildingActor* House = Home.Get();
+	const float Radius = UShamanGameData::Get(Member.Get())->Population.MaterialSearchRadius;
+	GatherOrigin = House->GetActorLocation();
+	for (const EResourceType Type : { EResourceType::Wood, EResourceType::Stone, EResourceType::Ore, EResourceType::Food })
+	{
+		if (!House->NeedsHomeMaterial(Type)) continue;
+		GatherType = Type;
+		GatherNode = FindNextNode(Radius);
+		if (!GatherNode.IsValid() || !House->ReserveHomeMaterial(Type)) continue;
+		bHomeMaterialReserved = true;
+		House->LeaveHouse(Member.Get());
+		EnterResidentPhase(EResidentPhase::ToNode, Now);
+		return true;
+	}
+	return false;
+}
+
+void FUnitTaskExecutor::AbandonTrip(double Now)
+{
+	ReleaseNodeSlot();
+	if (bHomeMaterialReserved && Home.IsValid()) Home->ReleaseHomeMaterial(GatherType);
+	bHomeMaterialReserved = false;
+	AvoidNode = GatherNode;
+	GatherNode = nullptr;
+	NextOutingAt = Now + 4.0 * UShamanGameData::Get(Member.Get())->Population.StayInsideSeconds;
+	EnterResidentPhase(EResidentPhase::ToHouse, Now);
+}
+
+void FUnitTaskExecutor::UpdateLiveIn(double Now)
+{
+	UTribeMemberComponent* M = Member.Get();
+	ABuildingActor* House = Home.Get();
+	const AShamanUnitBase* U = Cast<AShamanUnitBase>(M->GetOwner());
+	if (!House || House->IsPendingKillPending())
+	{
+		Finish(ETribeTaskState::Failed, TEXT("TargetLost"), ETaskMoveResult::TargetLost);
+		return;
+	}
+	const FName Why = House->CheckResident(M);
+	if (!Why.IsNone())
+	{
+		Finish(ETribeTaskState::Failed, Why, ETaskMoveResult::Interrupted);
+		return;
+	}
+	const FPopulationConfig& P = UShamanGameData::Get(M)->Population;
+	const float DoorAcceptance = Config().ActorArrivalRadius + FMath::Clamp(House->GetSimpleCollisionRadius(), 0.f, 2000.f);
+	bool bFailed = false;
+
+	switch (ResidentPhase)
+	{
+	case EResidentPhase::ToHouse:
+	{
+		M->SetTaskActivity(M->IsCarrying() ? EUnitSimState::Gathering : EUnitSimState::Moving);
+		if (!WalkLeg(House, House->GetActorLocation(), DoorAcceptance, Now, bFailed))
+		{
+			if (bFailed) Finish(ETribeTaskState::Failed, LastReason, LastResult); // can't get home
+			return;
+		}
+		if (M->IsCarrying())
+		{
+			// What the house needs goes into the house, anything else into the stockpile.
+			if (bHomeMaterialReserved) House->ReleaseHomeMaterial(GatherType);
+			bHomeMaterialReserved = false;
+			const EResourceType Type = M->GetCarriedType();
+			int32 Left = M->GetCarriedAmount();
+			M->ClearCarried();
+			while (Left > 0 && House->ReserveHomeMaterial(Type) && House->DeliverHomeMaterial(Type)) --Left;
+			if (Left > 0 && TaskTribe.IsValid()) TaskTribe->AddResource(Type, Left, TEXT("ResidentDeposit"));
+			++GatherTrips;
+		}
+		Progress.Reset(Now);
+		if (!House->EnterHouse(M)) { M->SetTaskActivity(EUnitSimState::Working); return; } // on fire: wait outside
+		EnterResidentPhase(EResidentPhase::Home, Now);
+		LastResult = ETaskMoveResult::OnStation;
+		M->SetTaskActivity(EUnitSimState::Sleeping); // resting at home: TribeMana's rate for Braves in huts
+		// A quarter either way, so a full house doesn't move in step.
+		const double Vary = 0.75 + 0.5 * FMath::Frac(TaskId * 0.618034 + GatherTrips * 0.381966);
+		NextOutingAt = FMath::Max(NextOutingAt, Now + P.StayInsideSeconds * Vary);
+		return;
+	}
+	case EResidentPhase::Home:
+	{
+		if (!U || U->GetInsideBuilding() != House) { EnterResidentPhase(EResidentPhase::ToHouse, Now); return; } // driven out by a fire
+		Progress.LastProgressTime = Now;
+		M->SetTaskActivity(EUnitSimState::Sleeping);
+		const int32 Lives = House->GetResidents().Num();
+		if (Lives - House->GetResidentsInside() >= FPopulationRules::MaxOut(Lives)) return; // somebody stays in
+		if (House->IsReadyToRenovate())
+		{
+			House->LeaveHouse(M);
+			EnterResidentPhase(EResidentPhase::Renovating, Now);
+			return;
+		}
+		if (Now < NextOutingAt || !House->GetNextUpgrade()) return;
+		if (!SetOutForMaterial(Now)) { NextOutingAt = Now + P.StayInsideSeconds; AvoidNode = nullptr; }
+		return;
+	}
+	case EResidentPhase::ToNode:
+	{
+		M->SetTaskActivity(EUnitSimState::Gathering);
+		if (!IsUsableNode(GatherNode.Get()))
+		{
+			GatherNode = FindNextNode(P.MaterialSearchRadius);
+			if (!GatherNode.IsValid()) { AbandonTrip(Now); return; }
+			EnterResidentPhase(EResidentPhase::ToNode, Now);
+		}
+		AResourceNode* Node = GatherNode.Get();
+		const float NodeAcceptance = Config().ActorArrivalRadius + FMath::Clamp(Node->GetSimpleCollisionRadius(), 0.f, 2000.f);
+		if (!WalkLeg(Node, Node->GetActorLocation(), NodeAcceptance, Now, bFailed))
+		{
+			if (bFailed) AbandonTrip(Now);
+			return;
+		}
+		if (!Node->ReserveSlot(M)) { GatherNode = nullptr; return; } // filled up while it walked
+		bHoldingSlot = true;
+		EnterResidentPhase(EResidentPhase::Harvesting, Now);
+		HarvestEndsAt = Now + Node->GetHarvestSeconds();
+		return;
+	}
+	case EResidentPhase::Harvesting:
+	{
+		AResourceNode* Node = GatherNode.Get();
+		Progress.LastProgressTime = Now;
+		if (Node && !Node->IsPendingKillPending() && !Node->IsDepleted() && Now < HarvestEndsAt) return;
+		ReleaseNodeSlot();
+		const int32 Got = Node && !Node->IsPendingKillPending() ? Node->Harvest(Node->GetBundlesPerTrip()) : 0;
+		if (Got > 0) M->SetCarried(GatherType, Got);
+		GatherNode = nullptr;
+		EnterResidentPhase(Got > 0 ? EResidentPhase::ToHouse : EResidentPhase::ToNode, Now);
+		return;
+	}
+	case EResidentPhase::Renovating:
+	default:
+	{
+		if (!House->IsReadyToRenovate() || House->IsBurning()) { EnterResidentPhase(EResidentPhase::ToHouse, Now); return; }
+		M->SetTaskActivity(EUnitSimState::Building);
+		if (!WalkLeg(House, House->GetActorLocation(), DoorAcceptance, Now, bFailed))
+		{
+			if (bFailed) Finish(ETribeTaskState::Failed, LastReason, LastResult);
+			return;
+		}
+		Progress.LastProgressTime = Now;
+		const float Dt = LastWorkTime < 0.0 ? 0.f : (float)FMath::Max(0.0, Now - LastWorkTime);
+		LastWorkTime = Now;
+		House->AddRenovationWork(Dt * UShamanGameData::Get(M)->Construction.WorkPerSecond);
+		if (!House->IsReadyToRenovate()) EnterResidentPhase(EResidentPhase::ToHouse, Now); // done
+		return;
+	}
+	}
+}
+
+void FUnitTaskExecutor::ReleaseLiveIn()
+{
+	if (ABuildingActor* House = Home.Get())
+	{
+		// A bundle in hand stays in hand, like any other gatherer's: its next trip or home gets it.
+		if (bHomeMaterialReserved) House->ReleaseHomeMaterial(GatherType);
+		if (!House->IsPendingKillPending()) House->RemoveResident(Member.Get());
+	}
+	Home = nullptr;
+	bHomeMaterialReserved = false;
+	AvoidNode = nullptr;
 }

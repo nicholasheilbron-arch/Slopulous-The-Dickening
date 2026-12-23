@@ -4,6 +4,7 @@
 #include "Player/ShamanSelectionComponent.h"
 #include "Characters/ShamanUnitBase.h"
 #include "Tribes/TribeSubsystem.h"
+#include "Tribes/ShamanPopulationSubsystem.h"
 #include "Terrain/ShamanSpace.h"
 #include "Terrain/PlanetFrame.h"
 #include "Camera/PlayerCameraManager.h"
@@ -113,6 +114,7 @@ void AShamanPlayerController::BindControllerInput(UEnhancedInputComponent* Input
 	Input->BindAction(In->RTSPlaceFlag, ETriggerEvent::Started, this, &AShamanPlayerController::OnPlaceFlagPressed);
 	Input->BindAction(In->RTSRemoveFlag, ETriggerEvent::Started, this, &AShamanPlayerController::OnRemoveFlagPressed);
 	Input->BindAction(In->RTSBuild, ETriggerEvent::Started, this, &AShamanPlayerController::OnBuildPressed);
+	Input->BindAction(In->RTSCallOut, ETriggerEvent::Started, this, &AShamanPlayerController::OnCallOutPressed);
 	Input->BindAction(In->RTSOrbit, ETriggerEvent::Started, this, &AShamanPlayerController::OnOrbitPressed);
 	Input->BindAction(In->RTSOrbit, ETriggerEvent::Completed, this, &AShamanPlayerController::OnOrbitReleased);
 	Input->BindAction(In->RTSZoomIn, ETriggerEvent::Started, this, &AShamanPlayerController::OnZoomIn);
@@ -588,10 +590,11 @@ void AShamanPlayerController::OnCommandPressed()
 	if (AActor* Building = PickOwnBuilding(Mouse))
 	{
 		// 3.2: a site or a damaged building gets builders. 3.3: a training building takes the selected Braves in.
-		// Otherwise the selection guards it, as before.
+		// Population: Braves move into a house with room. Otherwise the selection guards it, as before.
 		ABuildingActor* B = Cast<ABuildingActor>(Building);
 		if (B && (B->IsUnderConstruction() || B->NeedsRepair())) CommandBuild(Units, B);
 		else if (B && B->IsTrainingBuilding() && CommandTrain(Units, B) > 0) {}
+		else if (B && B->IsHouse() && CommandLiveIn(Units, B) > 0) {}
 		else CommandGuardTarget(Units, Building);
 		return;
 	}
@@ -1134,6 +1137,36 @@ int32 AShamanPlayerController::CommandTrain(const TArray<AShamanUnitBase*>& Unit
 			U->SetOrder(EFollowerOrder::HoldPosition, Building->GetActorLocation());
 	MarkCommand(Building->GetActorLocation(), false);
 	return N;
+}
+
+int32 AShamanPlayerController::CommandLiveIn(const TArray<AShamanUnitBase*>& Units, ABuildingActor* House)
+{
+	UShamanPopulationSubsystem* Population = UShamanPopulationSubsystem::Get(this);
+	if (!Population || !House || House->GetTribeId() != GetPlayerTribe() || !House->IsHouse()) return 0;
+	TArray<UTribeMemberComponent*> Members;
+	for (AShamanUnitBase* U : Units)
+		if (FShamanSelectionRules::IsSelectable(U, GetPlayerTribe()) && !U->IsShaman() && U->TribeMember) Members.Add(U->TribeMember);
+	const int32 N = Population->AssignHome(House, Members, TEXT("PlayerCommand"));
+	if (N > 0) MarkCommand(House->GetActorLocation(), false);
+	return N;
+}
+
+int32 AShamanPlayerController::CommandCallOut(ABuildingActor* House)
+{
+	UShamanPopulationSubsystem* Population = UShamanPopulationSubsystem::Get(this);
+	if (!Population || !House || House->GetTribeId() != GetPlayerTribe()) return 0;
+	const TArray<AShamanUnitBase*> Out = Population->CallOut(House, TEXT("PlayerCommand"));
+	if (Out.Num() > 0 && Selection) Selection->SelectUnits(Out, false);
+	return Out.Num();
+}
+
+void AShamanPlayerController::OnCallOutPressed()
+{
+	float X = 0.f, Y = 0.f;
+	if (Mode != EShamanControlMode::RTS || !GetMousePosition(X, Y)) return;
+	RefreshPlayerTribe();
+	if (CommandCallOut(Cast<ABuildingActor>(PickOwnBuilding(FVector2D(X, Y)))) == 0)
+		UE_LOG(LogShaman, Log, TEXT("[Command] C: point at one of your houses to call its residents out"));
 }
 
 bool AShamanPlayerController::CancelOwnSite(ABuildingActor* Site)

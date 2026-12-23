@@ -1,4 +1,6 @@
 #include "Game/ShamanGameMode.h"
+#include "Tribes/ShamanSettlementAISubsystem.h"
+#include "Tribes/ShamanPopulationSubsystem.h"
 #include "Game/ShamanGameData.h"
 #include "World/WorldGenerator.h"
 #include "World/ShamanTerrainActor.h"
@@ -430,10 +432,13 @@ void AShamanGameMode::ShamanTribeReport()
 		const UTribeComponent* TC = Tribes->GetTribeComponent(Id);
 		FVector Anchor;
 		const bool bAnchor = Tribes->GetSettlementAnchor(Id, Anchor);
-		const FString Msg = FString::Printf(TEXT("Tribe %d (%s): followers %d, living members %d, available workers %d, open tasks %d, buildings %d, settlement %s%s"),
+		FString Msg = FString::Printf(TEXT("Tribe %d (%s): followers %d, living members %d, available workers %d, open tasks %d, buildings %d, settlement %s%s"),
 			Id, *Tribes->GetFactionTag(Id).ToString(), Tribes->GetFollowerCount(Id), Tribes->GetLivingMemberCount(Id), Tribes->GetAvailableWorkerCount(Id),
 			TC ? TC->GetOpenTaskCount() : 0, Tribes->GetBuildings(Id).Num(), bAnchor ? TEXT("yes") : TEXT("none"),
 			Tribes->IsTribeEliminated(Id) ? TEXT(", ELIMINATED") : TEXT(""));
+		if (const UShamanSettlementAISubsystem* Settlement = UShamanSettlementAISubsystem::Get(this))
+			if (Settlement->RunsTribe(Id)) Msg += TEXT("\n    ") + Settlement->Describe(Id);
+		if (const UShamanPopulationSubsystem* Population = UShamanPopulationSubsystem::Get(this)) Msg += TEXT("\n    ") + Population->Describe(Id);
 		UE_LOG(LogShaman, Log, TEXT("%s"), *Msg);
 		if (GEngine) GEngine->AddOnScreenDebugMessage(-1, 8.f, Tribes->GetTribeColor(Id).ToFColor(true), Msg);
 	}

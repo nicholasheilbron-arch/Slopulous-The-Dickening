@@ -98,6 +98,8 @@ bool FShamanInputLegacyMappingsTest::RunTest(const FString& Parameters)
 		{ T, C->RTSRotate, EKeys::E, On }, { T, C->RTSRotate, EKeys::Q, L },
 		// Added after the port (not legacy): 3.2 building placement
 		{ T, C->RTSBuild, EKeys::B, On },
+		// Population growth: call residents out of a house
+		{ T, C->RTSCallOut, EKeys::C, On },
 	};
 
 	TMap<const UInputMappingContext*, int32> PerContext;
@@ -195,7 +197,7 @@ bool FShamanInputBindingsTest::RunTest(const FString& Parameters)
 	UEnhancedInputComponent* CI = NewObject<UEnhancedInputComponent>(PC);
 	PC->BindControllerInput(CI);
 	for (const UInputAction* A : { C->ToggleMode.Get(), C->ToggleDebug.Get(), C->RTSSelect.Get(), C->RTSCommand.Get(), C->RTSGuardShaman.Get(),
-		C->RTSPlaceFlag.Get(), C->RTSRemoveFlag.Get(), C->RTSBuild.Get(), C->RTSOrbit.Get(), C->RTSZoomIn.Get(), C->RTSZoomOut.Get(),
+		C->RTSPlaceFlag.Get(), C->RTSRemoveFlag.Get(), C->RTSBuild.Get(), C->RTSCallOut.Get(), C->RTSOrbit.Get(), C->RTSZoomIn.Get(), C->RTSZoomOut.Get(),
 		C->RTSFocusSelection.Get(), C->RTSFocusShaman.Get(), C->RTSClearSelection.Get() })
 		TestTrue(*FString::Printf(TEXT("%s on press"), *A->GetName()), HasBinding(CI, A, ETriggerEvent::Started));
 	TestTrue(TEXT("Select release"), HasBinding(CI, C->RTSSelect, ETriggerEvent::Completed));

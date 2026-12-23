@@ -28,7 +28,7 @@ void UHealthComponent::AdvanceRegen(float Seconds, const FHealthRegenConfig& Con
 	OnHealthChanged.Broadcast(Health, MaxHealth, Health - Before);
 }
 
-void UHealthComponent::ApplyDamage(float Damage, AActor* DamageCauser, AController* InstigatedBy)
+void UHealthComponent::ApplyDamage(float Damage, AActor* DamageCauser, AController* InstigatedBy, float Impact)
 {
 	if (bDead || Damage <= 0.f) return;
 	if (const IShamanDamageReceiver* R = Cast<IShamanDamageReceiver>(GetOwner()))
@@ -38,6 +38,7 @@ void UHealthComponent::ApplyDamage(float Damage, AActor* DamageCauser, AControll
 	}
 	if (Damage <= 0.f) return;
 	LastDamage = Damage;
+	LastImpact = Impact >= 0.f ? Impact : Damage;
 	SecondsSinceDamage = 0.f;
 	LastCauser = DamageCauser;
 	Health = FMath::Max(0.f, Health - Damage);
@@ -56,6 +57,7 @@ void UHealthComponent::Kill(AActor* Killer)
 {
 	if (bDead) return;
 	LastDamage = Health;
+	LastImpact = LastDamage;
 	LastCauser = Killer;
 	Health = 0.f;
 	OnHealthChanged.Broadcast(0.f, MaxHealth, -LastDamage);

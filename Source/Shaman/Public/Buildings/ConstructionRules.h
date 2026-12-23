@@ -72,6 +72,19 @@ struct SHAMAN_API FConstructionConfig
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Construction", meta=(ClampMin="0")) float RepairFractionPerSecond = 0.02f;
 };
 
+/** Fire on buildings (spells that ignite: Lightning). DA_ShamanGameData > Combat. */
+USTRUCT(BlueprintType)
+struct SHAMAN_API FBuildingFireConfig
+{
+	GENERATED_BODY()
+	/** How long a building burns once lit. Lighting it again starts this over; fires do not add up. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Fire", meta=(ClampMin="0")) float BurnSeconds = 10.f;
+	/** Share of max health a fire takes per second, in percent. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Fire", meta=(ClampMin="0")) float PercentPerSecond = 2.f;
+	/** Whoever a fire drives out of the building runs from it for this long. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Fire", meta=(ClampMin="0")) float OccupantPanicSeconds = 4.f;
+};
+
 struct SHAMAN_API FConstructionRules
 {
 	/** Work the delivered materials allow so far: TotalWork x delivered / cost (all of it for a free building). */

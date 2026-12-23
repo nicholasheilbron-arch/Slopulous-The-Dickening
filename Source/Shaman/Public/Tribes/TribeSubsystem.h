@@ -85,6 +85,7 @@ public:
 	TArray<ABuildingActor*> GetBuildings(int32 TribeId) const;
 	FName GetFactionTag(int32 TribeId) const;
 	int32 GetNumTribes() const { return Tribes.Num(); }
+	const FTribeDefinition* GetDefinition(int32 TribeId) const { const FTribeState* T = Find(TribeId); return T ? &T->Def : nullptr; }
 
 	/**
 	 * Called by a Shaman when it dies. Resolved at the end of the frame, after every other death of the same event

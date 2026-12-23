@@ -30,7 +30,7 @@ namespace ShamanLandBridgeTestsPrivate
 
 	constexpr int32 GridN = 21;           // 20 cells of 200: the map spans -2000..2000
 	constexpr float Cell = 200.f;
-	constexpr float Land = 100.f, Sea = -200.f;
+	constexpr float LandZ = 100.f, SeaZ = -200.f;
 	bool IsWaterX(float X) { return FMath::Abs(X) < 600.f; }
 
 	AShamanTerrainActor* SpawnTerrain(UWorld* World)
@@ -39,11 +39,11 @@ namespace ShamanLandBridgeTestsPrivate
 		L.GridVertices = GridN;
 		L.CellSize = Cell;
 		L.HalfSize = (GridN - 1) * Cell * 0.5f;
-		L.MinHeight = Sea;
-		L.MaxHeight = Land;
+		L.MinHeight = SeaZ;
+		L.MaxHeight = LandZ;
 		for (int32 X = 0; X < GridN; ++X)
 			for (int32 Y = 0; Y < GridN; ++Y)
-				L.Heights.Add(IsWaterX(-L.HalfSize + X * Cell) ? Sea : Land);
+				L.Heights.Add(IsWaterX(-L.HalfSize + X * Cell) ? SeaZ : LandZ);
 		AShamanTerrainActor* T = World->SpawnActorDeferred<AShamanTerrainActor>(AShamanTerrainActor::StaticClass(), FTransform::Identity);
 		T->Build(L, nullptr);
 		T->FinishSpawning(FTransform::Identity);
@@ -110,32 +110,32 @@ bool FShamanLandBridgeCrossingTest::RunTest(const FString& Parameters)
 	FTribeTestWorld W;
 	AShamanTerrainActor* T = SpawnTerrain(W.World);
 	if (!TestTrue(TEXT("Terrain grid"), T && T->HasGrid() && AShamanTerrainActor::Find(W.World) == T)) return false;
-	AShamanCharacter* S = W.SpawnUnit<AShamanCharacter>(W.Data->ShamanUnitId, 0, FVector(-1200.f, 0.f, Land + 100.f));
-	AShamanUnitBase* Wader = W.SpawnUnit<AShamanUnitBase>(W.Data->BraveUnitId, 0, FVector(0.f, 0.f, Sea + 90.f));
+	AShamanCharacter* S = W.SpawnUnit<AShamanCharacter>(W.Data->ShamanUnitId, 0, FVector(-1200.f, 0.f, LandZ + 100.f));
+	AShamanUnitBase* Wader = W.SpawnUnit<AShamanUnitBase>(W.Data->BraveUnitId, 0, FVector(0.f, 0.f, SeaZ + 90.f));
 	if (!TestNotNull(TEXT("Shaman"), S) || !TestNotNull(TEXT("Brave"), Wader)) return false;
-	TestTrue(TEXT("Before: water in the middle"), FMath::IsNearlyEqual(T->GetHeightAt(FVector2D(0.f, 0.f)), Sea)
-		&& FMath::IsNearlyEqual(TraceGround(T, 0.f, 0.f), Sea, 1.f));
+	TestTrue(TEXT("Before: water in the middle"), FMath::IsNearlyEqual(T->GetHeightAt(FVector2D(0.f, 0.f)), SeaZ)
+		&& FMath::IsNearlyEqual(TraceGround(T, 0.f, 0.f), SeaZ, 1.f));
 	TestTrue(TEXT("Land Bridge is implemented (production spell row + effect)"), S->Spells->IsSpellImplemented(TEXT("LandBridge")));
 
-	const FSpellEffectResult R = CastBridge(S, FVector(1200.f, 0.f, Land));
+	const FSpellEffectResult R = CastBridge(S, FVector(1200.f, 0.f, LandZ));
 	TestTrue(TEXT("Handled, ground raised"), R.bHandled && R.Affected > 0);
 	for (float X = -400.f; X <= 400.f; X += 200.f)
 	{
-		TestTrue(*FString::Printf(TEXT("Deck at x=%.0f: land height, dry"), X), FMath::IsNearlyEqual(T->GetHeightAt(FVector2D(X, 0.f)), Land, 0.5f));
-		TestTrue(*FString::Printf(TEXT("Collision at x=%.0f follows"), X), FMath::IsNearlyEqual(TraceGround(T, X, 0.f), Land, 1.f));
+		TestTrue(*FString::Printf(TEXT("Deck at x=%.0f: land height, dry"), X), FMath::IsNearlyEqual(T->GetHeightAt(FVector2D(X, 0.f)), LandZ, 0.5f));
+		TestTrue(*FString::Printf(TEXT("Collision at x=%.0f follows"), X), FMath::IsNearlyEqual(TraceGround(T, X, 0.f), LandZ, 1.f));
 	}
 	const float Side = T->GetHeightAt(FVector2D(0.f, 200.f));
-	TestTrue(TEXT("Shoulder: part way up"), Side > Sea + 1.f && Side < Land - 1.f);
-	TestTrue(TEXT("Beyond the strip: still water"), FMath::IsNearlyEqual(T->GetHeightAt(FVector2D(0.f, 400.f)), Sea)
-		&& FMath::IsNearlyEqual(T->GetHeightAt(FVector2D(0.f, -1200.f)), Sea));
+	TestTrue(TEXT("Shoulder: part way up"), Side > SeaZ + 1.f && Side < LandZ - 1.f);
+	TestTrue(TEXT("Beyond the strip: still water"), FMath::IsNearlyEqual(T->GetHeightAt(FVector2D(0.f, 400.f)), SeaZ)
+		&& FMath::IsNearlyEqual(T->GetHeightAt(FVector2D(0.f, -1200.f)), SeaZ));
 	FVector Ground;
 	TestTrue(TEXT("The ground units and placement use is dry now"), FShamanSpace::ProjectToGround(W.World, FVector(0.f, 0.f, 500.f), Ground)
 		&& Ground.Z > 0.f);
 	TestTrue(TEXT("The unit in the water stands on the deck"),
-		Wader->GetActorLocation().Z - Wader->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() >= Land - 1.f);
+		Wader->GetActorLocation().Z - Wader->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() >= LandZ - 1.f);
 
 	const int32 Edited = T->GetNumEditedVertices();
-	TestEqual(TEXT("Casting again over the same ground raises nothing"), CastBridge(S, FVector(1200.f, 0.f, Land)).Affected, 0);
+	TestEqual(TEXT("Casting again over the same ground raises nothing"), CastBridge(S, FVector(1200.f, 0.f, LandZ)).Affected, 0);
 	TestEqual(TEXT("...and changes nothing"), T->GetNumEditedVertices(), Edited);
 	return true;
 }
@@ -145,18 +145,18 @@ bool FShamanLandBridgeKeepTest::RunTest(const FString& Parameters)
 {
 	FTribeTestWorld W;
 	AShamanTerrainActor* T = SpawnTerrain(W.World);
-	AShamanCharacter* S = W.SpawnUnit<AShamanCharacter>(W.Data->ShamanUnitId, 0, FVector(-1200.f, 1200.f, Land + 100.f));
-	ABuildingActor* Circle = W.SpawnCircle(1, FVector(0.f, 1200.f, Sea));
+	AShamanCharacter* S = W.SpawnUnit<AShamanCharacter>(W.Data->ShamanUnitId, 0, FVector(-1200.f, 1200.f, LandZ + 100.f));
+	ABuildingActor* Circle = W.SpawnCircle(1, FVector(0.f, 1200.f, SeaZ));
 	if (!TestNotNull(TEXT("Terrain"), T) || !TestNotNull(TEXT("Circle"), Circle) || !TestNotNull(TEXT("Shaman"), S)) return false;
-	CastBridge(S, FVector(1200.f, 1200.f, Land));
-	TestTrue(TEXT("The Reincarnation Circle's ground is untouched"), FMath::IsNearlyEqual(T->GetHeightAt(FVector2D(0.f, 1200.f)), Sea));
+	CastBridge(S, FVector(1200.f, 1200.f, LandZ));
+	TestTrue(TEXT("The Reincarnation Circle's ground is untouched"), FMath::IsNearlyEqual(T->GetHeightAt(FVector2D(0.f, 1200.f)), SeaZ));
 	const float KeepRadius = Circle->GetFootprintRadius() + 100.f; // USpellEffect_LandBridge::BuildingMargin
 	int32 Raised = 0, Checked = 0;
 	for (const float X : { -400.f, -200.f, 200.f, 400.f }) // water points on the path
 	{
 		if (FMath::Abs(X) <= KeepRadius) continue;
 		++Checked;
-		if (FMath::IsNearlyEqual(T->GetHeightAt(FVector2D(X, 1200.f)), Land, 0.5f)) ++Raised;
+		if (FMath::IsNearlyEqual(T->GetHeightAt(FVector2D(X, 1200.f)), LandZ, 0.5f)) ++Raised;
 	}
 	TestEqual(TEXT("Water on the path outside the circle's ground is raised"), Raised, Checked);
 	return true;
@@ -167,10 +167,10 @@ bool FShamanLandBridgeSaveHeightsTest::RunTest(const FString& Parameters)
 {
 	FTribeTestWorld W;
 	AShamanTerrainActor* T = SpawnTerrain(W.World);
-	AShamanCharacter* S = W.SpawnUnit<AShamanCharacter>(W.Data->ShamanUnitId, 0, FVector(-1200.f, 0.f, Land + 100.f));
+	AShamanCharacter* S = W.SpawnUnit<AShamanCharacter>(W.Data->ShamanUnitId, 0, FVector(-1200.f, 0.f, LandZ + 100.f));
 	if (!TestNotNull(TEXT("Terrain"), T) || !TestNotNull(TEXT("Shaman"), S)) return false;
 	TestEqual(TEXT("Generated world: nothing edited"), T->GetNumEditedVertices(), 0);
-	CastBridge(S, FVector(1200.f, 0.f, Land));
+	CastBridge(S, FVector(1200.f, 0.f, LandZ));
 	TArray<int32> Idx;
 	TArray<float> Hs;
 	T->GetEditedHeights(Idx, Hs);
@@ -178,10 +178,10 @@ bool FShamanLandBridgeSaveHeightsTest::RunTest(const FString& Parameters)
 
 	T->ApplyEditedHeights({}, {});
 	TestTrue(TEXT("A save without edits: back to the generated world"), T->GetNumEditedVertices() == 0
-		&& FMath::IsNearlyEqual(TraceGround(T, 0.f, 0.f), Sea, 1.f));
+		&& FMath::IsNearlyEqual(TraceGround(T, 0.f, 0.f), SeaZ, 1.f));
 	T->ApplyEditedHeights(Idx, Hs);
 	TestTrue(TEXT("Loading restores the bridge, collision included"), T->GetNumEditedVertices() == Idx.Num()
-		&& FMath::IsNearlyEqual(TraceGround(T, 0.f, 0.f), Land, 1.f));
+		&& FMath::IsNearlyEqual(TraceGround(T, 0.f, 0.f), LandZ, 1.f));
 	return true;
 }
 

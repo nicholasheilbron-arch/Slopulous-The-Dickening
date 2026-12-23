@@ -9,6 +9,7 @@
 #include "BuildingActor.generated.h"
 
 class UStaticMeshComponent;
+class UPointLightComponent;
 class UTribeMemberComponent;
 class UTribeComponent;
 class ABuildingActor;
@@ -23,8 +24,8 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnBuildingEvent, ABuildingActor*, B
  * Slice 3 milestone 3.2: a building can be a construction site. A site has none of its row's effects (no housing,
  * no drop-off, no gathering point, no build zone, no rebirth) until it is finished; Braves bring it materials from the
  * stockpile and work on it (FUnitTaskExecutor, Task.Build). Every building has health: damage can destroy it and
- * Braves can repair it (Task.Repair). Nothing in the game deals building damage yet (raids and terrain spells are
- * Phase 4/5); ApplyBuildingDamage is the entry point they will use.
+ * Braves can repair it (Task.Repair). Damage comes in through ApplyBuildingDamage (Lightning; raids and
+ * terrain spells later), and Ignite sets a building on fire for a while.
  */
 UCLASS()
 class SHAMAN_API ABuildingActor : public AActor, public ITribeOwned, public IShamanInteractable, public IShamanDamageReceiver,
@@ -50,7 +51,7 @@ public:
 	UFUNCTION(BlueprintCallable) bool IsReincarnationSite() const { return IsComplete() && Row.bIsReincarnationSite; }
 	UFUNCTION(BlueprintCallable) bool IsGatheringPoint() const { return IsComplete() && Row.bIsGatheringPoint; }
 	UFUNCTION(BlueprintCallable) bool IsResourceDropOff() const { return IsComplete() && Row.bIsResourceDropOff; }
-	UFUNCTION(BlueprintCallable) int32 GetPopulationCapacity() const { return IsComplete() ? Row.PopulationCapacity : 0; }
+	UFUNCTION(BlueprintCallable) int32 GetPopulationCapacity() const;
 	/** Radius around it where its tribe may build (0 while under construction). */
 	UFUNCTION(BlueprintCallable) float GetBuildZoneRadius() const { return IsComplete() ? Row.BuildZoneRadius : 0.f; }
 	float GetFootprintRadius() const { return Row.GetFootprintRadius(); }
@@ -88,11 +89,58 @@ public:
 	UFUNCTION(BlueprintCallable) float GetHealth() const { return Health; }
 	UFUNCTION(BlueprintCallable) float GetMaxHealth() const { return FMath::Max(1.f, Row.MaxHealth); }
 	UFUNCTION(BlueprintCallable) bool NeedsRepair() const { return IsComplete() && Health < GetMaxHealth() - KINDA_SMALL_NUMBER; }
-	/** Damage from raids and spells (Phase 4/5). Ignored while invulnerable. At 0 the building is destroyed. Returns
+	/** Damage from spells (and raids, Phase 4). Ignored while invulnerable. At 0 the building is destroyed. Returns
 	 *  the damage taken. */
 	float ApplyBuildingDamage(float Amount, AActor* DamageSource);
 	/** Restores up to Amount health (finished buildings only). Returns what was restored. */
 	float AddRepair(float Amount);
+	/** Sets it on fire (FBuildingFireConfig) and drives out whoever is inside or waiting at the door. Ignored while
+	 *  invulnerable. A burning building takes no new trainee. False if it can't burn. */
+	bool Ignite(AActor* Source);
+	UFUNCTION(BlueprintCallable) bool IsBurning() const { return BurnTimeLeft > 0.f; }
+	UFUNCTION(BlueprintCallable) float GetBurnTimeLeft() const { return BurnTimeLeft; }
+	/** Moves the fire on by Seconds (Tick calls this; tests call it directly). Can destroy the building. */
+	void AdvanceFire(float Seconds);
+
+	// ---- Living in it (population growth) ------------------------------------------------------------------------------
+	// A finished building with housing spots. Braves live in it (Task.LiveIn), bring it the materials its next size needs
+	// and enlarge it (Row.Upgrades). Births: UShamanPopulationSubsystem.
+	UFUNCTION(BlueprintCallable) bool IsHouse() const { return IsComplete() && Row.PopulationCapacity > 0; }
+	/** Times it has been enlarged. */
+	UFUNCTION(BlueprintCallable) int32 GetHouseLevel() const { return HouseLevel; }
+	/** What the next size costs; null once it is as big as it gets. */
+	const FBuildingUpgrade* GetNextUpgrade() const;
+	/** Why Member can't live here (NotAHouse, Dead, WrongTribe, NotABrave, HouseFull); NAME_None when it can (or does). */
+	FName CheckResident(const UTribeMemberComponent* Member) const;
+	bool HasResidentRoom() const { return IsHouse() && !IsPendingKillPending() && GetResidents().Num() < GetPopulationCapacity(); }
+	/** Gives Member a place (it may still be on its way here). False when it can't live here. */
+	bool AddResident(UTribeMemberComponent* Member);
+	/** Member moves out; it steps outside if it is in. */
+	void RemoveResident(UTribeMemberComponent* Member);
+	bool IsResident(const UTribeMemberComponent* Member) const { return GetResidents().Contains(Member); }
+	TArray<UTribeMemberComponent*> GetResidents() const;
+	int32 GetResidentsInside() const;
+	/** A resident steps in (false while burning) or out. */
+	bool EnterHouse(UTribeMemberComponent* Member);
+	void LeaveHouse(UTribeMemberComponent* Member);
+	/** Materials for the next size, gathered by the residents themselves. */
+	const FConstructionState& GetRenovationState() const { return Renovation; }
+	bool NeedsHomeMaterial(EResourceType Type) const;
+	bool ReserveHomeMaterial(EResourceType Type);
+	void ReleaseHomeMaterial(EResourceType Type);
+	/** A reserved bundle arrives. */
+	bool DeliverHomeMaterial(EResourceType Type);
+	/** Every material for the next size is there: the residents renovate. */
+	UFUNCTION(BlueprintCallable) bool IsReadyToRenovate() const;
+	/** 0..1 of the renovation work. */
+	UFUNCTION(BlueprintCallable) float GetRenovationProgress01() const;
+	/** Adds renovation work; the house grows a size once it is done. */
+	void AddRenovationWork(float Amount);
+	/** Adds to the next birth. True (and it starts over) when a Brave is born. */
+	bool AddBirthProgress(float Amount);
+	UFUNCTION(BlueprintCallable) float GetBirthProgress() const { return BirthProgress; }
+	/** Who lived here when the game was saved (once, after a load). */
+	TArray<TWeakObjectPtr<AActor>> TakeLoadedResidents() { return MoveTemp(LoadedResidents); }
 
 	// ---- Training (3.3) -----------------------------------------------------------------------------------------------
 	// A finished building whose row has TrainsUnitId trains Braves, one at a time: a trainee goes in once the stockpile
@@ -127,7 +175,8 @@ public:
 
 	// ITribeOwned
 	virtual int32 GetTribeId() const override { return TribeId; }
-	// IShamanSaveable (F2; 3.2 adds construction progress and health, save version 2; 3.3 a trainee refund, version 3).
+	// IShamanSaveable (F2; 3.2 adds construction progress and health, save version 2; 3.3 a trainee refund, version 3; fire, version 6;
+	// house size, renovation, birth progress and residents, version 7).
 	virtual void SerializeSaveIdentity(FArchive& Ar) override;
 	virtual void SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx) override;
 	virtual void PostLoadSaveState(const FShamanSaveContext& Ctx) override;
@@ -141,6 +190,7 @@ public:
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+	virtual void Tick(float DeltaSeconds) override; // only while burning
 	/** Mesh, tint and site look (a site rises with its progress). */
 	void RefreshVisuals();
 	void Finish();
@@ -151,6 +201,28 @@ protected:
 	UPROPERTY(VisibleInstanceOnly, Category="Construction") float Health = 0.f;
 	TArray<TWeakObjectPtr<UTribeMemberComponent>> Builders;
 	bool bRowResolved = false;
+
+	// Fire
+	/** Everybody inside or in line comes out (materials refunded) and runs from the building. */
+	void DriveOutOccupants(int32 SourceTribe, float PanicSeconds);
+	/** Turns the tick and the placeholder flames on or off to match IsBurning. */
+	void RefreshFire();
+	float BurnTimeLeft = 0.f;
+	/** Burnt this long since fire damage was last dealt (it lands in steps, not every frame). */
+	float BurnStepTime = 0.f;
+	TWeakObjectPtr<AActor> BurnSource;
+	UPROPERTY(Transient) TArray<UStaticMeshComponent*> Flames;
+	UPROPERTY(Transient) UPointLightComponent* FireLight = nullptr;
+
+	// Housing
+	/** Mesh scale at its current size: a house grows taller, its footprint stays. */
+	FVector GetSizedScale() const;
+	UPROPERTY(VisibleInstanceOnly, Category="Housing") int32 HouseLevel = 0;
+	/** Materials and work toward the next size (bUnderConstruction is not used). */
+	UPROPERTY(VisibleInstanceOnly, Category="Housing") FConstructionState Renovation;
+	UPROPERTY(VisibleInstanceOnly, Category="Housing") float BirthProgress = 0.f;
+	TArray<TWeakObjectPtr<UTribeMemberComponent>> Residents;
+	TArray<TWeakObjectPtr<AActor>> LoadedResidents;
 
 	// Training (3.3)
 	/** Lets the trainee out (refunding TrainCost when asked and it had paid) and clears the training state. */

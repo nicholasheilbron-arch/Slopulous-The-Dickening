@@ -35,11 +35,15 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) float BaseTurnRate = 60.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) float BaseLookUpRate = 60.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) float AimTraceDistance = 12000.f;
+	/** Spells aimed at units: the crosshair may miss a body by this much. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) float UnitAimRadius = 30.f;
 
 	/** Faces the aim point then casts through the shared USpellComponent. Used by input and AI. */
 	UFUNCTION(BlueprintCallable) bool TryCastSpell(FName SpellId, FVector AimPoint);
 	UFUNCTION(BlueprintCallable) FName GetSelectedSpellId() const;
 	UFUNCTION(BlueprintCallable) FVector GetAimPoint() const;
+	/** Where SpellId lands when cast now: GetAimPoint, or for a spell aimed at units (Lightning) the unit under the crosshair. */
+	UFUNCTION(BlueprintCallable) FVector GetSpellAimPoint(FName SpellId) const;
 
 	/** HUD helpers. */
 	AActor* GetFocusedInteractable() const { return FocusedInteractable.Get(); }
@@ -80,6 +84,7 @@ public:
 	void BindShamanInput(UEnhancedInputComponent* Input);
 
 protected:
+	void GetAimView(FVector& OutLocation, FRotator& OutRotation) const;
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void SetupPlayerInputComponent(UInputComponent* Input) override;

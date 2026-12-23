@@ -37,7 +37,19 @@ enum class ETaskExecKind : uint8
 	Gather,          // Task.Gather.*: gather from TargetActor (a resource node; TargetLocation = search origin) until cancelled or nothing is left
 	Build,           // Task.Build (3.2): bring a site (TargetActor) its materials from the stockpile and work on it until it is finished
 	Repair,          // Task.Repair (3.2): work on a damaged finished building (TargetActor) until it is at full health
-	Train            // Task.Train (3.3): walk to a training building (TargetActor), wait in line, train inside, come out as its unit
+	Train,           // Task.Train (3.3): walk to a training building (TargetActor), wait in line, train inside, come out as its unit
+	LiveIn            // Task.LiveIn (population): live in a house (TargetActor), fetch what its next size needs, renovate it; until cancelled
+};
+
+/** What a resident is doing (Task.LiveIn). */
+UENUM(BlueprintType)
+enum class EResidentPhase : uint8
+{
+	ToHouse,     // walking home (perhaps with a bundle)
+	Home,        // inside
+	ToNode,      // out to fetch a bundle for the house's next size
+	Harvesting,
+	Renovating   // at the house, enlarging it
 };
 
 /** Where a builder is in its loop (Task.Build / Task.Repair). */
@@ -198,6 +210,9 @@ public:
 	EBuilderStep GetBuildStep() const { return BuildStep; }
 	ABuildingActor* GetBuildSite() const;
 	bool IsCarryingForSite() const { return bCarryingForSite; }
+	// Resident inspection (Task.LiveIn)
+	EResidentPhase GetResidentPhase() const { return ResidentPhase; }
+	ABuildingActor* GetHome() const { return Home.Get(); }
 	// Train inspection (Task.Train)
 	ABuildingActor* GetTrainBuilding() const { return TrainBuilding.Get(); }
 	bool IsAtTrainingBuilding() const { return HasControl() && Kind == ETaskExecKind::Train && bInTrainingQueue; }
@@ -218,7 +233,8 @@ private:
 	void ContinueGather(double Now);
 	void EnterGatherPhase(EGatherPhase NewPhase, double Now);
 	bool IsUsableNode(const AResourceNode* Node) const;
-	AResourceNode* FindNextNode() const;
+	/** Nearest usable node of GatherType within Radius of GatherOrigin (<= 0: the economy's NodeSearchRadius). */
+	AResourceNode* FindNextNode(float Radius = 0.f) const;
 	/** Nearest drop-off building of the unit's tribe, else the settlement anchor. False if the tribe has neither. */
 	bool ResolveDropOff(FVector& OutLocation, float& OutAcceptance);
 	void ReleaseNodeSlot();
@@ -238,6 +254,15 @@ private:
 	void UpdateTrain(double Now);
 	/** Out of the building's line (or out of the building, refunded) when the task stops before the unit is trained. */
 	void ReleaseTrain();
+	// Living in a house (population). A resident's walk that fails ends the trip, not the task, unless it can't get home.
+	void BeginLiveIn(const FTribeTask& Task);
+	void UpdateLiveIn(double Now);
+	void EnterResidentPhase(EResidentPhase NewPhase, double Now);
+	/** Goes out for something the house still needs. False when there is nothing to fetch in reach. */
+	bool SetOutForMaterial(double Now);
+	/** Gives up on the current trip and goes home; the next trip waits a good while. */
+	void AbandonTrip(double Now);
+	void ReleaseLiveIn();
 	bool IssueMove(double Now);
 	const FTribeTask* FindRunningTask() const;
 	const FTribeTaskExecutionConfig& Config() const;
@@ -277,6 +302,12 @@ private:
 	bool bCarryingForSite = false;   // the unit's carried bundle belongs to the site
 	bool bDepositFirst = false;      // carrying an unrelated load: drop it at the store first
 	double LastWorkTime = -1.0;
+
+	TWeakObjectPtr<ABuildingActor> Home;
+	EResidentPhase ResidentPhase = EResidentPhase::ToHouse;
+	bool bHomeMaterialReserved = false;         // one bundle of GatherType reserved at the house
+	double NextOutingAt = 0.0;
+	TWeakObjectPtr<AResourceNode> AvoidNode;    // couldn't be reached last time
 
 	TWeakObjectPtr<ABuildingActor> TrainBuilding;
 	FName TrainedUnitId;           // what the building turns its trainees into (the task is done once the unit is one)

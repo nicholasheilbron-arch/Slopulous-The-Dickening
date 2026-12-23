@@ -1,6 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "ShamanTypes.h"
+#include "Tribes/SettlementRules.h"
 #include "TribeDefinitions.generated.h"
 
 /** Static description of a tribe. Index in UShamanGameData::Tribes = tribe id (0 = player). */
@@ -14,6 +15,8 @@ struct SHAMAN_API FTribeDefinition
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bPlayerControlled = false;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 BaseCapacity = 10;          // population cap before houses
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) EFollowerOrder DefaultFollowerOrder = EFollowerOrder::GuardHome;
+	/** Phase 4.1: how the computer develops this tribe's settlement (ignored for the player's tribe). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FSettlementAIConfig Settlement;
 };
 
 /** RebirthTime = Clamp(BaseTime / (1 + PerFollowerModifier * Followers), MinTime, MaxTime). */

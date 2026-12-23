@@ -109,6 +109,10 @@ public:
 	UFUNCTION(BlueprintCallable) float GetManaRegen() const;
 	/** Who makes the tribe's mana now (tribe mana only; empty otherwise). */
 	FTribeManaBreakdown GetManaBreakdown() const;
+	/** Phase 4.1, Shamans without the charge economy (enemy tribes): while a building has a trainee inside that needs mana,
+	 *  it gets the training share of what the tribe's members make (the player's rates and split). The Shaman's own spell
+	 *  mana is untouched. Returns the mana used. TickComponent calls it. */
+	float FeedTrainingFromTribe(float Seconds);
 	/** Permanent learn. New entries start with 0 stored charges and charging = row bChargingByDefault. Learning a spell
 	 *  that is already permanent changes nothing; other spells are never touched. */
 	UFUNCTION(BlueprintCallable) void LearnSpell(FName SpellId);
@@ -181,6 +185,7 @@ public:
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 private:
+	FTribeManaBreakdown ComputeTribeMana() const;
 	void ChargeStep(float Step, float RegenPerSecond);
 	void ConsumeCharge(FName SpellId);
 	void NotifySpellbookChanged(FName SpellId) { OnSpellbookChanged.Broadcast(SpellId); }

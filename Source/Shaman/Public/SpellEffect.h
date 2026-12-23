@@ -1,6 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "UObject/Object.h"
+#include "ShamanTypes.h"
 #include "SpellEffect.generated.h"
 
 class AActor;
@@ -19,6 +20,12 @@ struct SHAMAN_API FSpellEffectContext
 	UPROPERTY(BlueprintReadOnly) float Radius = 0.f;    // FSpellRow::Radius
 	UPROPERTY(BlueprintReadOnly) float Duration = 0.f;  // FSpellRow::Duration
 	UPROPERTY(BlueprintReadOnly) float Damage = 0.f;    // FSpellRow::Damage (lingering areas: per second)
+	// The rest of the row, for direct-damage effects (Lightning).
+	UPROPERTY(BlueprintReadOnly) float Knockback = 0.f;
+	UPROPERTY(BlueprintReadOnly) float BuildingDamageMultiplier = 1.f;
+	UPROPERTY(BlueprintReadOnly) bool bIgnites = false;
+	UPROPERTY(BlueprintReadOnly) ESpellTargetFilter TargetFilter = ESpellTargetFilter::AllUnits;
+	UPROPERTY(BlueprintReadOnly) bool bFriendlyFire = true;
 };
 
 USTRUCT(BlueprintType)
@@ -45,4 +52,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Effect") FName EffectId;
 
 	virtual FSpellEffectResult Execute(const FSpellEffectContext& Context) { return FSpellEffectResult(); }
+	/** The player aims this spell at units: the crosshair picks the unit under it, not only the ground behind it. */
+	virtual bool AimsAtUnits() const { return false; }
 };

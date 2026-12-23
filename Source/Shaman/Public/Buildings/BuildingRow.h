@@ -6,6 +6,18 @@
 
 class UStaticMesh;
 
+/** One enlargement of a house. Its residents gather the materials themselves and do the work. */
+USTRUCT(BlueprintType)
+struct SHAMAN_API FBuildingUpgrade
+{
+	GENERATED_BODY()
+	/** Housing spots once done. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 PopulationCapacity = 0;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FResourceCost Cost;
+	/** Brave-seconds of work once every material is there. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float Work = 10.f;
+};
+
 /** One row per building in DT_Buildings (Content/Data/Buildings.csv). House, Campfire and Reincarnation Circle
  *  are rows run by the same ABuildingActor. */
 USTRUCT(BlueprintType)
@@ -16,6 +28,8 @@ struct SHAMAN_API FBuildingRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FText DisplayName;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FText Description;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 PopulationCapacity = 0;
+	/** Sizes a house grows through, in order (PopulationCapacity above is its first size). Empty = it never grows. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) TArray<FBuildingUpgrade> Upgrades;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bIsReincarnationSite = false;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bIsGatheringPoint = false;   // Campfire: interacting calls followers here
 	/** Braves bring gathered resources here (Slice 3 milestone 3.1). With none, the settlement anchor is used. */

@@ -24,11 +24,12 @@ class SHAMAN_API UTribeMemberComponent : public UActorComponent, public IShamanS
 {
 	GENERATED_BODY()
 public:
-	// IShamanSaveable (F2): conversion flags and the carried bundle. Tribe and kind come from the unit's identity;
+	// IShamanSaveable (F2): conversion flags, the carried bundle and hunger (version 7). Tribe and kind come from the unit's identity;
 	// task state is not saved yet (the unit is idle after a load).
 	virtual void SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx) override
 	{
 		Ar << bConvertible; Ar << PopulationCost; SerializeSaveEnum(Ar, CarriedType); Ar << CarriedAmount;
+		if (Ctx.Version >= 7) Ar << SecondsSinceMeal << bHungry;
 	}
 	UTribeMemberComponent();
 
@@ -97,6 +98,13 @@ public:
 	void SetCarried(EResourceType Type, int32 Amount) { CarriedType = Type; CarriedAmount = FMath::Max(0, Amount); }
 	void ClearCarried() { CarriedAmount = 0; }
 
+	// ---- Food (population growth; UShamanPopulationSubsystem feeds followers from the stockpile) ---------------------
+	UFUNCTION(BlueprintCallable, Category="Tribe|Economy") float GetSecondsSinceMeal() const { return SecondsSinceMeal; }
+	void SetSecondsSinceMeal(float Seconds) { SecondsSinceMeal = FMath::Clamp(Seconds, 0.f, 1.0e6f); }
+	/** It hasn't eaten for a long time: no health regeneration until it does. */
+	UFUNCTION(BlueprintCallable, Category="Tribe|Economy") bool IsHungry() const { return bHungry; }
+	void SetHungry(bool bNow) { bHungry = bNow; }
+
 	/** Bookkeeping hooks for UTribeComponent only. */
 	void SetCurrentTaskId(int32 TaskId) { CurrentTaskId = TaskId; }
 	void NotifyTaskState(int32 TaskId, ETribeTaskState NewState) { OnTaskStateChanged.Broadcast(this, TaskId, NewState); }
@@ -118,4 +126,6 @@ private:
 	UPROPERTY(VisibleInstanceOnly, Category="Tribe|Simulation") EUnitSimState TaskActivity = EUnitSimState::Working;
 	UPROPERTY(VisibleInstanceOnly, Category="Tribe|Economy") EResourceType CarriedType = EResourceType::Wood;
 	UPROPERTY(VisibleInstanceOnly, Category="Tribe|Economy") int32 CarriedAmount = 0;
+	UPROPERTY(VisibleInstanceOnly, Category="Tribe|Economy") float SecondsSinceMeal = 0.f;
+	UPROPERTY(VisibleInstanceOnly, Category="Tribe|Economy") bool bHungry = false;
 };

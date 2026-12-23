@@ -53,8 +53,12 @@ USpellComponent::USpellComponent() { PrimaryComponentTick.bCanEverTick = true; P
 
 FTribeManaBreakdown USpellComponent::GetManaBreakdown() const
 {
+	return bTribeManaGeneration ? ComputeTribeMana() : FTribeManaBreakdown();
+}
+
+FTribeManaBreakdown USpellComponent::ComputeTribeMana() const
+{
 	FTribeManaBreakdown B;
-	if (!bTribeManaGeneration) return B;
 	const AShamanUnitBase* Self = Cast<AShamanUnitBase>(GetOwner());
 	B.bShamanAlive = Self && Self->IsAlive();
 	if (B.bShamanAlive) B.PerMinute += FTribeManaRules::RatePerMinute(true, EUnitRole::Shaman, EUnitSimState::Idle, true, ManaConfig);
@@ -86,9 +90,20 @@ void USpellComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActor
 	if (!bUseChargeEconomy)
 	{
 		Mana = FMath::Min(MaxMana, Mana + GetManaRegen() * DeltaTime); // Phase 1 rule, unchanged
+		FeedTrainingFromTribe(DeltaTime);
 		return;
 	}
 	AdvanceChargeEconomy(DeltaTime);
+}
+
+float USpellComponent::FeedTrainingFromTribe(float Seconds)
+{
+	UShamanTrainingSubsystem* Training = UShamanTrainingSubsystem::Get(this);
+	const int32 OwnerTribe = FShamanTargetRules::GetTribeOf(GetOwner());
+	if (Seconds <= 0.f || !Training || OwnerTribe < 0 || Training->CountManaConsumers(OwnerTribe) == 0) return 0.f;
+	float SpellBudget = 0.f, TrainingBudget = 0.f; // her spells always recharge, so the split is the one for both at once
+	FTribeManaRules::SplitPipelines(ComputeTribeMana().PerMinute / 60.f * Seconds, true, true, ManaConfig.SpellShareWhileTraining, SpellBudget, TrainingBudget);
+	return TrainingBudget - Training->FeedMana(OwnerTribe, TrainingBudget);
 }
 
 void USpellComponent::AdvanceChargeEconomy(float Seconds)

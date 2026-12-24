@@ -7,8 +7,9 @@ Built 2026-12-24 on `feature/planet-resources`. All 256 tests pass.
 - Only a spell that is charging has the bar under its picture (full once every charge is ready).
 - Switched off with charges left: looks as usual, without the bar. Switched off and empty: only the drawing is greyed out; the box stays as it is and its empty charge sockets show.
 - Still charging, with no charge yet: normal ink over the bar.
-- A spell with charges a monument gave has a grey box and a red charge for each. They come on top of the spell's own (a full Tornado, 3 blue, plus 1 red makes 4) and are used first.
-- Progress toward a charge is kept while a spell is off, and in saves. It already was; now a test watches it.
+- A spell that isn't learned has a grey box, also when a Stone Head gave charges of it. A learned spell's box never changes.
+- Charges a Stone Head gave are red and used first. They take the slots after the blue ones, so a new blue charge moves them one to the right.
+- A spell never holds more charges than its slots, blue and red together. A red charge that doesn't fit is lost. While red ones fill the last slots the spell counts as full: it doesn't charge, and the mana goes to the others. Armageddon, Teleport and Bloodlust, which have no slots, hold 4.
 
 **God-tier spells** (Armageddon, Teleport, Bloodlust, Ghost Army)
 - Hidden: no tile, not unlocked with "all spells", not reached with the wheel. `PlanetTest` starts without them too.
@@ -49,7 +50,7 @@ Built 2026-12-24 on `feature/planet-resources`. All 256 tests pass.
 ## Check in the editor (`PlanetTest`)
 1. Play. The Shaman stands in the middle of a level circle; it flashes about a second in.
 2. Spells tab: right-click a charging spell (bar goes, picture stays). Cast it empty: its drawing greys out. Right-click again: the bar comes back where it was.
-   `ShamanGrantTempCharges Tornado 1`: a grey box, three blue charges and a red one.
+   Cast Tornado once, then `ShamanGrantTempCharges Tornado 1`: the free slot is red. Once more: nothing changes.
 3. `ShamanGodSpells 1`: four more tiles. `ShamanGodSpells 0`: gone.
 4. Map: click somewhere, turn the camera, use the wheel over it.
 5. Cast Erode or Flatten next to it: the circle moves with the ground.
@@ -61,8 +62,6 @@ The flash took about 13 ms once, in a test. Painting the map took 2.4 ms, at mos
 
 ## Known gaps
 - Lava all round the circle still has to cool before she can leave. Swamps are not cleared.
-- In `Monuments.csv` it is the Stone Head that gives charges; the Obelisk triggers a world event. Any monument set to `GrantCharges` gives red charges.
-
 - The ground is levelled in one go, not over a second as with Flatten.
 - Sacred ground (where a destroyed circle stood) still can't be moved by spells.
 

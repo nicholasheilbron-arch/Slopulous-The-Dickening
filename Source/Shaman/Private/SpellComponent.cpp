@@ -152,9 +152,10 @@ void USpellComponent::ChargeStep(float Step, float RegenPerSecond)
 		if (!S->bPermanent || !S->bCharging) continue;
 		const FSpellRow* Row = GetSpellRow(Id);
 		if (!Row || !FSpellChargeRules::IsChargeable(*Row) || !IsSpellImplemented(Id)) continue;
-		const int32 Max = FSpellChargeRules::GetMaxCharges(*Row);
+		const int32 Max = S->StoredCharges + GetFreeSlots(Id); // temporary charges take up slots too
 		const float Cost = FSpellChargeRules::GetChargeCost(*Row);
-		if (S->StoredCharges >= Max) { S->ProgressMana = 0.f; continue; } // full: draws nothing
+		if (S->StoredCharges >= FSpellChargeRules::GetMaxCharges(*Row)) S->ProgressMana = 0.f;
+		if (S->StoredCharges >= Max) continue; // full: draws nothing
 		const float Need = (Max - S->StoredCharges) * Cost - S->ProgressMana;
 		if (Need <= 0.f) continue;
 		Active.Add({ Id, S, Cost, Max });
@@ -230,10 +231,17 @@ void USpellComponent::ForgetSpell(FName SpellId)
 
 void USpellComponent::AddCharges(FName SpellId, int32 Charges)
 {
+	Charges = FMath::Min(Charges, GetFreeSlots(SpellId));
 	if (Charges <= 0) return;
 	KnownSpellIds.AddUnique(SpellId);
 	SpellCharges.FindOrAdd(SpellId) += Charges;
 	NotifySpellbookChanged(SpellId);
+}
+
+int32 USpellComponent::GetFreeSlots(FName SpellId) const
+{
+	const int32 Slots = GetMaxCharges(SpellId);
+	return FMath::Max(0, (Slots > 0 ? Slots : (int32)FSpellChargeRules::MaxChargesLimit) - GetAvailableCharges(SpellId));
 }
 
 float USpellComponent::GetRangeUnits(FName SpellId) const
@@ -397,7 +405,7 @@ int32 USpellComponent::GetActiveChargingCount() const
 	for (const FName& Id : KnownSpellIds)
 	{
 		if (!CanToggleCharging(Id) || !IsCharging(Id)) continue;
-		if (GetStoredCharges(Id) < GetMaxCharges(Id)) ++N;
+		if (GetFreeSlots(Id) > 0) ++N;
 	}
 	return N;
 }
@@ -406,7 +414,7 @@ void USpellComponent::SetStoredChargesForTest(FName SpellId, int32 Charges)
 {
 	FSpellChargeState* S = ChargeStates.Find(SpellId);
 	if (!S || !S->bPermanent) return;
-	S->StoredCharges = FMath::Clamp(Charges, 0, GetMaxCharges(SpellId));
+	S->StoredCharges = FMath::Clamp(Charges, 0, FMath::Max(0, GetMaxCharges(SpellId) - GetCharges(SpellId)));
 	if (S->StoredCharges >= GetMaxCharges(SpellId)) S->ProgressMana = 0.f;
 	NotifySpellbookChanged(SpellId);
 }
@@ -547,8 +555,8 @@ void USpellComponent::SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx)
 	}
 	if (Ar.IsLoading() && Ctx.Version < 13)
 	{
-		// The Fissure was called Fissure.
-		const FName Old(TEXT("Fissure")), New(TEXT("Fissure"));
+		// The Fissure was called Earthquake.
+		const FName Old(TEXT("Earthquake")), New(TEXT("Fissure"));
 		auto RenameKey = [&](auto& Map) { typename TDecay<decltype(Map)>::Type::ValueType V; if (Map.RemoveAndCopyValue(Old, V)) Map.Add(New, V); };
 		for (FName& Id : KnownSpellIds) if (Id == Old) Id = New;
 		for (FName& Id : MapSpellIds) if (Id == Old) Id = New;
@@ -563,5 +571,12 @@ void USpellComponent::SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx)
 void USpellComponent::PostLoadSaveState(const FShamanSaveContext& Ctx)
 {
 	Mana = FMath::Clamp(Mana, 0.f, MaxMana);
+	for (auto It = SpellCharges.CreateIterator(); It; ++It) // older saves had no limit
+	{
+		const int32 Given = It.Value();
+		It.Value() = 0;
+		It.Value() = FMath::Min(Given, GetFreeSlots(It.Key()));
+		if (It.Value() <= 0) It.RemoveCurrent();
+	}
 	NotifySpellbookChanged(NAME_None); // HUD and the Shaman's selection refresh from the loaded spellbook
 }

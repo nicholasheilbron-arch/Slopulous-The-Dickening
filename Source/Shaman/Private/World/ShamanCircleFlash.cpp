@@ -53,14 +53,14 @@ int32 AShamanCircleFlash::LevelGround(ABuildingActor* Circle)
 	const float Flat = Circle->GetFootprintRadius() + C.LevelMargin;
 	const float Rise = FMath::Tan(FMath::DegreesToRadians(UShamanGameData::Get(Circle)->Construction.BankSlopeDegrees));
 	// Level out to the margin, then banks she can walk, up or down to the land as it is; they end where they meet it.
-	float Edge = Flat;
+	float Outer = Flat;
 	for (float R = 0.f; R <= Flat + C.MaxBank; R += 100.f)
 		for (int32 i = 0; i < 24; ++i)
 		{
 			const FVector2D P = FVector2D(FMath::Cos(i * PI / 12.f), FMath::Sin(i * PI / 12.f)) * R;
-			if (FMath::Abs(Ground.HeightAt(FShamanSpace::OffsetAlongGround(Circle, Middle, P)) - Level) > FMath::Max(0.f, R - Flat) * Rise) Edge = FMath::Max(Edge, R + 200.f);
+			if (FMath::Abs(Ground.HeightAt(FShamanSpace::OffsetAlongGround(Circle, Middle, P)) - Level) > FMath::Max(0.f, R - Flat) * Rise) Outer = FMath::Max(Outer, R + 200.f);
 		}
-	return Ground.Edit(Middle, FMath::Min(Edge, Flat + C.MaxBank), [&](int32, const FVector2D& P, float H) -> float
+	return Ground.Edit(Middle, FMath::Min(Outer, Flat + C.MaxBank), [&](int32, const FVector2D& P, float H) -> float
 	{
 		const float Bank = FMath::Max(0.f, (float)P.Size() - Flat) * Rise;
 		return FMath::Clamp(H, Level - Bank, Level + Bank);

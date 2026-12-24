@@ -127,8 +127,12 @@ public:
 	UFUNCTION(BlueprintCallable) void LearnSpell(FName SpellId);
 	/** Testing: takes a spell away again, with its charges. */
 	void ForgetSpell(FName SpellId);
-	/** Temporary charges (Stone Heads / monument rewards; super spells run on these). Never recharge. */
+	/** Temporary charges (Stone Heads / monument rewards; super spells run on these). Never recharge. They take
+	 *  the spell's free charge slots; what doesn't fit is lost. */
 	UFUNCTION(BlueprintCallable) void AddCharges(FName SpellId, int32 Charges);
+	/** Free charge slots: a spell never holds more than its slots, its own and temporary charges together (super spells, which
+	 *  have no slots, hold MaxChargesLimit). While none is free it doesn't charge. */
+	int32 GetFreeSlots(FName SpellId) const;
 	/** Temporary charges (name kept from Phase 1). */
 	UFUNCTION(BlueprintCallable) int32 GetCharges(FName SpellId) const { const int32* C = SpellCharges.Find(SpellId); return C ? *C : 0; }
 	/** The spell's range from where the caster stands now: longer on high ground and up a guard tower. */

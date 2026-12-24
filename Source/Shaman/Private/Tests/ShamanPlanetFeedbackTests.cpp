@@ -605,13 +605,14 @@ bool FShamanIsleDimTest::RunTest(const FString& Parameters)
 	Slot.StoredCharges = 0;
 	TestTrue(TEXT("Switched off with none: greyed out, no bar"), !Slot.HasBar() && Slot.IsGreyedOut());
 	Slot.TemporaryCharges = 1;
-	TestTrue(TEXT("A monument's charge can be cast: normal ink in a grey box"), !Slot.IsGreyedOut() && Slot.IsGift());
-	Slot.StoredCharges = 4;
-	TestEqual(TEXT("It comes on top of a full set"), Slot.GetAvailableCharges(), 5);
+	TestTrue(TEXT("A monument's charge can be cast: normal ink, and a learned spell keeps its box"), !Slot.IsGreyedOut() && !Slot.HasGreyBox());
+	TestEqual(TEXT("It takes the first slot while there is no blue one"), Slot.GetRedSlot(0), 0);
+	Slot.StoredCharges = 2;
+	TestTrue(TEXT("Each blue charge moves it one to the right"), Slot.GetRedSlot(0) == 2 && Slot.GetRedSlot(1) == 3);
 	FShamanSpellSlot Gift;
 	Gift.bChargeEconomy = true;
 	Gift.TemporaryCharges = 1;
-	TestTrue(TEXT("Monument spells don't charge: no bar, never grey"), !Gift.HasBar() && !Gift.IsGreyedOut());
+	TestTrue(TEXT("Monument spells don't charge: no bar, normal ink, a grey box"), !Gift.HasBar() && !Gift.IsGreyedOut() && Gift.HasGreyBox());
 	return true;
 }
 

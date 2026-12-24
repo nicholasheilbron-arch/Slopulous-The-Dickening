@@ -70,7 +70,7 @@ FShamanSpellPanelModel FShamanSpellPanelModel::Build(const USpellComponent* Spel
 			}
 			S.bCharging = Spells->IsCharging(Id);
 			S.bCanToggleCharging = Spells->CanToggleCharging(Id);
-			S.bFull = S.bPermanent && S.MaxCharges > 0 && S.StoredCharges >= S.MaxCharges;
+			S.bFull = S.bPermanent && S.MaxCharges > 0 && S.GetAvailableCharges() >= S.MaxCharges; // red ones take up slots too
 			S.CooldownRemaining = Spells->GetCooldownRemaining(Id);
 			S.bAffordable = M.bChargeEconomy ? S.GetAvailableCharges() > 0 : Spells->Mana >= S.ManaCost;
 		}

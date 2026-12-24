@@ -51,8 +51,10 @@ struct SHAMAN_API FShamanSpellSlot
 	bool HasBar() const { return bChargeEconomy && bPermanent && MaxCharges > 0 && bCharging; }
 	/** Not charging and nothing left to cast: the picture is greyed out. With a charge left it looks as usual. */
 	bool IsGreyedOut() const { return IsChargingOff() && GetAvailableCharges() <= 0; }
-	/** Holds charges a monument gave, over and above its own: a grey box with a red charge for each. */
-	bool IsGift() const { return TemporaryCharges > 0; }
+	/** Not learned (at most lent by a Stone Head): the whole box is grey. A learned spell's box never changes. */
+	bool HasGreyBox() const { return !bPermanent; }
+	/** Which charge slot shows the Index-th given (red) charge: the ones after the blue charges. */
+	int32 GetRedSlot(int32 Index) const { return bPermanent ? StoredCharges + Index : Index; }
 	bool IsTemporaryOnly() const { return !bPermanent && TemporaryCharges > 0; }
 	int32 GetAvailableCharges() const { return StoredCharges + TemporaryCharges; }
 };

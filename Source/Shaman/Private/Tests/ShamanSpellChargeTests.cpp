@@ -444,16 +444,17 @@ bool FShamanChargeTemporaryTest::RunTest(const FString& Parameters)
 
 	// Permanent + temporary on the same spell.
 	S->LearnSpell(Quick);
-	S->SetStoredChargesForTest(Quick, 2);
+	S->SetStoredChargesForTest(Quick, 1);
 	S->AddCharges(Quick, 2);
 	S->LearnSpell(Quick); // a second learn (e.g. Vault) must not wipe either source
-	TestTrue(TEXT("Both sources kept: 2 permanent + 2 temporary"), S->GetStoredCharges(Quick) == 2 && S->GetTemporaryCharges(Quick) == 2
-		&& S->GetAvailableCharges(Quick) == 4);
-	TestTrue(TEXT("Temporary charges are used first"), S->CastSpell(Quick, Aim) && S->GetTemporaryCharges(Quick) == 1 && S->GetStoredCharges(Quick) == 2);
-	TestTrue(TEXT("Last temporary charge"), S->CastSpell(Quick, Aim) && S->GetTemporaryCharges(Quick) == 0 && S->GetStoredCharges(Quick) == 2);
+	TestTrue(TEXT("Both sources kept: 1 permanent + 2 temporary"), S->GetStoredCharges(Quick) == 1 && S->GetTemporaryCharges(Quick) == 2
+		&& S->GetAvailableCharges(Quick) == 3);
+	TestTrue(TEXT("Temporary charges are used first"), S->CastSpell(Quick, Aim) && S->GetTemporaryCharges(Quick) == 1 && S->GetStoredCharges(Quick) == 1);
+	TestTrue(TEXT("Last temporary charge"), S->CastSpell(Quick, Aim) && S->GetTemporaryCharges(Quick) == 0 && S->GetStoredCharges(Quick) == 1);
 	TestTrue(TEXT("Exhausting temporary charges leaves the permanent spell intact"), S->IsPermanentSpell(Quick) && S->KnownSpellIds.Contains(Quick)
 		&& S->GetMaxCharges(Quick) == 3);
-	TestTrue(TEXT("Then permanent charges are used"), S->CastSpell(Quick, Aim) && S->GetStoredCharges(Quick) == 1);
+	TestTrue(TEXT("Then permanent charges are used"), S->CastSpell(Quick, Aim) && S->GetStoredCharges(Quick) == 0);
+	S->SetStoredChargesForTest(Quick, 1);
 
 	S->SetSpellCharging(Quick, true);
 	S->AddCharges(Quick, 1);
@@ -599,6 +600,15 @@ bool FShamanChargeMonumentTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Stone Head: 3 temporary Blast charges, then spent"), S->GetTemporaryCharges(Blast) == 3 && HeadActor->IsSpent());
 	TestTrue(TEXT("... permanent Blast charges untouched"), S->GetStoredCharges(Blast) == BlastCharges && S->IsPermanentSpell(Blast));
 	TestEqual(TEXT("... temporary charges do not add a charging spell"), S->GetActiveChargingCount(), 1);
+
+	// Never more than the spell has slots, both kinds together: what a Stone Head gives beyond that is lost.
+	const int32 Slots = S->GetMaxCharges(Blast);
+	AMonumentActor* Second = SpawnMonument(TEXT("StoneHead"), Blast);
+	for (int32 i = 0; i < 3; ++i) Second->Worship(S0, S0, 11.f);
+	TestEqual(TEXT("No more than there are slots"), S->GetAvailableCharges(Blast), Slots);
+	TestTrue(TEXT("The rest was wasted"), Second->IsSpent());
+	S->AddCharges(TEXT("Armageddon"), 9);
+	TestEqual(TEXT("A spell without slots holds 4"), S->GetTemporaryCharges(TEXT("Armageddon")), 4);
 	return true;
 }
 
@@ -621,13 +631,23 @@ bool FShamanChargeModeSwitchTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Cast it (uses the temporary charge)"), S0->TryCastSpell(Convert, S0->GetActorLocation() + FVector(1000.f, 0.f, 0.f)));
 	TestTrue(TEXT("Convert gone, selection falls back to Blast"), !S->KnownSpellIds.Contains(Convert) && S0->GetSelectedSpellId() == Blast);
 
-	// A given charge comes on top of a full set, and is used first.
+	// Given and own charges share the slots; the given ones are used first.
 	const int32 Most = S->GetMaxCharges(Blast);
 	S->SetStoredChargesForTest(Blast, Most);
 	S->AddCharges(Blast, 1);
-	TestEqual(TEXT("One more than it can charge"), S->GetAvailableCharges(Blast), Most + 1);
+	TestTrue(TEXT("Full: a given charge is lost"), S->GetTemporaryCharges(Blast) == 0 && S->GetAvailableCharges(Blast) == Most);
+	S->SetStoredChargesForTest(Blast, Most - 1);
+	S->AddCharges(Blast, 3);
+	TestTrue(TEXT("One slot free: one fits"), S->GetTemporaryCharges(Blast) == 1 && S->GetFreeSlots(Blast) == 0);
+	S->SetSpellCharging(Blast, true);
+	const float Kept = S->GetChargeProgress01(Blast);
+	S->AdvanceChargeEconomy(60.f);
+	TestTrue(TEXT("With no slot free it doesn't charge"), S->GetStoredCharges(Blast) == Most - 1 && S->GetActiveChargingCount() == 0 && S->GetChargeProgress01(Blast) == Kept);
 	TestTrue(TEXT("Cast it"), S0->TryCastSpell(Blast, S0->GetActorLocation() + FVector(1000.f, 0.f, 0.f)));
-	TestTrue(TEXT("The given one is gone, its own are all there"), S->GetTemporaryCharges(Blast) == 0 && S->GetStoredCharges(Blast) == Most);
+	TestTrue(TEXT("The given one is gone, its own are all there"), S->GetTemporaryCharges(Blast) == 0 && S->GetStoredCharges(Blast) == Most - 1);
+	S->AdvanceChargeEconomy(600.f);
+	TestEqual(TEXT("...and the free slot charges again"), S->GetStoredCharges(Blast), Most);
+	S->SetStoredChargesForTest(Blast, 1);
 
 	S->LearnSpell(Convert);
 	S->SetSpellCharging(Convert, true);

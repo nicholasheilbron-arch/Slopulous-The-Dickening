@@ -547,7 +547,7 @@ void AShamanCharacter::ShamanGodSpells(bool bOn)
 		++N;
 		if (!bOn) { Spells->ForgetSpell(Id); continue; }
 		if (FSpellChargeRules::IsChargeable(*SpellRow)) { Spells->LearnSpell(Id); Spells->SetStoredChargesForTest(Id, FSpellChargeRules::GetMaxCharges(*SpellRow)); }
-		else if (Spells->GetTemporaryCharges(Id) <= 0) Spells->AddCharges(Id, 5);
+		else if (Spells->GetTemporaryCharges(Id) <= 0) Spells->AddCharges(Id, Spells->GetFreeSlots(Id));
 	}
 	ReportSpellConsole(FString::Printf(TEXT("CHEAT: %d god-tier spells %s."), N, bOn ? TEXT("on") : TEXT("off, and taken away")));
 }
@@ -593,8 +593,9 @@ void AShamanCharacter::ShamanGrantTempCharges(FName SpellId, int32 Count)
 {
 	if (!Spells->GetSpellRow(SpellId)) { ReportSpellConsole(FString::Printf(TEXT("No spell row named '%s'."), *SpellId.ToString())); return; }
 	if (Count <= 0) Count = 1;
+	Count = FMath::Min(Count, Spells->GetFreeSlots(SpellId));
 	Spells->AddCharges(SpellId, Count); // the same reward path AMonumentActor (Stone Head) uses
-	ReportSpellConsole(FString::Printf(TEXT("Granted %d temporary charge(s) of %s (now %d temporary)."), Count, *SpellId.ToString(), Spells->GetTemporaryCharges(SpellId)));
+	ReportSpellConsole(FString::Printf(TEXT("Granted %d temporary charge(s) of %s (now %d temporary, %d free slots)."), Count, *SpellId.ToString(), Spells->GetTemporaryCharges(SpellId), Spells->GetFreeSlots(SpellId)));
 }
 
 void AShamanCharacter::ShamanSpellOnMap(FName SpellId)

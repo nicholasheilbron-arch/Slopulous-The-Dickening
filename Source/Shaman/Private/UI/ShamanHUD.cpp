@@ -327,13 +327,12 @@ namespace ShamanSpellPanelStyle
 {
 	static const FLinearColor Frame(0.10f, 0.07f, 0.03f, 0.82f);
 	static const FLinearColor Parchment(0.87f, 0.71f, 0.42f, 1.f);
-	static const FLinearColor ParchmentDim(0.62f, 0.50f, 0.30f, 1.f);
 	static const FLinearColor Ink(0.24f, 0.13f, 0.05f, 1.f);
 	static const FLinearColor Border(0.18f, 0.10f, 0.04f, 1.f);
 	static const FLinearColor Blue(0.22f, 0.48f, 1.f, 1.f);      // permanent charges
 	static const FLinearColor Red(0.92f, 0.16f, 0.10f, 1.f);     // temporary (monument) charges
 	static const FLinearColor Amber(0.98f, 0.68f, 0.12f, 1.f);   // charging progress
-	static const FLinearColor Stone(0.60f, 0.62f, 0.56f, 1.f);   // the box of a spell a monument gave charges of
+	static const FLinearColor Stone(0.60f, 0.62f, 0.56f, 1.f);   // the box of a spell that isn't learned
 	static const FLinearColor Gold(1.f, 0.88f, 0.28f, 1.f);      // selection
 	static const FLinearColor Lamp(0.35f, 0.92f, 0.35f, 1.f);    // charging lamp
 }
@@ -384,7 +383,7 @@ void AShamanHUD::DrawSpellTile(const FShamanSpellSlot& Slot, const FBox2D& B, fl
 	{
 	case EShamanSpellSlotState::Locked: // blank, dim, padlock: nothing revealed, nothing to click
 	{
-		DrawRect(FLinearColor(0.40f, 0.32f, 0.20f, 0.85f), X, Y, W, H);
+		DrawRect(Stone, X, Y, W, H);
 		const FLinearColor Faded(0.20f, 0.13f, 0.06f, 0.75f);
 		const float CX = Centre.X, CY = Centre.Y + 3.f * UI;
 		DrawRect(Faded, CX - 7.f * UI, CY - 2.f * UI, 14.f * UI, 11.f * UI);
@@ -395,7 +394,7 @@ void AShamanHUD::DrawSpellTile(const FShamanSpellSlot& Slot, const FBox2D& B, fl
 		return;
 	}
 	case EShamanSpellSlotState::Discoverable: // "?" only: no name, no icon until learned
-		DrawRect(ParchmentDim, X, Y, W, H);
+		DrawRect(Stone, X, Y, W, H);
 		DrawSlotText(TEXT("?"), B, Y + H * 0.12f, Ink, 2.0f * UI);
 		DrawSlotText(TEXT("undiscovered"), B, Y + H * 0.74f, Ink, 0.5f * UI);
 		DrawBoxOutline(B, Border, 1.5f * UI);
@@ -414,21 +413,17 @@ void AShamanHUD::DrawSpellTile(const FShamanSpellSlot& Slot, const FBox2D& B, fl
 	// Available: permanent and / or temporary charges.
 	const bool bChargeSlots = Slot.bChargeEconomy && Slot.bPermanent && Slot.MaxCharges > 0;
 	const bool bGrey = Slot.IsGreyedOut();
-	DrawRect(Slot.IsGift() ? Stone : Parchment, X, Y, W, H);
+	DrawRect(Slot.HasGreyBox() ? Stone : Parchment, X, Y, W, H);
 
-	// Charge dots along the top: blue = ready permanent charge (empty socket = not yet), red = temporary charges.
-	const int32 Dots = (bChargeSlots ? Slot.MaxCharges : 0) + FMath::Min(Slot.TemporaryCharges, 5);
-	const float DotStep = FMath::Min(9.4f * UI, (W - 6.f * UI) / FMath::Max(1, Dots)), DotR = FMath::Min(3.2f * UI, DotStep * 0.42f), DotY = Y + 8.2f * UI;
-	float DotX = X + W * 0.5f - (Dots - 1) * DotStep * 0.5f; // centred
+	// Charge dots along the top: blue = ready permanent charge (empty socket = not yet). Red = given by a monument: in the
+	// slots after the blue ones. Never more of both together than there are slots.
+	const int32 Dots = bChargeSlots ? Slot.MaxCharges : Slot.TemporaryCharges;
+	const float DotR = 3.2f * UI, DotStep = 2.f * DotR + 3.f * UI, DotY = Y + 5.f * UI + DotR;
+	const float DotX = X + W * 0.5f - (Dots - 1) * DotStep * 0.5f; // centred
 	if (bChargeSlots)
-		for (int32 i = 0; i < Slot.MaxCharges; ++i) { DrawChargeDot(DotX, DotY, DotR, Blue, i < Slot.StoredCharges); DotX += DotStep; }
-	if (Slot.TemporaryCharges > 0)
-	{
-		const int32 Shown = FMath::Min(Slot.TemporaryCharges, 5);
-		for (int32 i = 0; i < Shown; ++i) { DrawChargeDot(DotX, DotY, DotR, Red, true); DotX += DotStep; }
-		if (Slot.TemporaryCharges > Shown) DrawText(FString::Printf(TEXT("+%d"), Slot.TemporaryCharges - Shown), Red, DotX - DotR, DotY - 6.f * UI, GEngine->GetMediumFont(), 0.45f * UI);
-	}
-	if (bChargeSlots && Slot.bCharging && !Slot.bFull && DotX < X + W - 9.f * UI) // charging lamp, top-right
+		for (int32 i = 0; i < Slot.MaxCharges; ++i) DrawChargeDot(DotX + i * DotStep, DotY, DotR, Blue, i < Slot.StoredCharges);
+	for (int32 i = 0; i < Slot.TemporaryCharges; ++i) DrawChargeDot(DotX + Slot.GetRedSlot(i) * DotStep, DotY, DotR, Red, true);
+	if (bChargeSlots && Slot.bCharging && !Slot.bFull && DotX + Dots * DotStep < X + W - 9.f * UI) // charging lamp, top-right
 		DrawRect(Lamp, X + W - 9.f * UI, Y + 4.f * UI, 5.f * UI, 5.f * UI);
 
 	// Icon (row texture) or placeholder monogram. Only this ink is greyed out, never the box.

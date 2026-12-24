@@ -41,6 +41,7 @@ bool UShamanTerrainSubsystem::InitializeTerrain(TSubclassOf<UShamanTerrainBacken
 		return false;
 	}
 	Backend = NewBackend;
+	++GroundRevision;
 	Settings = InSettings;
 	Frame = FPlanetFrame(InSettings.Center, InSettings.Radius, InSettings.SeaLevelOffset);
 	Stats = FStats();
@@ -168,6 +169,7 @@ FTerrainModificationResult UShamanTerrainSubsystem::ModifyTerrain(const FTerrain
 		return Reject(Failed);
 	}
 
+	++GroundRevision;
 	++Stats.EditsApplied;
 	Stats.LastApplyMs = R.ApplyMs;
 	Stats.MaxApplyMs = FMath::Max(Stats.MaxApplyMs, R.ApplyMs);
@@ -222,6 +224,7 @@ bool UShamanTerrainSubsystem::ReplayEditLog(const TArray<FTerrainModification>& 
 		const FTerrainModificationResult R = Backend->ApplyModification(M);
 		bAll &= R.WasApplied();
 	}
+	++GroundRevision;
 	FTerrainChangeEvent Ev; // whole planet
 	Ev.Center = Frame.Center;
 	Ev.Radius = Frame.Radius * 2.f;
@@ -241,12 +244,18 @@ void UShamanTerrainSubsystem::NotifyChanged(const FTerrainChangeEvent& Event)
 	OnTerrainChanged.Broadcast(Event);
 }
 
+bool UShamanTerrainSubsystem::IsOffLimitsWater(const FVector& WorldLocation) const
+{
+	return Backend && GetTerrainHeight(WorldLocation) - Settings.SeaLevelOffset < -0.5f * Settings.FordableDepth;
+}
+
 int32 UShamanTerrainSubsystem::EditHeights(const FVector& Center, float Radius, TFunctionRef<float(int32, const FVector&, float)> NewHeight, FName Source)
 {
 	if (!HasEditableHeights() || Center.ContainsNaN() || !(Radius > 0.f)) return 0;
 	const double T0 = FPlatformTime::Seconds();
 	const int32 Changed = Backend->EditHeights(Center, Radius, NewHeight);
 	if (Changed == 0) return 0;
+	++GroundRevision;
 	++Stats.EditsApplied;
 	Stats.LastApplyMs = (float)((FPlatformTime::Seconds() - T0) * 1000.0);
 	Stats.MaxApplyMs = FMath::Max(Stats.MaxApplyMs, Stats.LastApplyMs);
@@ -269,6 +278,7 @@ void UShamanTerrainSubsystem::SetEditedHeights(const TArray<int32>& Indices, con
 {
 	if (!HasEditableHeights()) return;
 	Backend->SetEditedHeights(Indices, Heights);
+	++GroundRevision;
 	FTerrainChangeEvent Ev; // whole planet
 	Ev.Center = Frame.Center;
 	Ev.Radius = Frame.Radius * 2.f;

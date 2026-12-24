@@ -98,6 +98,7 @@ void AShamanUnitAIController::Tick(float DeltaSeconds)
 		if (DecisionTimer <= 0.f)
 		{
 			DecisionTimer = 0.25f;
+			RenewSurfacePath();
 			Think(U);
 		}
 		SteerOnSurface(U);
@@ -309,12 +310,41 @@ void AShamanUnitAIController::SteerOnSurface(AShamanUnitBase* U)
 {
 	if (!bHasSurfaceGoal) return;
 	const FVector Here = U->GetActorLocation();
-	if (FShamanSpace::HorizontalDistance(this, Here, SurfaceGoal) <= SurfaceAcceptance)
+	while (SurfaceIndex < SurfacePath.Num() - 1 && FShamanSpace::HorizontalDistance(this, Here, SurfacePath[SurfaceIndex]) <= 50.f) ++SurfaceIndex;
+	if (!SurfacePath.IsValidIndex(SurfaceIndex) || FShamanSpace::HorizontalDistance(this, Here, SurfacePath.Last()) <= SurfaceAcceptance)
 	{
 		bHasSurfaceGoal = false;
 		return;
 	}
-	U->AddMovementInput(FShamanSpace::HorizontalDirection(this, Here, SurfaceGoal), 1.f);
+	U->AddMovementInput(FShamanSpace::HorizontalDirection(this, Here, SurfacePath[SurfaceIndex]), 1.f);
+}
+
+bool AShamanUnitAIController::FindSurfacePath(const UShamanTerrainSubsystem& Terrain, const FVector& Dest, float Acceptance)
+{
+	const FShamanSurfacePath Path = FShamanSurfaceNavigation::Get().FindPath(Terrain, GetPawn()->GetActorLocation(), Dest);
+	SurfacePath = Path.Points;
+	SurfaceIndex = 0;
+	bSurfacePartial = Path.bPartial;
+	SurfaceRevision = Terrain.GetGroundRevision();
+	SurfacePathTime = GetWorld()->GetTimeSeconds();
+	SurfaceAcceptance = Acceptance;
+	bHasSurfaceGoal = Path.bValid && Path.Points.Num() > 0;
+	return bHasSurfaceGoal;
+}
+
+void AShamanUnitAIController::RenewSurfacePath()
+{
+	const UShamanTerrainSubsystem* Terrain = bHasSurfaceGoal ? UShamanTerrainSubsystem::Get(this) : nullptr;
+	if (!Terrain || LastMoveGoal.X == FLT_MAX || Terrain->GetGroundRevision() == SurfaceRevision || GetWorld()->GetTimeSeconds() - SurfacePathTime < 1.0) return;
+	FindSurfacePath(*Terrain, LastMoveGoal, SurfaceAcceptance);
+}
+
+float AShamanUnitAIController::GetTaskMoveDistance() const
+{
+	if (!bHasSurfaceGoal || !GetPawn() || !SurfacePath.IsValidIndex(SurfaceIndex)) return -1.f;
+	float Left = FShamanSpace::HorizontalDistance(this, GetPawn()->GetActorLocation(), SurfacePath[SurfaceIndex]);
+	for (int32 i = SurfaceIndex + 1; i < SurfacePath.Num(); ++i) Left += FShamanSpace::HorizontalDistance(this, SurfacePath[i - 1], SurfacePath[i]);
+	return Left;
 }
 
 FVector AShamanUnitAIController::GetLeashAnchor(AShamanUnitBase* U) const
@@ -584,12 +614,15 @@ void AShamanUnitAIController::MoveToward(const FVector& Dest, float Acceptance, 
 	if (const UShamanTerrainSubsystem* Terrain = UShamanTerrainSubsystem::Get(this))
 		if (Terrain->IsPlanetActive())
 		{
-			if (bHasSurfaceGoal && FVector::DistSquared(Dest, LastMoveGoal) < FMath::Square(RepathDistance)) return;
+			const float Moved = FVector::Dist(Dest, LastMoveGoal);
+			// On a long way round something, a goal that moves a little doesn't call for a whole new way each time.
+			const float Enough = SurfacePath.Num() > 1 ? FMath::Max(RepathDistance, 0.15f * GetTaskMoveDistance()) : RepathDistance;
+			if (bHasSurfaceGoal && Moved < Enough) return;
+			// As near as it gets already (the goal is over water): look again only now and then.
+			if (!bHasSurfaceGoal && bSurfacePartial && Moved < RepathDistance && SurfaceRevision == Terrain->GetGroundRevision()
+				&& GetWorld()->GetTimeSeconds() - SurfacePathTime < 2.0) return;
 			LastMoveGoal = Dest;
-			const FShamanSurfacePath Path = FShamanSurfaceNavigation::Get().FindPath(*Terrain, GetPawn()->GetActorLocation(), Dest);
-			bHasSurfaceGoal = Path.bValid && Path.Points.Num() > 0;
-			if (bHasSurfaceGoal) SurfaceGoal = Path.Points.Last();
-			SurfaceAcceptance = Acceptance;
+			FindSurfacePath(*Terrain, Dest, Acceptance);
 			return;
 		}
 
@@ -612,15 +645,15 @@ ETaskMoveRequest AShamanUnitAIController::RequestTaskMove(const FVector& Goal, A
 	if (const UShamanTerrainSubsystem* Terrain = UShamanTerrainSubsystem::Get(this))
 		if (Terrain->IsPlanetActive())
 		{
-			const FShamanSurfacePath Path = FShamanSurfaceNavigation::Get().FindPath(*Terrain, P->GetActorLocation(), Goal);
-			bHasSurfaceGoal = false;
-			if (!Path.bValid || Path.Points.Num() == 0) return ETaskMoveRequest::Failed;
-			// Tight tolerance: steering itself stops up to Acceptance short of the path end.
-			if (Path.bPartial && FShamanSpace::HorizontalDistance(this, Path.Points.Last(), Goal) > Acceptance * 0.25f) return ETaskMoveRequest::Unreachable;
-			SurfaceGoal = Path.Points.Last();
-			SurfaceAcceptance = Acceptance;
-			bHasSurfaceGoal = true;
+			if (!FindSurfacePath(*Terrain, Goal, Acceptance)) return ETaskMoveRequest::Failed;
 			LastMoveGoal = Goal;
+			if (bSurfacePartial)
+			{
+				// Close enough to do it from there (a tree at the waterline): stop at the end of the way, tightly.
+				const float Short = FShamanSpace::HorizontalDistance(this, SurfacePath.Last(), Goal);
+				if (Short > Acceptance) { bHasSurfaceGoal = false; return ETaskMoveRequest::Unreachable; }
+				SurfaceAcceptance = FMath::Min(Acceptance, FMath::Max(20.f, Acceptance - Short));
+			}
 			return ETaskMoveRequest::Accepted;
 		}
 

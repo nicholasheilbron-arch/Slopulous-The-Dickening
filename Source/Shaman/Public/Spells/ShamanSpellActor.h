@@ -14,7 +14,7 @@ class UStaticMesh;
 class UStaticMeshComponent;
 
 /**
- * A spell that goes on for a while (Tornado, Swamp, Firestorm, Erode, Earthquake, Volcano, Angel of Death, Armageddon).
+ * A spell that goes on for a while (Tornado, Swamp, Firestorm, Erode, Fissure, Volcano, Angel of Death, Armageddon).
  * It carries the cast (caster, tribe, the row's numbers), runs in fixed steps so the outcome never depends on the frame
  * rate, takes every random choice from a saved seed, and saves itself. A spell is a subclass with a Step().
  */
@@ -91,6 +91,10 @@ protected:
 	void HurtBuildingBy(ABuildingActor* Building, float Amount) const;
 	AController* GetCasterController() const;
 	float GroundDistance(const FVector& Where) const;
+	/** Lava met water here: leaves a lump of obsidian, unless this spell already left one close by. */
+	void MakeObsidian(const FVector& Where);
+	/** Where it did (for the subclass's SerializeSpell). */
+	TArray<FVector> Obsidian;
 
 	enum class EShape : uint8 { Sphere, Cylinder, Cone, Cube };
 	UStaticMeshComponent* AddShape(EShape Shape, const FVector& RelativeLocation, const FVector& Scale, const FLinearColor& Tint);
@@ -135,13 +139,19 @@ public:
 	int32 GetRocksLanded() const { return Landed; }
 protected:
 	void DropRock(const FVector& Where, float InDamage, float InBuildingDamage);
+	/** The same, but it flies here from From in a high arc, for this long. */
+	void ThrowRock(const FVector& From, const FVector& Where, float Seconds, float Height, float InDamage, float InBuildingDamage);
+	/** What a thrown rock does where it comes down. */
+	virtual void LandThrown(const FVector& Where, float InDamage, float InBuildingDamage) {}
+	/** Ground that burns for a while; Blast: a ball of fire this big first (looks only). */
+	void AddBurningPatch(const FVector& Where, float Blast = 0.f);
 	void AdvanceRocks(float Dt);
 	virtual void SerializeSpell(FArchive& Ar, FShamanSaveContext& Ctx) override;
 	virtual void Animate(float DeltaSeconds) override;
 	virtual void BuildLook() override;
 private:
-	struct FRock { FVector Where = FVector::ZeroVector; float TimeLeft = 0.f; float Damage = 0.f; float BuildingDamage = 0.f; };
-	struct FPatch { FVector Where = FVector::ZeroVector; float TimeLeft = 0.f; };
+	struct FRock { FVector Where = FVector::ZeroVector; float TimeLeft = 0.f; float Damage = 0.f; float BuildingDamage = 0.f; FVector From = FVector::ZeroVector; float Flight = 0.f; float Height = 0.f; }; // Flight 0: falls from the sky
+	struct FPatch { FVector Where = FVector::ZeroVector; float TimeLeft = 0.f; float Blast = 0.f; };
 	void Land(const FRock& Rock);
 	TArray<FRock> Rocks;
 	TArray<FPatch> Patches;

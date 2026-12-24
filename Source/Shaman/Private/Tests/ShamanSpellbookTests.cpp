@@ -27,6 +27,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Core/ShamanTargetRules.h"
 #include "SpellRow.h"
+#include "Spells/ShamanGroundShift.h"
 #include "ShamanTribeTestWorld.h"
 
 /** The rest of the spell list (Phase 5): terrain spells, storms, Angel, Bloodlust, Ghost Army, Teleport, Armageddon. */
@@ -87,6 +88,8 @@ namespace ShamanSpellbookTestsPrivate
 			return nullptr;
 		}
 		template<class T> T* CastActor(FName SpellId, const FVector& Target, int32 Tribe = 0) { Cast(SpellId, Target, Tribe); return Find<T>(); }
+		/** Flatten and Land Bridge take their time: on to the end of it. */
+		void Settle() { for (TActorIterator<AShamanGroundShift> It(W.World); It; ++It) It->Advance(10.f); }
 		/** Saves and loads the whole world in place. Everything spawned before is gone; look it up again. */
 		bool Reload()
 		{
@@ -142,7 +145,7 @@ bool FShamanBookRefusedTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("...for one charge"), S->Spells->GetCharges(TEXT("Swamp")), Before - 1);
 
 	FBookFixture NoGround;
-	for (const TCHAR* Id : { TEXT("Flatten"), TEXT("Erode"), TEXT("Earthquake"), TEXT("Volcano") })
+	for (const TCHAR* Id : { TEXT("Flatten"), TEXT("Erode"), TEXT("Fissure"), TEXT("Volcano") })
 		TestTrue(FString::Printf(TEXT("%s needs ground it can change"), Id), NoGround.Check(Id, FVector::ZeroVector) == ESpellCastResult::BadTarget);
 	return true;
 }
@@ -177,6 +180,7 @@ bool FShamanBookFlattenTest::RunTest(const FString& Parameters)
 	const float Outside = F.H(2000.f, 0.f);
 	const FSpellEffectResult R = F.Cast(TEXT("Flatten"), F.On(0.f, 0.f, 0.f));
 	TestTrue(TEXT("Ground changed"), R.Affected > 0);
+	F.Settle();
 	for (const FVector2D P : { FVector2D(-400.f, 0.f), FVector2D(400.f, 0.f), FVector2D(0.f, 400.f) })
 		TestTrue(FString::Printf(TEXT("Level at %s"), *P.ToString()), FMath::IsNearlyEqual(F.Terrain->GetHeightAt(P), Level, 1.f));
 	TestTrue(TEXT("Outside untouched"), FMath::IsNearlyEqual(F.H(2000.f, 0.f), Outside, 0.1f));
@@ -207,18 +211,18 @@ bool FShamanBookErodeTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-SHAMAN_BOOK_TEST(FShamanBookEarthquakeTest, "Shaman.Spells.Book.Earthquake")
-bool FShamanBookEarthquakeTest::RunTest(const FString& Parameters)
+SHAMAN_BOOK_TEST(FShamanBookFissureTest, "Shaman.Spells.Book.Fissure")
+bool FShamanBookFissureTest::RunTest(const FString& Parameters)
 {
 	FBookFixture F(&Flat);
-	const FEarthquakeTuning& T = F.W.Data->SpellTuning.Earthquake;
+	const FFissureTuning& T = F.W.Data->SpellTuning.Fissure;
 	ABuildingActor* House = F.W.SpawnBuilding(TEXT("House"), 1, F.On(1200.f, 200.f, 0.f));
 	const float Full = House->GetHealth();
-	FSpellEffectContext Ctx = F.Context(TEXT("Earthquake"), F.On(0.f, 0.f, 0.f));
+	FSpellEffectContext Ctx = F.Context(TEXT("Fissure"), F.On(0.f, 0.f, 0.f));
 	Ctx.bHasToward = true;
 	Ctx.Toward = F.On(700.f, 0.f, 0.f); // however far it is dragged, the line has its own length
 	F.Shaman[0]->EffectDispatcher->Dispatch(Ctx);
-	AShamanEarthquake* Q = F.Find<AShamanEarthquake>();
+	AShamanFissure* Q = F.Find<AShamanFissure>();
 	if (!TestNotNull(TEXT("Started"), Q)) return false;
 	Q->Advance(T.WarningSeconds - 0.2f);
 	TestTrue(TEXT("Only a warning at first"), Q->GetOpenLength() == 0.f && !Q->IsLavaHot() && FMath::IsNearlyEqual(F.H(200.f, 0.f), F.Land, 0.1f) && !Q->GetHudText().IsEmpty());
@@ -230,7 +234,7 @@ bool FShamanBookEarthquakeTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Not beside it"), FMath::IsNearlyEqual(F.H(1200.f, 800.f), F.Land, 0.1f) && FMath::IsNearlyEqual(F.H(-800.f, 0.f), F.Land, 0.1f));
 	TestTrue(TEXT("House hurt"), !IsValid(House) || House->GetHealth() < Full * 0.8f);
 	if (!TestTrue(TEXT("Saved half way"), F.Reload())) return false;
-	Q = F.Find<AShamanEarthquake>();
+	Q = F.Find<AShamanFissure>();
 	if (!TestNotNull(TEXT("Still going after a load"), Q)) return false;
 	TestTrue(TEXT("Still open and hot"), Q->GetOpenLength() == T.Length && Q->IsLavaHot() && Q->IsDeadlyAt(F.On(1200.f, 0.f)));
 	Q->Advance(30.f);
@@ -243,8 +247,8 @@ SHAMAN_BOOK_TEST(FShamanBookVolcanoTest, "Shaman.Spells.Book.Volcano")
 bool FShamanBookVolcanoTest::RunTest(const FString& Parameters)
 {
 	FBookFixture F(&Flat);
-	AShamanUnitBase* Enemy = F.Warrior(1, 250.f, 0.f);
-	F.Shaman[0]->SetActorLocation(F.On(0.f, 250.f));
+	AShamanUnitBase* Enemy = F.Warrior(1, 60.f, 0.f);
+	F.Shaman[0]->SetActorLocation(F.On(0.f, 60.f));
 	const float Mine = F.Shaman[0]->Health->Health;
 	AShamanVolcano* V = F.CastActor<AShamanVolcano>(TEXT("Volcano"), F.On(0.f, 0.f, 0.f));
 	if (!TestNotNull(TEXT("Started"), V)) return false;
@@ -570,11 +574,11 @@ bool FShamanBookLiveTest::RunTest(const FString& Parameters)
 	Run(0.2f);
 	F.Cast(TEXT("GhostArmy"), F.On(-900.f, 0.f));
 	F.Cast(TEXT("Bloodlust"), F.On(-900.f, 0.f));
-	const TCHAR* Ids[] = { TEXT("Volcano"), TEXT("Tornado"), TEXT("Swamp"), TEXT("Earthquake"), TEXT("Erode"), TEXT("Firestorm"), TEXT("AngelOfDeath"), TEXT("Flatten") };
+	const TCHAR* Ids[] = { TEXT("Volcano"), TEXT("Tornado"), TEXT("Swamp"), TEXT("Fissure"), TEXT("Erode"), TEXT("Firestorm"), TEXT("AngelOfDeath"), TEXT("Flatten") };
 	for (int32 i = 0; i < 8; ++i) F.Cast(Ids[i], F.On(-1400.f + i * 400.f, (i % 2) * 700.f - 350.f, 0.f), i % 2);
 	int32 Active = 0;
 	for (TActorIterator<AShamanSpellActor> It(F.W.World); It; ++It) ++Active;
-	TestEqual(TEXT("All running"), Active, 7);
+	TestEqual(TEXT("All running, Flatten still moving its ground"), Active, 8);
 	Run(9.f);
 	TestTrue(TEXT("The volcano ages with the world"), F.Find<AShamanVolcano>() && F.Find<AShamanVolcano>()->GetAge() > 8.5f);
 	TestTrue(TEXT("Erosion is finished and gone"), F.Find<AShamanErosion>() == nullptr);
@@ -595,7 +599,7 @@ bool FShamanBookDataTest::RunTest(const FString& Parameters)
 	FBookFixture F;
 	const USpellComponent* S = F.Shaman[0]->Spells;
 	TestNotNull(TEXT("Ghost Army row (reimport Spells.csv)"), S->GetSpellRow(TEXT("GhostArmy")));
-	const TPair<const TCHAR*, int32> Slots[] = { {TEXT("Tornado"),3}, {TEXT("Swamp"),3}, {TEXT("Flatten"),3}, {TEXT("Earthquake"),2}, {TEXT("Erode"),2}, {TEXT("Firestorm"),2} };
+	const TPair<const TCHAR*, int32> Slots[] = { {TEXT("Tornado"),3}, {TEXT("Swamp"),3}, {TEXT("Flatten"),3}, {TEXT("Fissure"),2}, {TEXT("Erode"),2}, {TEXT("Firestorm"),2} };
 	for (const auto& P : Slots)
 		if (const FSpellRow* R = S->GetSpellRow(P.Key)) TestEqual(FString::Printf(TEXT("%s charges (reimport Spells.csv)"), P.Key), R->MaxCharges, P.Value);
 	return true;

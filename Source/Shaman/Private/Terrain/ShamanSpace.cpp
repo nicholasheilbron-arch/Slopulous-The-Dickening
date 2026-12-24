@@ -15,6 +15,15 @@ FVector FShamanSpace::GetUp(const UObject* Ctx, const FVector& Location)
 	return GetPlanet(Ctx, F) ? F.GetUp(Location) : FVector::UpVector;
 }
 
+double FShamanSpace::RayToSea(const UObject* Ctx, const FVector& Origin, const FVector& Dir)
+{
+	FPlanetFrame Planet;
+	if (!GetPlanet(Ctx, Planet)) return -1.0;
+	const FVector L = Origin - Planet.Center;
+	const double B = FVector::DotProduct(L, Dir), Disc = B * B - (L.SizeSquared() - FMath::Square((double)Planet.SeaLevelRadius));
+	return Disc >= 0.0 ? -B - FMath::Sqrt(Disc) : -1.0;
+}
+
 float FShamanSpace::HorizontalDistance(const UObject* Ctx, const FVector& A, const FVector& B)
 {
 	FPlanetFrame F;

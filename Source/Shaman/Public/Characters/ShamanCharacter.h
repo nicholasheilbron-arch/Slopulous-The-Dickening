@@ -66,7 +66,7 @@ public:
 	FName GetSpellToConfirm() const;
 	static constexpr double ConfirmSeconds = 4.0;
 
-	// ---- Spells cast along a line (Earthquake) ----
+	// ---- Spells cast along a line (Fissure) ----
 	/** How long a line SpellId is cast along; 0 for spells cast at a spot. */
 	float GetLineLength(FName SpellId) const;
 	/** Button down: the line starts here. False (with the usual feedback) when it can't be cast from there: only this first

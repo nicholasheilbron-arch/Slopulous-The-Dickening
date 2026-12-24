@@ -9,6 +9,7 @@ class UShamanTerrainBackend;
 class ABuildingActor;
 class ASurfaceProbeActor;
 class APlanetWaterActor;
+class ADirectionalLight;
 
 /**
  * Spherical-terrain spike game mode (milestone: UE4 spherical terrain foundation).
@@ -98,6 +99,13 @@ protected:
 	UPROPERTY(Transient) ABuildingActor* Circle = nullptr;
 	UPROPERTY(Transient) ASurfaceProbeActor* Probe = nullptr;
 	UPROPERTY(Transient) APlanetWaterActor* Sea = nullptr;
+	/** Turns the sun with the place looked at (Up there), so it always stands at SunElevation. */
+	void UpdateSun(const FVector& Up);
+	/** Degrees over the horizon. Low enough for slopes to throw shade. */
+	float SunElevation = 38.f;
+	FVector SunSide = FVector::ForwardVector;
+	UPROPERTY(Transient) ADirectionalLight* Sun = nullptr;
+	UPROPERTY(Transient) ADirectionalLight* FillLight = nullptr;
 	int32 CircleRegionId = -1;
 	FString BackendOption;
 

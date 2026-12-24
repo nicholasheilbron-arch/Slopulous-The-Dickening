@@ -45,6 +45,8 @@ struct SHAMAN_API FShamanSpellSlot
 	UTexture2D* Icon = nullptr;  // row icon (loaded), null = placeholder monogram
 	FString Monogram;            // placeholder glyph text
 
+	/** Switched off: drawn dimmed, also with every charge ready (a charge that is used won't come back). */
+	bool IsChargingOff() const { return bCanToggleCharging && !bCharging; }
 	bool IsTemporaryOnly() const { return !bPermanent && TemporaryCharges > 0; }
 	int32 GetAvailableCharges() const { return StoredCharges + TemporaryCharges; }
 };

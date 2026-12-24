@@ -42,6 +42,8 @@ FPlanetHeightField::FPlanetHeightField(const FPlanetSettings& InSettings)
 	: Settings(InSettings)
 	, Frame(InSettings.Center, InSettings.Radius, InSettings.SeaLevelOffset)
 {
+	static std::atomic<uint32> NextId{0};
+	Id = ++NextId;
 	const uint64 Base = (uint64)(uint32)Settings.Seed;
 	SeedContinent = (uint32)SPHF::SplitMix(Base ^ 0xC0A1ull);
 	SeedDetail = (uint32)SPHF::SplitMix(Base ^ 0xDE7Aull);
@@ -340,6 +342,14 @@ void FPlanetHeightField::ToGrid(const FVector& Dir, int32& Face, float& GI, floa
 	GJ = (float)FMath::Clamp((FMath::Atan2((double)FVector::DotProduct(Dir, F.Across), D) / SPHF::QuarterTurn + 1.0) * Half, 0.0, (double)(GridSide - 1));
 }
 
+void FPlanetHeightField::NearestGridPoint(const FVector& Dir, int32& Face, int32& I, int32& J) const
+{
+	float GI, GJ;
+	ToGrid(Dir, Face, GI, GJ);
+	I = FMath::Clamp(FMath::RoundToInt(GI), 0, GridSide - 1);
+	J = FMath::Clamp(FMath::RoundToInt(GJ), 0, GridSide - 1);
+}
+
 float FPlanetHeightField::GridHeightAt(const FVector& Dir) const
 {
 	int32 Face; float GI, GJ;
@@ -376,10 +386,10 @@ void FPlanetHeightField::SetGridHeight(int32 Index, float Height)
 
 void FPlanetHeightField::MarkDirty(const FVector& Dir, float Angle)
 {
-	// A cell and a half further: the shading there looks at its neighbours' heights.
-	const float Reach = Angle + 3.f * (float)SPHF::QuarterTurn / FMath::Max(1, GridSide - 1);
+	// Further: the shading there looks at the heights around, 450 uu out (PlanetRelief), and at its neighbours'.
+	const float Reach = Angle + FMath::Max(3.f * (float)SPHF::QuarterTurn / FMath::Max(1, GridSide - 1), 450.f / FMath::Max(1.f, Settings.Radius));
 	for (int32 K = 0; K < Patches.Num(); ++K)
-		if (FMath::Acos(FMath::Clamp((float)FVector::DotProduct(Patches[K].Dir, Dir), -1.f, 1.f)) <= Reach + Patches[K].Angle) DirtyPatches.AddUnique(K);
+		if (FMath::Acos(FMath::Clamp((float)FVector::DotProduct(Patches[K].Dir, Dir), -1.f, 1.f)) <= Reach + Patches[K].Angle) { DirtyPatches.AddUnique(K); ++PatchRevisions[K]; }
 }
 
 void FPlanetHeightField::ResetGrid()
@@ -388,7 +398,8 @@ void FPlanetHeightField::ResetGrid()
 	GridMin = 1e9f; GridMax = -1e9f;
 	for (float H : Grid) { GridMin = FMath::Min(GridMin, H); GridMax = FMath::Max(GridMax, H); }
 	DirtyPatches.Reset();
-	for (int32 K = 0; K < Patches.Num(); ++K) DirtyPatches.Add(K);
+	PatchRevisions.SetNumZeroed(Patches.Num());
+	for (int32 K = 0; K < Patches.Num(); ++K) { DirtyPatches.Add(K); ++PatchRevisions[K]; }
 }
 
 void FPlanetHeightField::GetGridEdits(TArray<int32>& OutIndices, TArray<float>& OutHeights) const

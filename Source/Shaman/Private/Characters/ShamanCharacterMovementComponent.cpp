@@ -225,6 +225,53 @@ float UShamanCharacterMovementComponent::GetAnalyticGroundRadius(const FVector& 
 	return Frame.Radius + T->GetTerrainHeight(Location); // height-only query (cheap; called every movement step)
 }
 
+bool UShamanCharacterMovementComponent::IsSeaAt(const FVector& Location) const
+{
+	const UShamanTerrainSubsystem* T = Terrain.Get();
+	return T && T->IsOffLimitsWater(Location);
+}
+
+bool UShamanCharacterMovementComponent::LeadsIntoSea(const FVector& Location, const FVector& Direction) const
+{
+	const UShamanTerrainSubsystem* T = Terrain.Get();
+	if (!T) return false;
+	if (T->IsOffLimitsWater(Location)) return true;
+	// A bank too steep to stand on: who steps over its edge ends up at its foot.
+	constexpr float Stride = 50.f;
+	const float FloorZ = FMath::Clamp(GetWalkableFloorZ(), 0.1f, 1.f);
+	const float SteepDrop = Stride * FMath::Sqrt(1.f - FloorZ * FloorZ) / FloorZ;
+	float Height = T->GetTerrainHeight(Location);
+	for (int32 i = 1; i <= 12; ++i)
+	{
+		const FVector Next = Location + Direction * (Stride * i);
+		const float Below = T->GetTerrainHeight(Next);
+		if (Height - Below < SteepDrop) return false;
+		if (T->IsOffLimitsWater(Next)) return true;
+		Height = Below;
+	}
+	return false;
+}
+
+bool UShamanCharacterMovementComponent::KeepAshore(const FVector& Start, const FVector& Up, FVector& Delta) const
+{
+	// Only walking is stopped: whoever is flung along the ground faster than they could walk goes in.
+	if (Velocity.SizeSquared() > FMath::Square(GetMaxSpeed() * 1.25f + 50.f)) return false;
+	// Look a little ahead, so that the feet stop before the waterline and not on it.
+	const FVector Way = Delta.GetSafeNormal();
+	if (!LeadsIntoSea(Start + Delta + Way * 15.f, Way)) return false;
+	const UShamanTerrainSubsystem* T = Terrain.Get();
+	FVector Side = FVector::CrossProduct(Up, FMath::Abs(Up.Z) < 0.9f ? FVector::UpVector : FVector::ForwardVector).GetSafeNormal();
+	const FVector Other = FVector::CrossProduct(Up, Side);
+	constexpr float Probe = 60.f;
+	const FVector Edge = Start + Way * 50.f; // the bank may begin just ahead
+	const FVector Inland = (Side * (T->GetTerrainHeight(Edge + Side * Probe) - T->GetTerrainHeight(Edge - Side * Probe))
+		+ Other * (T->GetTerrainHeight(Edge + Other * Probe) - T->GetTerrainHeight(Edge - Other * Probe))).GetSafeNormal();
+	const double Out = FVector::DotProduct(Delta, Inland);
+	const FVector Along = Out < 0.0 ? Delta - Inland * Out : FVector::ZeroVector;
+	Delta = !Along.IsNearlyZero() && !LeadsIntoSea(Start + Along + Along.GetSafeNormal() * 5.f, Along.GetSafeNormal()) ? Along : FVector::ZeroVector;
+	return true;
+}
+
 bool UShamanCharacterMovementComponent::RescueFromBelowGround()
 {
 	const FVector Loc = UpdatedComponent->GetComponentLocation();
@@ -245,8 +292,10 @@ void UShamanCharacterMovementComponent::SlideTangent(const FVector& Delta, float
 {
 	FVector Normal = Hit.Normal;
 	const float NUp = FVector::DotProduct(Normal, Up);
-	// Do not climb unwalkable slopes: treat them as vertical walls (like the base CMC, but with radial up).
-	if (NUp > 0.f && NUp < GetWalkableFloorZ())
+	// Do not climb unwalkable slopes: treat them as vertical walls (like the base CMC, but with radial up). Going down one is
+	// fine: who falls onto a cliff slides off it, and never hangs there.
+	const bool bUphill = FVector::DotProduct(FVector::VectorPlaneProject(Delta, Normal), Up) > 0.f;
+	if (bUphill && NUp > 0.f && NUp < GetWalkableFloorZ())
 	{
 		const FVector Flat = FVector::VectorPlaneProject(Normal, Up);
 		if (Flat.SizeSquared() > KINDA_SMALL_NUMBER) Normal = Flat.GetSafeNormal();
@@ -269,12 +318,15 @@ void UShamanCharacterMovementComponent::PhysPlanetWalk(float DeltaTime, int32 It
 		const FVector Start = UpdatedComponent->GetComponentLocation();
 		const FVector Up = Frame.GetUp(Start);
 		Acceleration = FVector::VectorPlaneProject(Acceleration, Up);
+		const bool bInSea = IsSeaAt(Start);
+		if (bInSea) Acceleration = FVector::ZeroVector; // nobody can swim: who ended up in there stays, and drowns
 		Velocity = FVector::VectorPlaneProject(Velocity, Up);
 		if (!HasAnimRootMotion() && !CurrentRootMotion.HasOverrideVelocity())
 			CalcVelocity(Step, GroundFriction, false, GetMaxBrakingDeceleration());
 		Velocity = FVector::VectorPlaneProject(Velocity, Up);
 
-		const FVector Delta = Velocity * Step;
+		FVector Delta = Velocity * Step;
+		if (!bInSea && !Delta.IsNearlyZero() && KeepAshore(Start, Up, Delta)) Velocity = Delta / Step;
 		if (!Delta.IsNearlyZero())
 		{
 			FHitResult Hit(1.f);

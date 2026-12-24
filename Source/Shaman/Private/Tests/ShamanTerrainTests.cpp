@@ -370,7 +370,7 @@ bool FShamanTerrainNavigationPrototypeTest::RunTest(const FString&)
 	{
 		const FShamanSurfacePath P = Nav.FindPath(*T, Start, T->GetSurfaceLocation(SeaDir));
 		TestTrue(TEXT("Path into the sea is partial"), P.bValid && P.bPartial);
-		TestTrue(TEXT("Partial path ends on walkable ground"), P.Points.Num() == 1 && T->QueryTerrain(P.Points[0]).bWalkable);
+		TestTrue(TEXT("Partial path ends on walkable ground"), P.Points.Num() >= 1 && T->QueryTerrain(P.Points.Last()).bWalkable);
 	}
 	return true;
 }

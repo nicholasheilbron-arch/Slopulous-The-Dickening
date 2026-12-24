@@ -30,10 +30,7 @@ namespace
 	void RefundTo(UTribeComponent* Tribe, const FResourceCost& Cost, FName Why)
 	{
 		if (!Tribe) return;
-		if (Cost.Wood > 0) Tribe->AddResource(EResourceType::Wood, Cost.Wood, Why);
-		if (Cost.Stone > 0) Tribe->AddResource(EResourceType::Stone, Cost.Stone, Why);
-		if (Cost.Ore > 0) Tribe->AddResource(EResourceType::Ore, Cost.Ore, Why);
-		if (Cost.Food > 0) Tribe->AddResource(EResourceType::Food, Cost.Food, Why);
+		for (EResourceType T : GShamanResources) if (Cost.Get(T) > 0) Tribe->AddResource(T, Cost.Get(T), Why);
 	}
 }
 
@@ -524,8 +521,9 @@ bool ABuildingActor::DeliverHomeMaterial(EResourceType Type)
 bool ABuildingActor::IsReadyToRenovate() const
 {
 	const FBuildingUpgrade* Next = GetNextUpgrade();
-	return Next && Renovation.Delivered.Wood >= Next->Cost.Wood && Renovation.Delivered.Stone >= Next->Cost.Stone
-		&& Renovation.Delivered.Ore >= Next->Cost.Ore && Renovation.Delivered.Food >= Next->Cost.Food;
+	if (!Next) return false;
+	for (EResourceType T : GShamanResources) if (Renovation.Delivered.Get(T) < Next->Cost.Get(T)) return false;
+	return true;
 }
 
 float ABuildingActor::GetRenovationProgress01() const
@@ -708,6 +706,7 @@ void ABuildingActor::SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx)
 	bool bSite = Construction.bUnderConstruction;
 	Ar << bSite;
 	Ar << Construction.Delivered.Wood; Ar << Construction.Delivered.Food; Ar << Construction.Delivered.Stone; Ar << Construction.Delivered.Ore;
+	if (Ctx.Version >= 13) Ar << Construction.Delivered.Obsidian;
 	Ar << Construction.WorkDone;
 	Ar << Health;
 	if (Ctx.Version >= 3)
@@ -715,6 +714,7 @@ void ABuildingActor::SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx)
 		// 3.3: a trainee inside is saved as the Brave it still is (its task is not saved), so what it paid comes back on load.
 		FResourceCost Refund = bTraineePaid ? Row.TrainCost : FResourceCost();
 		Ar << Refund.Wood; Ar << Refund.Food; Ar << Refund.Stone; Ar << Refund.Ore;
+		if (Ctx.Version >= 13) Ar << Refund.Obsidian;
 		if (Ar.IsLoading()) LoadedTrainRefund = Refund;
 	}
 	if (Ctx.Version >= 6) Ar << BurnTimeLeft << BurnStepTime;
@@ -722,6 +722,7 @@ void ABuildingActor::SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx)
 	{
 		Ar << HouseLevel << BirthProgress;
 		Ar << Renovation.Delivered.Wood << Renovation.Delivered.Food << Renovation.Delivered.Stone << Renovation.Delivered.Ore << Renovation.WorkDone;
+		if (Ctx.Version >= 13) Ar << Renovation.Delivered.Obsidian;
 		// Residents are outside after a load (their tasks are not saved); UShamanPopulationSubsystem sends them back in.
 		TArray<UTribeMemberComponent*> Live = GetResidents();
 		int32 Num = Live.Num();

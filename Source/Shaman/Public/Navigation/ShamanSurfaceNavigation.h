@@ -14,8 +14,7 @@ struct SHAMAN_API FShamanSurfacePath
 
 /**
  * Navigation extension point for planets (UE4's Recast navmesh is Z-up and cannot cover a sphere).
- * AI asks this for a path; a real implementation (e.g. a graph over the cube-sphere / voxel surface) replaces
- * the prototype without touching AI code.
+ * Whoever moves asks this for a path and walks its Points in order.
  */
 class SHAMAN_API IShamanSurfacePathfinder
 {
@@ -26,9 +25,9 @@ public:
 };
 
 /**
- * PROTOTYPE ONLY - not real pathfinding. Follows the great circle from Start to Goal, sampling walkability every
- * SampleSpacing uu, and stops before the first unwalkable sample (deep water, cliff): a partial path. It never
- * routes around obstacles. Enough for a Brave following the Shaman across open land.
+ * Straight line only: follows the great circle from Start to Goal, sampling walkability every SampleSpacing uu, and stops
+ * before the first unwalkable sample (water, cliff): a partial path. It never goes round anything. Used on planets without a
+ * height grid (tests).
  */
 class SHAMAN_API FGreatCirclePathfinder : public IShamanSurfacePathfinder
 {
@@ -39,7 +38,33 @@ public:
 	virtual FShamanSurfacePath FindPath(const UShamanTerrainSubsystem& Terrain, const FVector& Start, const FVector& Goal) const override;
 };
 
-/** Active pathfinder (defaults to FGreatCirclePathfinder). */
+/**
+ * Finds a way round water, cliffs and buildings, but not lava or swamps (PM decision). A straight line is tried first and is nearly always enough;
+ * otherwise A* over the planet's height grid (about 200 uu between points), straightened afterwards. The goal can't be
+ * reached: a partial path to the nearest spot on the same land. Which land is connected to which is worked out once and
+ * again when the ground changes, so hopeless goals cost no more than others. Buildings only make a way dear:
+ * without another one, it still leads through. Game thread only.
+ */
+class SHAMAN_API FPlanetGridPathfinder : public IShamanSurfacePathfinder
+{
+public:
+	FPlanetGridPathfinder();
+	virtual ~FPlanetGridPathfinder();
+	// Exporting the class makes the compiler write a copy, which the grids below do not allow.
+	FPlanetGridPathfinder(const FPlanetGridPathfinder&) = delete;
+	FPlanetGridPathfinder& operator=(const FPlanetGridPathfinder&) = delete;
+	float SampleSpacing = 80.f;
+	/** A step through a building counts as this many. */
+	float WallCost = 25.f;
+	virtual FName GetPathfinderName() const override { return TEXT("PlanetGrid"); }
+	virtual FShamanSurfacePath FindPath(const UShamanTerrainSubsystem& Terrain, const FVector& Start, const FVector& Goal) const override;
+private:
+	struct FNavGrid;
+	FNavGrid* GetGrid(const UShamanTerrainSubsystem& Terrain) const;
+	mutable TArray<TUniquePtr<FNavGrid>> Grids; // one per world
+};
+
+/** Active pathfinder (defaults to FPlanetGridPathfinder). */
 struct SHAMAN_API FShamanSurfaceNavigation
 {
 	static const IShamanSurfacePathfinder& Get();

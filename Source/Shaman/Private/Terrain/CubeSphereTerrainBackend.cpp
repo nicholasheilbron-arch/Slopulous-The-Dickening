@@ -24,12 +24,29 @@ void AShamanPlanetGround::Build(const FPlanetHeightField& Field, const TArray<in
 
 static FLinearColor PlanetGroundColor(float HeightOverSea, float UpDot)
 {
-	const FLinearColor Sand(0.76f, 0.70f, 0.50f), Grass(0.22f, 0.45f, 0.16f), Rock(0.42f, 0.39f, 0.36f), Snow(0.92f, 0.93f, 0.95f), Seabed(0.35f, 0.32f, 0.22f);
+	const FLinearColor Sand(0.76f, 0.70f, 0.50f), Grass(0.15f, 0.40f, 0.10f), Heath(0.42f, 0.42f, 0.14f), Rock(0.30f, 0.26f, 0.23f), Snow(0.92f, 0.93f, 0.95f), Seabed(0.35f, 0.32f, 0.22f);
 	FLinearColor C = FMath::Lerp(Seabed, Sand, FMath::Clamp((HeightOverSea + 60.f) / 60.f, 0.f, 1.f));
-	C = FMath::Lerp(C, Grass, FMath::Clamp((HeightOverSea - 40.f) / 50.f, 0.f, 1.f));
+	// Lush by the sea, drier with every step up: the height of a place shows in its colour.
+	const FLinearColor Green = FMath::Lerp(Grass, Heath, FMath::Clamp((HeightOverSea - 100.f) / 900.f, 0.f, 1.f));
+	C = FMath::Lerp(C, Green, FMath::Clamp((HeightOverSea - 40.f) / 50.f, 0.f, 1.f));
 	C = FMath::Lerp(C, Rock, FMath::Clamp((HeightOverSea - 1300.f) / 400.f, 0.f, 1.f));
-	C = FMath::Lerp(C, Rock, FMath::Clamp((0.86f - UpDot) / 0.12f, 0.f, 1.f)); // from ~30 degrees
+	C = FMath::Lerp(C, Rock, FMath::Clamp((0.93f - UpDot) / 0.12f, 0.f, 1.f)); // bare from ~22 degrees, all rock at ~36
 	return FMath::Lerp(C, Snow, FMath::Clamp((HeightOverSea - 1900.f) / 300.f, 0.f, 1.f));
+}
+
+/** Hollows darker, ridges and edges lighter: the height against the ground around, near and further off. */
+static float PlanetRelief(const FPlanetHeightField& Field, const FVector& Dir, float Height)
+{
+	const FVector A = FVector::CrossProduct(Dir, FMath::Abs(Dir.Z) < 0.9f ? FVector::UpVector : FVector::ForwardVector).GetSafeNormal(), B = FVector::CrossProduct(Dir, A);
+	float Shade = 1.f;
+	for (const float Reach : { 200.f, 450.f })
+	{
+		const float Step = Reach / Field.GetFrame().Radius;
+		const float Around = 0.25f * (Field.GetHeight((Dir + A * Step).GetSafeNormal()) + Field.GetHeight((Dir - A * Step).GetSafeNormal())
+			+ Field.GetHeight((Dir + B * Step).GetSafeNormal()) + Field.GetHeight((Dir - B * Step).GetSafeNormal()));
+		Shade += FMath::Clamp((Height - Around) / (Reach * 0.35f), -1.f, 1.f) * 0.28f;
+	}
+	return FMath::Clamp(Shade, 0.5f, 1.4f);
 }
 
 void AShamanPlanetGround::BuildPatch(const FPlanetHeightField& Field, int32 Index)
@@ -80,8 +97,11 @@ void AShamanPlanetGround::BuildPatch(const FPlanetHeightField& Field, int32 Inde
 			}
 			Verts.Add(V - Origin);
 			Normals.Add(Normal);
-			UVs.Add(FVector2D((P.I0 + GI) * 0.25f, (P.J0 + GJ) * 0.25f));
-			Colors.Add(PlanetGroundColor(Frame.Radius + H - Frame.SeaLevelRadius, FVector::DotProduct(Normal, Dir)));
+			const float OverSea = Frame.Radius + H - Frame.SeaLevelRadius;
+			UVs.Add(FVector2D(OverSea / 100.f, 0.f)); // the material draws contour lines from it
+			FLinearColor Color = PlanetGroundColor(OverSea, FVector::DotProduct(Normal, Dir)) * PlanetRelief(Field, Dir, H);
+			Color.A = 1.f;
+			Colors.Add(Color);
 			Tangents.Add(FProcMeshTangent(FVector::CrossProduct(Normal, FMath::Abs(Normal.Z) < 0.9f ? FVector::UpVector : FVector::ForwardVector).GetSafeNormal(), false));
 		}
 	if (Mesh->GetNumSections() > 0) { Mesh->UpdateMeshSection_LinearColor(0, Verts, Normals, UVs, Colors, Tangents, /*bSRGBConversion*/ false); return; }
@@ -110,7 +130,7 @@ bool UCubeSphereTerrainBackend::InitializeBackend(UWorld* World, const FPlanetSe
 	if (!Ground) return false;
 	const UShamanGameData* Data = UShamanGameData::Get(World);
 	Ground->Material = Data ? Data->TerrainMaterial : nullptr;
-	if (!Ground->Material) Ground->Material = ShamanVisuals::GetVertexColorMaterial();
+	if (!Ground->Material) Ground->Material = ShamanVisuals::GetTerrainMaterial();
 	Rebuild();
 	GenerationMs = (float)((FPlatformTime::Seconds() - T0) * 1000.0);
 	return true;

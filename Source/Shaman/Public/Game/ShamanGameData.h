@@ -104,6 +104,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Spawning") FName FoodResourceId = TEXT("BerryBush");
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Spawning") FName StoneResourceId = TEXT("Stone");
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Spawning") FName OreResourceId = TEXT("Ore");
+	/** What lava leaves where it meets water. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Spawning") FName ObsidianResourceId = TEXT("Obsidian");
 
 	/** Interaction / command ranges for the Shaman. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shaman") float InteractRange = 350.f;

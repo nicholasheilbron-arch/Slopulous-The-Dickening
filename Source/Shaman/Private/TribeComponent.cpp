@@ -18,8 +18,7 @@ void UTribeComponent::BeginPlay()
 	NotifyChanged();
 	// Slice 3: every tribe starts with the configured stockpile (nothing by default).
 	const FResourceCost& Start = UShamanGameData::Get(this)->Economy.StartingStockpile;
-	const EResourceType All[] = { EResourceType::Wood, EResourceType::Food, EResourceType::Stone, EResourceType::Ore };
-	for (EResourceType T : All) AddResource(T, Start.Get(T), TEXT("StartingStockpile"));
+	for (EResourceType T : GShamanResources) AddResource(T, Start.Get(T), TEXT("StartingStockpile"));
 }
 
 int32 UTribeComponent::AddResource(EResourceType Type, int32 Amount, FName Source)
@@ -42,8 +41,7 @@ bool UTribeComponent::SpendResources(const FResourceCost& Cost, FName Reason)
 	}
 	UE_LOG(LogShaman, Log, TEXT("[Economy] tribe %d spent %s (%s): %s"), TribeId, *Cost.ToString(),
 		Reason.IsNone() ? TEXT("?") : *Reason.ToString(), *Stockpile.ToString());
-	const EResourceType All[] = { EResourceType::Wood, EResourceType::Food, EResourceType::Stone, EResourceType::Ore };
-	for (EResourceType T : All)
+	for (EResourceType T : GShamanResources)
 		if (Cost.Get(T) > 0) OnStockpileChanged.Broadcast(TribeId, T, Stockpile.Get(T));
 	return true;
 }
@@ -291,6 +289,7 @@ int32 UTribeComponent::GetOpenTaskCount() const
 void UTribeComponent::SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx)
 {
 	Ar << Stockpile.Wood << Stockpile.Food << Stockpile.Stone << Stockpile.Ore;
+	if (Ctx.Version >= 13) Ar << Stockpile.Obsidian;
 	Ar << NextTaskId;
 	if (Ar.IsLoading())
 	{
@@ -302,7 +301,7 @@ void UTribeComponent::SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx)
 
 void UTribeComponent::PostLoadSaveState(const FShamanSaveContext& Ctx)
 {
-	for (EResourceType T : {EResourceType::Wood, EResourceType::Food, EResourceType::Stone, EResourceType::Ore})
+	for (EResourceType T : GShamanResources)
 		OnStockpileChanged.Broadcast(TribeId, T, Stockpile.Get(T));
 	NotifyChanged();
 }

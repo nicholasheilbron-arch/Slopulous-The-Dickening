@@ -667,14 +667,14 @@ bool FShamanManaRulesTest::RunTest(const FString& Parameters)
 	const FTribeManaConfig C;
 	auto Rate = [&C](bool bShaman, EUnitRole Role, EUnitSimState State, bool bAlive)
 		{ return FTribeManaRules::RatePerMinute(bShaman, Role, State, bAlive, C); };
-	TestEqual(TEXT("Shaman alive: 66.6 / min"), Rate(true, EUnitRole::Shaman, EUnitSimState::Idle, true), 66.6f, 1e-3f);
+	TestEqual(TEXT("Shaman alive: 199.8 / min"), Rate(true, EUnitRole::Shaman, EUnitSimState::Idle, true), 199.8f, 1e-3f);
 	TestEqual(TEXT("Shaman dead: nothing"), Rate(true, EUnitRole::Shaman, EUnitSimState::Idle, false), 0.f);
-	TestEqual(TEXT("Brave working: 34.6"), Rate(false, EUnitRole::Brave, EUnitSimState::Working, true), 34.6f, 1e-3f);
-	TestEqual(TEXT("Brave resting in a hut: 34.6"), Rate(false, EUnitRole::Brave, EUnitSimState::Sleeping, true), 34.6f, 1e-3f);
-	TestEqual(TEXT("Brave following: 11.3"), Rate(false, EUnitRole::Brave, EUnitSimState::Following, true), 11.3f, 1e-3f);
-	TestEqual(TEXT("Warrior guarding / patrolling: 11.3"), Rate(false, EUnitRole::Warrior, EUnitSimState::Guarding, true), 11.3f, 1e-3f);
-	TestEqual(TEXT("Warrior 'working' counts as moving, never the Brave rate"), Rate(false, EUnitRole::Warrior, EUnitSimState::Working, true), 11.3f, 1e-3f);
-	TestEqual(TEXT("Idle follower: 9.1"), Rate(false, EUnitRole::Brave, EUnitSimState::Idle, true), 9.1f, 1e-3f);
+	TestEqual(TEXT("Brave working: 103.8"), Rate(false, EUnitRole::Brave, EUnitSimState::Working, true), 103.8f, 1e-3f);
+	TestEqual(TEXT("Brave resting in a hut: 103.8"), Rate(false, EUnitRole::Brave, EUnitSimState::Sleeping, true), 103.8f, 1e-3f);
+	TestEqual(TEXT("Brave following: 33.9"), Rate(false, EUnitRole::Brave, EUnitSimState::Following, true), 33.9f, 1e-3f);
+	TestEqual(TEXT("Warrior guarding / patrolling: 33.9"), Rate(false, EUnitRole::Warrior, EUnitSimState::Guarding, true), 33.9f, 1e-3f);
+	TestEqual(TEXT("Warrior 'working' counts as moving, never the Brave rate"), Rate(false, EUnitRole::Warrior, EUnitSimState::Working, true), 33.9f, 1e-3f);
+	TestEqual(TEXT("Idle follower: 27.3"), Rate(false, EUnitRole::Brave, EUnitSimState::Idle, true), 27.3f, 1e-3f);
 	TestEqual(TEXT("Dead follower: nothing"), Rate(false, EUnitRole::Brave, EUnitSimState::Dead, false), 0.f);
 	TestEqual(TEXT("Unavailable follower: nothing"), Rate(false, EUnitRole::Brave, EUnitSimState::Unavailable, true), 0.f);
 	TestEqual(TEXT("No passive generation: starting pool 0"), C.StartingMana, 0.f);
@@ -717,19 +717,19 @@ bool FShamanManaTribeTest::RunTest(const FString& Parameters)
 	B = S->GetManaBreakdown();
 	TestTrue(TEXT("1 working, 1 moving, 1 idle"), B.Working == 1 && B.Moving == 1 && B.Idle == 1);
 	const float Expected = C.ShamanPerMinute + C.BraveWorkingPerMinute + C.MovingPerMinute + C.IdlePerMinute;
-	TestEqual(TEXT("66.6 + 34.6 + 11.3 + 9.1 = 121.6 / min"), S->GetManaRegen() * 60.f, Expected, 1e-2f);
+	TestEqual(TEXT("199.8 + 103.8 + 33.9 + 27.3 = 364.8 / min"), S->GetManaRegen() * 60.f, Expected, 1e-2f);
 	Braves[2]->Health->Kill(nullptr);
 	TestEqual(TEXT("A dead Brave makes nothing"), S->GetManaRegen() * 60.f, Expected - C.IdlePerMinute, 1e-2f);
-	const float PerMinute = S->GetManaRegen() * 60.f; // 112.5
+	const float PerMinute = S->GetManaRegen() * 60.f; // 337.5
 
 	// Level start: empty pool, everything made goes into Blast (the only charging spell).
 	TestEqual(TEXT("Pool starts empty"), S->Mana, 0.f);
-	S->AdvanceChargeEconomy(30.f);
-	TestEqual(TEXT("30 s: half a minute of mana is in Blast's progress"), S->GetChargeState(Blast)->ProgressMana, PerMinute * 0.5f, 0.1f);
+	S->AdvanceChargeEconomy(10.f);
+	TestEqual(TEXT("10 s of mana is in Blast's progress"), S->GetChargeState(Blast)->ProgressMana, PerMinute / 6.f, 0.1f);
 	TestEqual(TEXT("... nothing banked while Blast charges"), S->Mana, 0.f, 1e-3f);
 	TestEqual(TEXT("... all of it reported as going to spells"), S->GetChargeDrawPerSecond() * 60.f, PerMinute, 0.1f);
-	S->AdvanceChargeEconomy(30.f);
-	TestEqual(TEXT("60 s at 112.5 / min: first Blast charge (cost 100)"), S->GetStoredCharges(Blast), 1);
+	S->AdvanceChargeEconomy(10.f);
+	TestEqual(TEXT("20 s at 337.5 / min: first Blast charge (cost 100)"), S->GetStoredCharges(Blast), 1);
 
 	// Nothing charging: mana is banked in the pool, then wasted once the pool is full.
 	S->SetSpellCharging(Blast, false);

@@ -26,6 +26,20 @@ struct SHAMAN_API FFlattenTuning
 	GENERATED_BODY()
 	/** Share of the radius that ends up perfectly level; from there it blends into the land around. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0", ClampMax="1")) float CoreShare = 0.7f;
+	/** The ground takes this long to get there. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0.1")) float Seconds = 1.f;
+	/** Cast on water, it sinks the land around to this height (over the sea) instead: deep enough to drown in. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float SunkenHeight = -260.f;
+};
+
+USTRUCT(BlueprintType)
+struct SHAMAN_API FLandBridgeTuning
+{
+	GENERATED_BODY()
+	/** The bridge takes MinSeconds to rise, up to MaxSeconds when the ground has to come up by FullRise or more. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0.1")) float MinSeconds = 3.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0.1")) float MaxSeconds = 5.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="1")) float FullRise = 800.f;
 };
 
 USTRUCT(BlueprintType)
@@ -42,7 +56,7 @@ struct SHAMAN_API FErodeTuning
 };
 
 USTRUCT(BlueprintType)
-struct SHAMAN_API FEarthquakeTuning
+struct SHAMAN_API FFissureTuning
 {
 	GENERATED_BODY()
 	/** The fissure is always this long, from the spot the player clicked. */
@@ -52,10 +66,15 @@ struct SHAMAN_API FEarthquakeTuning
 	/** Then it tears open from the start to the far end in this long, in this many stretches. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float OpenSeconds = 1.f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="1")) int32 Sections = 5;
-	/** The scar: lava on the bottom, then sides up to the edge. Gentle enough to walk through once it has cooled. */
+	/** The scar: lava on the bottom, then steep walls up to the edge. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float LavaHalfWidth = 150.f;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly) float TrenchHalfWidth = 450.f;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly) float Depth = 180.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float TrenchHalfWidth = 400.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float Depth = 420.f;
+	/** The ground bulges up this high along both edges and falls back over LipWidth. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float LipHeight = 90.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="1")) float LipWidth = 220.f;
+	/** Both ends run up to the surface over this length: the way out for whoever is down there once it has cooled. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="1")) float EndRamp = 480.f;
 	/** It never cuts deeper than this over the sea, or water would fill it. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float Floor = 20.f;
 	/** Length of the lava when the spell row has no Duration; then it cools and is harmless. */
@@ -82,19 +101,70 @@ struct SHAMAN_API FVolcanoTuning
 	GENERATED_BODY()
 	/** Length of the eruption when the spell row has no Duration. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float EruptSeconds = 30.f;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly) float RiseSeconds = 8.f;
-	/** Height of the cone. With a radius of 900 its sides stay walkable (36 degrees). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly) float Peak = 650.f;
-	/** Lava covers this share of the radius at its widest. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly) float LavaShare = 0.75f;
+	/** The crater opens first, then the mountain shoots up around it. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0.1")) float CraterSeconds = 1.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0.1")) float RiseSeconds = 2.f;
+	/** Height of the rim over the ground. The sides get steeper towards it, like a cooling tower's (1 = a plain cone). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float Peak = 1050.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="1")) float Steepening = 1.6f;
+	/** The crater: its rim and its floor as shares of the radius, how deep it is, and the lava in it. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float RimShare = 0.4f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float FloorShare = 0.2f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float CraterDepth = 480.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float PoolShare = 0.25f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float PoolDepth = 100.f;
+	/** Lava ends up covering a random share of the base between these, in this many broad flows with bare ground between. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0.1", ClampMax="0.9")) float MinCoverage = 0.5f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0.1", ClampMax="0.9")) float MaxCoverage = 0.8f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="1", ClampMax="6")) int32 MinFlows = 2;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="1", ClampMax="6")) int32 MaxFlows = 4;
+	/** The flows run on past the foot of the mountain, each this far. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MinFlowRun = 200.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MaxFlowRun = 400.f;
+	/** Covering less than this share, two streams run on away from the mountain, each into a pool; else one, into a bigger pool. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float OneStreamCoverage = 0.65f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float StreamHalfWidth = 130.f;
+	/** From the foot of the mountain to the near edge of a pool. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MinStreamRun = 700.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MaxStreamRun = 1100.f;
+	/** Half the width of a pool; along the stream it is half as long again. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float PoolSize = 280.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float BigPoolSize = 440.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float PoolSeconds = 4.f;
+	/** How fast the lava's front comes down. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float LavaSpeed = 220.f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float LavaDamagePerSecond = 40.f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float LavaBuildingShare = 0.08f;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly) float RocksPerSecond = 1.f;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly) float RockDamage = 30.f;
+	/** Lava turns the sea it runs into to land this high, on which obsidian lies. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="20")) float NewLandHeight = 60.f;
+	/** Lava bombs, thrown out of the crater once the mountain stands: how far (in radii), how long they fly, what they do. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float RocksPerSecond = 2.5f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float RockDamage = 50.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float RockRadius = 350.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MinThrow = 1.2f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float MaxThrow = 4.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0.2")) float ThrowSeconds = 2.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float ThrowHeight = 1400.f;
+	/** The blast throws everybody in RockRadius: this hard in the middle, less towards the edge but never below the least. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float RockImpact = 90.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float RockLeastImpact = 35.f;
+	/** The pock mark a bomb leaves in dry ground: how wide and deep, and the rim it throws up. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float PockRadius = 320.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float PockDepth = 130.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float PockRim = 25.f;
 	/** After the eruption the lava still burns (weaker and weaker) this long; then the rock is safe but barren. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float CoolSeconds = 30.f;
 	/** Barren land can't be built on for this long after cooling. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float BarrenSeconds = 120.f;
+};
+
+/** Lava that runs into water turns to obsidian (the Obsidian row of the resource table). */
+USTRUCT(BlueprintType)
+struct SHAMAN_API FObsidianTuning
+{
+	GENERATED_BODY()
+	/** One cast leaves its lumps at least this far apart. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="50")) float Spacing = 400.f;
 };
 
 USTRUCT(BlueprintType)
@@ -230,8 +300,10 @@ struct SHAMAN_API FSpellTuning
 	GENERATED_BODY()
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FFireTuning Fire;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FFlattenTuning Flatten;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FLandBridgeTuning LandBridge;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FErodeTuning Erode;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly) FEarthquakeTuning Earthquake;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FFissureTuning Fissure;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FObsidianTuning Obsidian;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FVolcanoTuning Volcano;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FFirestormTuning Firestorm;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FTornadoTuning Tornado;

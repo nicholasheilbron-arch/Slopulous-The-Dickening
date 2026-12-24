@@ -73,6 +73,13 @@ Calling `Build.bat` from Git Bash breaks on the space in the path. Use PowerShel
 - **Planets are the main mode.** Flat maps were for testing and are ignored for now. Every feature must work on planets and be tested there first; never ship something flat-only.
 - **Controls:** RTS mode (mouse, third person; Enter toggles it) is the main way to play. Design input and feedback for it first, and keep direct Shaman mode working (`SHAMAN_RTS_*`).
 - **Terrain:** a runtime procedural mesh instead of Landscape (Landscape can't be generated from a seed at runtime), plus a spherical planet mode where the height field is the source of truth (`SHAMAN_Spherical_Terrain_Handoff.md`). Planets are 600 m across and drawn by `UCubeSphereTerrainBackend`; the UE4-only voxel backend is parked. Land spells go through `FShamanGround`, which works on planets and flat maps.
+- **Water kills:** units never walk into the sea. Whoever is thrown in or has the ground sunk under them can't get out and drowns.
+- **Moving ground takes time:** Land Bridge 3 to 5 s (by how much the ground changes), Flatten 1 s, through `AShamanGroundShift`. Flatten on water makes no land; it sinks the land around it.
+- **Volcano:** a crater first, then a tall, steep mountain. Lava covers a random 50 to 80% of its base, some sides spared, and runs on into the country: two streams with pools when it covers little, one bigger one when it covers much. Lava that runs into the sea turns it to land covered with obsidian. Lava bombs are separate: a blast that launches units and leaves a pock mark; in water only a splash, never land (`SHAMAN_Volcano_Fissure_Obsidian.md`).
+- **Lava and swamps are not dodged:** units walk straight through; keeping them out is the player's job.
+- **Obsidian** is a resource that forms where flowing lava meets water. Braves gather it; it is meant for Fire Warriors later, nothing costs it yet.
+- **Fissure** is the spell once called Earthquake: a deep, steep crack with raised edges. It stops at the water and makes no land.
+- **Path-finding** on planets is `FShamanSurfaceNavigation::FindPath` (A* on the height grid). Move everything through it.
 - **Monuments:** Vault of Knowledge, Stone Head, Obelisk, Gargoyle (see `HANDOFF.md`). Super spells use charges from Stone Heads.
 - **Blast = TAKA.** Spell range/mana keep the 0-100 reference scale; world units = RangeRaw x RangeUnitsPerPoint (default 50).
 - **Construction (3.2):** Braves carry materials from the stockpile, paid one bundle per trip; sites stall when short; cancelling refunds deliveries. Buildings go inside the build zone (circle and finished buildings), on dry, not-too-steep ground. The PM also wants new settlements (consecrate ground by prayer, or claim an enemy circle): not built yet.
@@ -87,4 +94,4 @@ In: the Phase 1 slice, tribe simulation, tasks, RTS controls, gathering, constru
 
 `PlanetTest` is the sandbox: all spells, 6 Braves per tribe, a passive enemy tribe. The newest milestones await the PM's check in the editor.
 
-Recommended next, not approved yet: the whole game on planets (path-finding, resources, enemy settlement and raids). Details, open questions and known gaps: `Handoffs/SHAMAN_Next_Session.md`.
+Path-finding on planets is in. Recommended next, not approved yet: resource nodes on planets, then the enemy settlement and raids there. Details, open questions and known gaps: `Handoffs/SHAMAN_Next_Session.md`.

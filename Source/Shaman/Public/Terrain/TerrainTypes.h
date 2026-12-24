@@ -71,8 +71,9 @@ struct SHAMAN_API FPlanetSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Planet") float MountainFrequency = 3.6f;
 	/** Shifts the land/sea balance (+ = more land). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Planet") float LandBias = 0.04f;
-	/** Water shallower than this is wadeable (no drowning). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Planet") float FordableDepth = 60.f;
+	/** Deeper water is off limits: units don't walk into it, and whoever ends up in it drowns. Just enough for wet feet at the
+	 *  waterline (PM decision: nobody walks on water). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Planet") float FordableDepth = 10.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Planet") float MaxWalkableSlopeDeg = 50.f;
 	/** Distance between the ground's height points on a planet with real ground (uu). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Planet") float GridCellSize = 200.f;

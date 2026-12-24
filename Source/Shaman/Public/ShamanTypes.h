@@ -45,7 +45,10 @@ UENUM(BlueprintType)
 enum class EUnitRole : uint8 { Shaman, Brave, Warrior, Wildman, FireWarrior, Preacher };
 
 UENUM(BlueprintType)
-enum class EResourceType : uint8 { Wood, Food, Stone, Ore };
+enum class EResourceType : uint8 { Wood, Food, Stone, Ore, Obsidian };
+
+/** Every resource, in the order they are listed and fetched. */
+inline constexpr EResourceType GShamanResources[] = { EResourceType::Wood, EResourceType::Stone, EResourceType::Ore, EResourceType::Food, EResourceType::Obsidian };
 
 /** Simple standing orders. Phase 2 adds work orders (gather/build). New values are appended (saved / Blueprint values
  *  of the first four never change). RTS guard orders: the unit walks a ring around its guard centre and fights enemies

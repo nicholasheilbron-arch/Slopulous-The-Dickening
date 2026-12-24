@@ -466,22 +466,24 @@ void AShamanGameMode::ShamanEconomyReport()
 		UE_LOG(LogShaman, Log, TEXT("%s"), *Msg);
 		if (GEngine) GEngine->AddOnScreenDebugMessage(-1, 8.f, Tribes->GetTribeColor(Id).ToFColor(true), Msg);
 	}
-	int32 Nodes[4] = { 0, 0, 0, 0 }, Bundles[4] = { 0, 0, 0, 0 };
+	constexpr int32 Kinds = UE_ARRAY_COUNT(GShamanResources);
+	int32 Nodes[Kinds] = {}, Bundles[Kinds] = {};
 	for (TActorIterator<AResourceNode> It(GetWorld()); It; ++It)
 	{
 		if (It->IsPendingKillPending()) continue;
-		const int32 T = FMath::Clamp((int32)It->GetResourceType(), 0, 3);
+		const int32 T = FMath::Clamp((int32)It->GetResourceType(), 0, Kinds - 1);
 		++Nodes[T];
 		Bundles[T] += It->Remaining;
 	}
-	const FString World = FString::Printf(TEXT("World nodes: wood %d (%d bundles), food %d (%d), stone %d (%d), ore %d (%d)"),
+	const FString World = FString::Printf(TEXT("World nodes: wood %d (%d bundles), food %d (%d), stone %d (%d), ore %d (%d), obsidian %d (%d)"),
 		Nodes[(int32)EResourceType::Wood], Bundles[(int32)EResourceType::Wood], Nodes[(int32)EResourceType::Food], Bundles[(int32)EResourceType::Food],
-		Nodes[(int32)EResourceType::Stone], Bundles[(int32)EResourceType::Stone], Nodes[(int32)EResourceType::Ore], Bundles[(int32)EResourceType::Ore]);
+		Nodes[(int32)EResourceType::Stone], Bundles[(int32)EResourceType::Stone], Nodes[(int32)EResourceType::Ore], Bundles[(int32)EResourceType::Ore],
+		Nodes[(int32)EResourceType::Obsidian], Bundles[(int32)EResourceType::Obsidian]);
 	UE_LOG(LogShaman, Log, TEXT("%s"), *World);
 	if (GEngine) GEngine->AddOnScreenDebugMessage(-1, 8.f, FColor::White, World);
 }
 
-void AShamanGameMode::ShamanGiveResources(int32 Wood, int32 Stone, int32 Ore, int32 Food)
+void AShamanGameMode::ShamanGiveResources(int32 Wood, int32 Stone, int32 Ore, int32 Food, int32 Obsidian)
 {
 	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
 	const APawn* Player = PC ? PC->GetPawn() : nullptr;
@@ -493,6 +495,7 @@ void AShamanGameMode::ShamanGiveResources(int32 Wood, int32 Stone, int32 Ore, in
 	TC->AddResource(EResourceType::Stone, Stone, TEXT("Console"));
 	TC->AddResource(EResourceType::Ore, Ore, TEXT("Console"));
 	TC->AddResource(EResourceType::Food, Food, TEXT("Console"));
+	TC->AddResource(EResourceType::Obsidian, Obsidian, TEXT("Console"));
 	ShamanEconomyReport();
 }
 

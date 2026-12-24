@@ -1,11 +1,5 @@
 #include "Buildings/ConstructionRules.h"
 
-namespace
-{
-	// Fetch order: wood first (every Populous building needs it), then stone, ore, food.
-	const EResourceType GFetchOrder[] = { EResourceType::Wood, EResourceType::Stone, EResourceType::Ore, EResourceType::Food };
-}
-
 void FConstructionRules::AddOne(FResourceCost& Cost, EResourceType Type, int32 Delta)
 {
 	int32* Field = nullptr;
@@ -15,6 +9,7 @@ void FConstructionRules::AddOne(FResourceCost& Cost, EResourceType Type, int32 D
 	case EResourceType::Food:  Field = &Cost.Food; break;
 	case EResourceType::Stone: Field = &Cost.Stone; break;
 	case EResourceType::Ore:   Field = &Cost.Ore; break;
+	case EResourceType::Obsidian: Field = &Cost.Obsidian; break;
 	}
 	if (Field) *Field = FMath::Max(0, *Field + Delta);
 }
@@ -23,7 +18,7 @@ float FConstructionRules::WorkCap(const FResourceCost& Cost, const FResourceCost
 {
 	TotalWork = FMath::Max(0.f, TotalWork);
 	int32 Need = 0, Have = 0;
-	for (EResourceType T : GFetchOrder)
+	for (EResourceType T : GShamanResources)
 	{
 		Need += Cost.Get(T);
 		Have += FMath::Min(Delivered.Get(T), Cost.Get(T));
@@ -38,7 +33,7 @@ int32 FConstructionRules::Unclaimed(const FResourceCost& Cost, const FConstructi
 
 bool FConstructionRules::IsFinished(const FResourceCost& Cost, float TotalWork, const FConstructionState& State)
 {
-	for (EResourceType T : GFetchOrder)
+	for (EResourceType T : GShamanResources)
 		if (State.Delivered.Get(T) < Cost.Get(T)) return false;
 	return State.WorkDone >= FMath::Max(0.f, TotalWork) - KINDA_SMALL_NUMBER;
 }
@@ -49,7 +44,7 @@ EBuilderStep FConstructionRules::NextStep(const FResourceCost& Cost, float Total
 	if (IsFinished(Cost, TotalWork, State)) return EBuilderStep::Done;
 	if (State.WorkDone < WorkCap(Cost, State.Delivered, TotalWork) - KINDA_SMALL_NUMBER) return EBuilderStep::Work;
 	bool bAnyUnclaimed = false;
-	for (EResourceType T : GFetchOrder)
+	for (EResourceType T : GShamanResources)
 	{
 		if (Unclaimed(Cost, State, T) <= 0) continue;
 		bAnyUnclaimed = true;
@@ -63,7 +58,7 @@ EBuilderStep FConstructionRules::NextStep(const FResourceCost& Cost, float Total
 float FConstructionRules::Progress01(const FResourceCost& Cost, float TotalWork, const FConstructionState& State)
 {
 	int32 Need = 0, Have = 0;
-	for (EResourceType T : GFetchOrder)
+	for (EResourceType T : GShamanResources)
 	{
 		Need += Cost.Get(T);
 		Have += FMath::Min(State.Delivered.Get(T), Cost.Get(T));

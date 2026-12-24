@@ -6,25 +6,26 @@
 
 /**
  * Populous-style tribe mana (spell panel slice, mana pass). Mana is made only by the tribe's living members, per minute,
- * by what they are doing; there is no passive background regeneration. Rates follow Populous: The Beginning
- * (community "scaled" units: Blast costs 100). Tune in DA_ShamanGameData > Mana.
+ * by what they are doing; there is no passive background regeneration. Rates are three times those of Populous: The
+ * Beginning (community "scaled" units: Blast costs 100), a PM decision: spells came back far too slowly. The training costs
+ * in Buildings.csv were tripled with them, so training takes as long as before. Tune in DA_ShamanGameData > Mana.
  */
 USTRUCT(BlueprintType)
 struct SHAMAN_API FTribeManaConfig
 {
 	GENERATED_BODY()
 	/** The tribe's Shaman while alive. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mana") float ShamanPerMinute = 66.6f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mana") float ShamanPerMinute = 199.8f;
 	/** A Brave that is working (task, building, gathering) or resting in a hut. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mana") float BraveWorkingPerMinute = 34.6f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mana") float BraveWorkingPerMinute = 103.8f;
 	/** Any follower that is moving, following, patrolling / guarding or fighting. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mana") float MovingPerMinute = 11.3f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mana") float MovingPerMinute = 33.9f;
 	/** Any follower standing idle. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mana") float IdlePerMinute = 9.1f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mana") float IdlePerMinute = 27.3f;
 	/** Mana in the pool at level start. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mana", meta=(ClampMin="0")) float StartingMana = 0.f;
 	/** Pool size. Mana nothing uses is banked here; once it is full, further unused mana is wasted (HUD flashes red). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mana", meta=(ClampMin="1")) float PoolCap = 1000.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mana", meta=(ClampMin="1")) float PoolCap = 3000.f;
 	/** Share of new mana that goes to spells while units are also training (Populous: 50/50). With only one of the two
 	 *  active, it gets 100%. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Mana", meta=(ClampMin="0", ClampMax="1")) float SpellShareWhileTraining = 0.5f;

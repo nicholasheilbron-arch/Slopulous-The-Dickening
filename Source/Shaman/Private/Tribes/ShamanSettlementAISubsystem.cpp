@@ -421,7 +421,7 @@ void UShamanSettlementAISubsystem::Decide(int32 TribeId, FSettlement& S, const F
 		return true;
 	};
 	// Everything the tribe has decided to pay for; what the stockpile lacks of it is the goal of the gathering.
-	int32 Demand[FSettlementNeeds::Num] = { 0, 0, 0, 0 };
+	int32 Demand[FSettlementNeeds::Num] = {};
 	auto AddDemand = [&](const FResourceCost& Cost) { for (int32 I = 0; I < FSettlementNeeds::Num; ++I) Demand[I] += Cost.Get((EResourceType)I); };
 	auto CanPayOnTop = [&](const FResourceCost& Cost)
 	{
@@ -468,6 +468,7 @@ void UShamanSettlementAISubsystem::Decide(int32 TribeId, FSettlement& S, const F
 		Left.Food = FMath::Max(0, Site->GetRow().Cost.Food - State.Delivered.Food);
 		Left.Stone = FMath::Max(0, Site->GetRow().Cost.Stone - State.Delivered.Stone);
 		Left.Ore = FMath::Max(0, Site->GetRow().Cost.Ore - State.Delivered.Ore);
+		Left.Obsidian = FMath::Max(0, Site->GetRow().Cost.Obsidian - State.Delivered.Obsidian);
 		AddDemand(Left);
 		EResourceType Fetch;
 		if (Site->GetNextBuilderStep(Stock, Fetch) == EBuilderStep::Stalled)

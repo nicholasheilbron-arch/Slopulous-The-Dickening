@@ -25,6 +25,8 @@ struct SHAMAN_API FResourceCost
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Economy", meta=(ClampMin="0")) int32 Food = 0;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Economy", meta=(ClampMin="0")) int32 Stone = 0;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Economy", meta=(ClampMin="0")) int32 Ore = 0;
+	/** Lava that ran into water. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Economy", meta=(ClampMin="0")) int32 Obsidian = 0;
 
 	FResourceCost() = default;
 	FResourceCost(int32 InWood, int32 InStone, int32 InOre, int32 InFood = 0) : Wood(InWood), Food(InFood), Stone(InStone), Ore(InOre) {}
@@ -46,6 +48,7 @@ struct SHAMAN_API FTribeStockpile
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Economy") int32 Food = 0;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Economy") int32 Stone = 0;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Economy") int32 Ore = 0;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Economy") int32 Obsidian = 0;
 
 	int32 Get(EResourceType Type) const;
 	/** Adds Amount (> 0) of Type. Returns what was added (0 for Amount <= 0). Saturates instead of overflowing. */
@@ -53,8 +56,8 @@ struct SHAMAN_API FTribeStockpile
 	bool CanAfford(const FResourceCost& Cost) const;
 	/** Takes Cost if every part of it is in stock; otherwise changes nothing and returns false. */
 	bool Spend(const FResourceCost& Cost);
-	int32 Total() const { return Wood + Food + Stone + Ore; }
-	/** "Wood 3  Stone 0  Ore 1  Food 2". */
+	int32 Total() const { return Wood + Food + Stone + Ore + Obsidian; }
+	/** "Wood 3  Stone 0  Ore 1  Food 2  Obsidian 0". */
 	FString ToString() const;
 
 private:
@@ -84,7 +87,7 @@ struct SHAMAN_API FGatherNodeCandidate
 
 struct SHAMAN_API FGatherRules
 {
-	/** Task.Gather.Wood / Food / Stone / Ore -> the resource it gathers. False for any other tag. */
+	/** Task.Gather.Wood / Food / Stone / Ore / Obsidian -> the resource it gathers. False for any other tag. */
 	static bool ResourceOfTag(const FGameplayTag& Tag, EResourceType& OutType);
 	/** The gather task tag for a resource (invalid if the tag is not registered). */
 	static FGameplayTag TagForResource(EResourceType Type);
@@ -92,7 +95,7 @@ struct SHAMAN_API FGatherRules
 	 *  MaxDistanceFromOrigin of the order (<= 0: any distance); the nearest to the unit wins, ties go to the lower
 	 *  index (deterministic). INDEX_NONE when none qualifies. */
 	static int32 PickNode(const TArray<FGatherNodeCandidate>& Candidates, float MaxDistanceFromOrigin);
-	/** "wood", "food", "stone", "ore". */
+	/** "wood", "food", "stone", "ore", "obsidian". */
 	static const TCHAR* ResourceName(EResourceType Type);
 };
 

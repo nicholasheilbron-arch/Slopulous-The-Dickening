@@ -25,7 +25,7 @@ struct SHAMAN_API FShamanRTSCameraSettings
 	GENERATED_BODY()
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Camera", meta=(ClampMin="100")) float InitialDistance = 4200.f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Camera", meta=(ClampMin="100")) float MinDistance = 700.f;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Camera", meta=(ClampMin="100")) float MaxDistance = 14000.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Camera", meta=(ClampMin="100")) float MaxDistance = 30000.f;
 	/** Angle of the view below the local horizon. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Camera", meta=(ClampMin="5", ClampMax="89")) float InitialPitch = 55.f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Camera", meta=(ClampMin="5", ClampMax="89")) float MinPitch = 25.f;

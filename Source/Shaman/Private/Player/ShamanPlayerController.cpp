@@ -796,6 +796,10 @@ bool AShamanPlayerController::GetGroundUnderScreen(const FVector2D& ScreenPos, F
 			if (T > 0.f) { Point = Origin + Dir * T; bFound = true; }
 		}
 	}
+	// What the player sees and means is the water: without this, a click on the sea went on to the seabed far behind, or to
+	// the next shore.
+	const double Sea = FShamanSpace::RayToSea(this, Origin, Dir);
+	if (Sea > 0.0 && (!bFound || Sea < FVector::DotProduct(Point - Origin, Dir))) { Point = Origin + Dir * Sea; bFound = true; }
 	if (!bFound) return false;
 	// Clicked a rooftop or a tree: the order goes to the ground under it.
 	if (!FShamanSpace::ProjectToGround(this, Point, OutGround)) OutGround = Point;
@@ -903,6 +907,9 @@ void AShamanPlayerController::StartShamanMove(const FVector& Goal)
 	{
 		const FShamanSurfacePath Path = FShamanSurfaceNavigation::Get().FindPath(*Terrain, Start, Goal);
 		if (Path.bValid) ShamanPath = Path.Points;
+		ShamanMoveGoal = Goal;
+		ShamanPathRevision = Terrain->GetGroundRevision();
+		ShamanPathTime = GetWorld()->GetTimeSeconds();
 	}
 	else if (const UNavigationPath* NavPath = UNavigationSystemV1::FindPathToLocationSynchronously(this, Start, Goal, const_cast<APawn*>(P)))
 	{
@@ -911,7 +918,7 @@ void AShamanPlayerController::StartShamanMove(const FVector& Goal)
 	}
 	const bool bStraight = ShamanPath.Num() == 0;
 	if (bStraight) ShamanPath.Add(Goal); // no navigation data: walk straight; the stuck check ends it if blocked
-	ShamanBestDistance = FShamanSpace::HorizontalDistance(this, Start, ShamanPath.Last());
+	ShamanBestDistance = FShamanSpace::HorizontalDistance(this, Start, ShamanPath[0]);
 	ShamanLastProgressTime = GetWorld()->GetTimeSeconds();
 	UE_LOG(LogShaman, Log, TEXT("[Command] Shaman walking to (%.0f, %.0f, %.0f): %d waypoint(s)%s"), Goal.X, Goal.Y, Goal.Z, ShamanPath.Num(),
 		bStraight ? TEXT(" (no path found: straight line)") : TEXT(""));
@@ -941,14 +948,30 @@ void AShamanPlayerController::UpdateShamanMove()
 			if (!S->EnterTower(Goal)) { UE_LOG(LogShaman, Log, TEXT("[Command] the tower can't be climbed now (on fire?)")); }
 			return;
 		}
+	const UShamanTerrainSubsystem* Terrain = UShamanTerrainSubsystem::Get(this);
+	if (Terrain && Terrain->IsPlanetActive() && Terrain->GetGroundRevision() != ShamanPathRevision && Now - ShamanPathTime > 1.0)
+	{
+		// The ground changed under her way: a new one.
+		const FShamanSurfacePath Path = FShamanSurfaceNavigation::Get().FindPath(*Terrain, Here, ShamanMoveGoal);
+		ShamanPathRevision = Terrain->GetGroundRevision();
+		ShamanPathTime = Now;
+		if (Path.bValid && Path.Points.Num() > 0)
+		{
+			ShamanPath = Path.Points;
+			ShamanPathIndex = 0;
+			ShamanBestDistance = FShamanSpace::HorizontalDistance(this, Here, ShamanPath[0]);
+		}
+	}
 	const bool bLast = ShamanPathIndex >= ShamanPath.Num() - 1;
 	if (FShamanSpace::HorizontalDistance(this, Here, ShamanPath[ShamanPathIndex]) <= (bLast ? 90.f : 60.f))
 	{
 		if (bLast) { StopShamanMove(TEXT("arrived")); return; }
 		++ShamanPathIndex;
+		ShamanBestDistance = FShamanSpace::HorizontalDistance(this, Here, ShamanPath[ShamanPathIndex]);
+		ShamanLastProgressTime = Now;
 	}
 	S->AddMovementInput(FShamanSpace::HorizontalDirection(this, Here, ShamanPath[ShamanPathIndex]), 1.f);
-	const float ToGoal = FShamanSpace::HorizontalDistance(this, Here, ShamanPath.Last());
+	const float ToGoal = FShamanSpace::HorizontalDistance(this, Here, ShamanPath[ShamanPathIndex]); // a detour leads away from the goal itself
 	if (ToGoal < ShamanBestDistance - 50.f) { ShamanBestDistance = ToGoal; ShamanLastProgressTime = Now; }
 	else if (Now - ShamanLastProgressTime > 4.0) StopShamanMove(TEXT("stuck (no progress for 4 s)"));
 }

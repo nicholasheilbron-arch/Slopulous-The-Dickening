@@ -56,6 +56,15 @@ void ShamanVisuals::SetTint(UStaticMeshComponent* Comp, const FLinearColor& Tint
 		MID->SetVectorParameterValue(TEXT("Color"), Tint);
 }
 
+static UMaterialInterface* LoadOr(const TCHAR* Path)
+{
+	UMaterialInterface* M = LoadObject<UMaterialInterface>(nullptr, Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	return M ? M : ShamanVisuals::GetVertexColorMaterial();
+}
+
+UMaterialInterface* ShamanVisuals::GetTerrainMaterial() { return LoadOr(TEXT("/Game/Materials/M_Terrain.M_Terrain")); }
+UMaterialInterface* ShamanVisuals::GetLavaMaterial() { return LoadOr(TEXT("/Game/Materials/M_Lava.M_Lava")); }
+
 UMaterialInterface* ShamanVisuals::GetVertexColorMaterial()
 {
 	return LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineDebugMaterials/VertexColorMaterial.VertexColorMaterial"));

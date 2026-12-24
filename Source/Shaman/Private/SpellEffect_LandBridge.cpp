@@ -1,5 +1,7 @@
 #include "SpellEffect_LandBridge.h"
 #include "Spells/LandBridgeRules.h"
+#include "Spells/ShamanGroundShift.h"
+#include "Game/ShamanGameData.h"
 #include "World/ShamanGround.h"
 #include "Terrain/ShamanSpace.h"
 #include "Core/ShamanVisuals.h"
@@ -35,13 +37,14 @@ FSpellEffectResult USpellEffect_LandBridge::Execute(const FSpellEffectContext& C
 	Shape.MinDeckHeight = MinDeckHeight;
 	Shape.EmbankSlope = EmbankSlope;
 
+	const FLandBridgeTuning& T = UShamanGameData::Get(Ctx.Caster)->SpellTuning.LandBridge;
 	// Never under a building: Reincarnation Circles above all (spec), and nothing else gets buried either.
 	const float Reach = 0.5f * (float)FVector2D::Distance(Shape.Start, Shape.End) + FLandBridgeRules::ReachHalfWidth(Shape);
-	Result.Candidates = Result.Affected = Ground.Edit(Middle, Reach, [&Shape](int32, const FVector2D& P, float Height) -> float
+	Result.Candidates = Result.Affected = AShamanGroundShift::Start(Ctx, Middle, Reach, [&Shape](int32, const FVector2D& P, float Height) -> float
 	{
 		const float New = FLandBridgeRules::RaisedHeight(Shape, P, Height);
 		return New <= Height + 0.5f ? Height : New;
-	}, /*bKeepAllBuildings*/ true, BuildingMargin);
+	}, [&T](float Rise) { return FMath::Lerp(T.MinSeconds, T.MaxSeconds, FMath::Clamp(Rise / FMath::Max(1.f, T.FullRise), 0.f, 1.f)); }, /*bKeepAllBuildings*/ true, BuildingMargin);
 	if (Result.Affected == 0)
 	{
 		UE_LOG(LogShaman, Log, TEXT("LandBridge: the ground there is already high enough; nothing raised."));
@@ -49,7 +52,7 @@ FSpellEffectResult USpellEffect_LandBridge::Execute(const FSpellEffectContext& C
 	}
 
 	ShamanVisuals::SpawnFX(Ctx.Caster, RiseVFX, Ground.PointAt(Middle));
-	UE_LOG(LogShaman, Log, TEXT("LandBridge: raised %d ground points over %.0f, deck %.0f..%.0f."), Result.Affected,
+	UE_LOG(LogShaman, Log, TEXT("LandBridge: raising %d ground points over %.0f, deck %.0f..%.0f."), Result.Affected,
 		FVector2D::Distance(Shape.Start, Shape.End), FLandBridgeRules::DeckHeight(Shape, 0.f), FLandBridgeRules::DeckHeight(Shape, 1.f));
 	return Result;
 }

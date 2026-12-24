@@ -212,7 +212,7 @@ void AShamanHUD::DrawHUD()
 
 	// Hazards and death.
 	if (S->IsDrowning())
-		DrawLine(FString::Printf(TEXT("Drowning! Get to shallow water (%.1fs)"), S->GetDrownRemaining()), SW * 0.5f, SH * 0.3f, FLinearColor(0.4f, 0.7f, 1.f), 1.4f * UI, true);
+		DrawLine(FString::Printf(TEXT("Drowning! (%.1fs)"), S->GetDrownRemaining()), SW * 0.5f, SH * 0.3f, FLinearColor(0.4f, 0.7f, 1.f), 1.4f * UI, true);
 	if (!S->IsAlive())
 	{
 		const float T = Tribes ? Tribes->GetRebirthRemaining(MyTribe) : -1.f;
@@ -476,7 +476,7 @@ void AShamanHUD::DrawSpellTile(const FShamanSpellSlot& Slot, const FBox2D& B, fl
 	// Available: permanent and / or temporary charges.
 	const bool bTempOnly = Slot.IsTemporaryOnly();
 	const bool bChargeSlots = Slot.bChargeEconomy && Slot.bPermanent && Slot.MaxCharges > 0;
-	const bool bIdle = bChargeSlots && !Slot.bCharging && !Slot.bFull;
+	const bool bIdle = bChargeSlots && Slot.IsChargingOff();
 	DrawRect(Parchment, X, Y, W, H);
 
 	// Charge dots along the top: blue = ready permanent charge (empty socket = not yet), red = temporary charges.
@@ -519,7 +519,7 @@ void AShamanHUD::DrawSpellTile(const FShamanSpellSlot& Slot, const FBox2D& B, fl
 
 	if (bIdle) // not charging: dimmed, "off" on the bar
 	{
-		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.20f), X, Y, W, H);
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.45f), X, Y, W, H);
 		DrawSlotText(TEXT("off"), FBox2D(FVector2D(X, BarY), FVector2D(X + W, BarY)), BarY - 3.f * UI, FLinearColor(1.f, 1.f, 1.f, 0.85f), 0.42f * UI);
 	}
 	if (Slot.CooldownRemaining > 0.f && Slot.CooldownTotal > 0.f) // recast shade, shrinking as it recovers
@@ -563,7 +563,9 @@ void AShamanHUD::DrawSpellTooltip(const FShamanSpellSlot& Slot, const FBox2D& Ti
 			Lines.Add(FString::Printf(TEXT("Charges %d / %d%s"), Slot.StoredCharges, Slot.MaxCharges,
 				Slot.TemporaryCharges > 0 ? *FString::Printf(TEXT("   +%d temporary"), Slot.TemporaryCharges) : TEXT("")));
 			Lines.Add(FString::Printf(TEXT("%.0f mana per charge"), Slot.ChargeCost));
-			if (Slot.bFull) Lines.Add(TEXT("Full: not drawing mana"));
+			if (Slot.bFull && Slot.IsChargingOff())
+				Lines.Add(FString::Printf(TEXT("Charging OFF: used charges won't come back%s"), bRTS ? TEXT(" - right-click to charge") : TEXT("")));
+			else if (Slot.bFull) Lines.Add(TEXT("Full: not drawing mana"));
 			else if (!Slot.bCharging) Lines.Add(FString::Printf(TEXT("Charging OFF (%.0f%% kept)%s"), Slot.Progress01 * 100.f, bRTS ? TEXT(" - right-click to charge") : TEXT("")));
 			else if (Slot.ManaPerSecond > 0.f)
 				Lines.Add(FString::Printf(TEXT("Charging: %.1f mana / min, next charge in %.0fs"), Slot.ManaPerSecond * 60.f,
@@ -711,7 +713,7 @@ void AShamanHUD::DrawSpellTarget(const AShamanCharacter* S, const AShamanPlayerC
 	bool bOk = false;
 	if (!bCursor || !S->GetLinePreview(Cursor, From, To, bOk)) return;
 	const FVector2D Way = FShamanSpace::GroundOffset(this, From, To);
-	const FVector2D Side = Way.GetSafeNormal().GetRotated(90.f) * UShamanGameData::Get(this)->SpellTuning.Earthquake.LavaHalfWidth;
+	const FVector2D Side = Way.GetSafeNormal().GetRotated(90.f) * UShamanGameData::Get(this)->SpellTuning.Fissure.LavaHalfWidth;
 	TArray<FVector> Outline;
 	constexpr int32 Steps = 16;
 	for (int32 i = 0; i <= Steps; ++i) Outline.Add(FShamanSpace::OffsetAlongGround(this, From, Way * ((float)i / Steps) - Side));

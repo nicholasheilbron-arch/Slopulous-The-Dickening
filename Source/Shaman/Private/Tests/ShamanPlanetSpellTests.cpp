@@ -6,6 +6,7 @@
 #include "SpellEffectDispatcherComponent.h"
 #include "SpellEffect.h"
 #include "Spells/ShamanAngelOfDeath.h"
+#include "Spells/ShamanGroundShift.h"
 #include "Spells/ShamanArmageddon.h"
 #include "Spells/ShamanStormSpells.h"
 #include "Spells/ShamanTerrainSpells.h"
@@ -105,6 +106,8 @@ namespace ShamanPlanetSpellTestsPrivate
 			return nullptr;
 		}
 		template<class A> A* CastActor(FName Id, const FVector& Target, int32 Tribe = 0) { Cast(Id, Target, Tribe); return Find<A>(); }
+		/** Flatten and Land Bridge take their time: on to the end of it. */
+		void Settle() { for (TActorIterator<AShamanGroundShift> It(W.World); It; ++It) It->Advance(10.f); }
 		UShamanSaveGame* Save() { return UShamanSaveSubsystem::Get(W.World)->CaptureWorld(); }
 		bool Load(const UShamanSaveGame* Game)
 		{
@@ -189,6 +192,7 @@ bool FShamanGlobeFlattenTest::RunTest(const FString& Parameters)
 	G.W.SpawnCircle(1, G.On(500.f, -500.f, 0.f));
 	const float Level = G.H(0.f, 0.f), CircleGround = G.H(500.f, -500.f), Outside = G.H(2000.f, 0.f);
 	TestTrue(TEXT("Changes the ground"), G.Cast(TEXT("Flatten"), G.On(0.f, 0.f, 0.f)).Affected > 0);
+	G.Settle();
 	for (const FVector2D P : { FVector2D(-400.f, 0.f), FVector2D(400.f, 0.f), FVector2D(0.f, 400.f), FVector2D(0.f, -300.f) })
 	{
 		TestTrue(FString::Printf(TEXT("Level at %s (%.1f, %.1f)"), *P.ToString(), G.H(P.X, P.Y), Level), FMath::IsNearlyEqual(G.H(P.X, P.Y), Level, 1.f));
@@ -208,6 +212,7 @@ bool FShamanGlobeProtectedTest::RunTest(const FString& Parameters)
 	G.T->RegisterProtectedRegion(G.On(300.f, 0.f, 0.f), 400.f, TEXT("Test"));
 	const float Kept = G.H(400.f, 0.f);
 	TestTrue(TEXT("The spell still works around it"), G.Cast(TEXT("Flatten"), G.On(-300.f, 0.f, 0.f)).Affected > 0);
+	G.Settle();
 	TestTrue(TEXT("Protected ground stays"), FMath::IsNearlyEqual(G.H(400.f, 0.f), Kept, 0.5f));
 	return true;
 }
@@ -229,16 +234,16 @@ bool FShamanGlobeErodeTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-SHAMAN_GLOBE_TEST(FShamanGlobeQuakeTest, "Shaman.Planet.Earthquake")
+SHAMAN_GLOBE_TEST(FShamanGlobeQuakeTest, "Shaman.Planet.Fissure")
 bool FShamanGlobeQuakeTest::RunTest(const FString& Parameters)
 {
 	FGlobe G(&GlobeFlat);
-	const FEarthquakeTuning& T = G.W.Data->SpellTuning.Earthquake;
-	FSpellEffectContext Ctx = G.Context(TEXT("Earthquake"), G.On(-1000.f, 0.f, 0.f));
+	const FFissureTuning& T = G.W.Data->SpellTuning.Fissure;
+	FSpellEffectContext Ctx = G.Context(TEXT("Fissure"), G.On(-1000.f, 0.f, 0.f));
 	Ctx.bHasToward = true;
 	Ctx.Toward = G.On(0.f, 0.f, 0.f);
 	G.Shaman[0]->EffectDispatcher->Dispatch(Ctx);
-	AShamanEarthquake* Q = G.Find<AShamanEarthquake>();
+	AShamanFissure* Q = G.Find<AShamanFissure>();
 	if (!TestNotNull(TEXT("Started"), Q)) return false;
 	AShamanUnitBase* InTheWay = G.Warrior(1, 0.f, 0.f);
 	AShamanUnitBase* Near = G.Brave(1, 0.f, 550.f);
@@ -247,6 +252,8 @@ bool FShamanGlobeQuakeTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Two seconds to run"), T.WarningSeconds >= 2.f && InTheWay->Health->Health == InTheWay->Health->MaxHealth && FMath::IsNearlyEqual(G.H(0.f, 0.f), 300.f, 0.5f));
 	Q->Advance(T.OpenSeconds + 0.3f);
 	TestTrue(FString::Printf(TEXT("Trench (%.0f), walkable ground at the bottom"), G.H(0.f, 0.f)), G.H(0.f, 0.f) < 160.f && G.H(0.f, 0.f) >= 0.f && G.MeshError(G.On(0.f, 0.f)) < 3.f);
+	TestTrue(FString::Printf(TEXT("Steep walls up to raised edges (%.0f)"), G.H(0.f, 440.f)), G.H(0.f, 440.f) > 325.f && G.H(0.f, 440.f) - G.H(0.f, 0.f) > 260.f);
+	TestTrue(TEXT("One can walk out at the end"), G.T->IsWalkable(G.On(-900.f, 0.f, 0.f)) && G.T->IsWalkable(G.On(-700.f, 0.f, 0.f)));
 	TestTrue(TEXT("Lava in the middle only"), Q->IsDeadlyAt(G.On(0.f, 0.f)) && Q->IsDeadlyAt(G.On(1200.f, 0.f)) && !Q->IsDeadlyAt(G.On(0.f, 300.f)) && !Q->IsDeadlyAt(G.On(-1400.f, 0.f)));
 	TestTrue(TEXT("Panic beside it"), Near->IsPanicking() && !Far->IsPanicking());
 	if (!GlobeDead(InTheWay)) InTheWay->SetActorLocation(G.On(0.f, 0.f));
@@ -254,7 +261,7 @@ bool FShamanGlobeQuakeTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Lava kills"), GlobeDead(InTheWay));
 	TestTrue(TEXT("Those beside it live"), !GlobeDead(Near) && !GlobeDead(Far));
 	if (!TestTrue(TEXT("Saved and loaded half way"), G.Load(G.Save()))) return false;
-	Q = G.Find<AShamanEarthquake>();
+	Q = G.Find<AShamanFissure>();
 	if (!TestTrue(TEXT("Goes on"), Q && Q->IsLavaHot() && G.H(0.f, 0.f) < 160.f)) return false;
 	Q->Advance(30.f);
 	TestTrue(FString::Printf(TEXT("Cold, and the scar stays (%.0f)"), G.H(0.f, 0.f)), Q->IsOver() && G.H(0.f, 0.f) < 160.f);
@@ -412,7 +419,7 @@ bool FShamanGlobeRTSCastTest::RunTest(const FString& Parameters)
 	S->SetActorLocation(G.On(0.f, 0.f));
 	S->Spells->bUseChargeEconomy = false;
 	S->Spells->Mana = 10000.f;
-	S->Spells->LearnSpell(TEXT("Earthquake"));
+	S->Spells->LearnSpell(TEXT("Fissure"));
 	S->Spells->LearnSpell(TEXT("Lightning"));
 	TestTrue(TEXT("RTS mode"), PC->GetControlMode() == EShamanControlMode::RTS);
 	TestFalse(TEXT("Nothing armed, nothing cast"), PC->PressSpell(G.On(500.f, 0.f, 0.f), false));
@@ -422,20 +429,20 @@ bool FShamanGlobeRTSCastTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Out of range: refused, still armed, nothing spent"), !PC->PressSpell(G.On(Range + 300.f, 0.f, 0.f), false) && PC->IsCastingSpell() && S->Spells->Mana == Mana);
 	TestTrue(TEXT("In range: cast, then put away"), PC->PressSpell(G.On(Range - 300.f, 0.f, 0.f), false) && !PC->IsCastingSpell());
 
-	if (!TestTrue(TEXT("Earthquake armed"), PC->ArmSpell(TEXT("Earthquake")))) return false;
-	const float Reach = S->Spells->GetRangeUnits(TEXT("Earthquake"));
+	if (!TestTrue(TEXT("Fissure armed"), PC->ArmSpell(TEXT("Fissure")))) return false;
+	const float Reach = S->Spells->GetRangeUnits(TEXT("Fissure"));
 	PC->PressSpell(G.On(Reach + 200.f, 0.f, 0.f), false);
 	TestFalse(TEXT("First click too far: no line"), S->IsAimingLine());
 	PC->PressSpell(G.On(Reach - 100.f, 0.f, 0.f), false);
-	TestTrue(TEXT("Dragging, not cast yet"), S->IsAimingLine() && !G.Find<AShamanEarthquake>());
+	TestTrue(TEXT("Dragging, not cast yet"), S->IsAimingLine() && !G.Find<AShamanFissure>());
 	PC->DisarmSpell();
-	TestTrue(TEXT("Right click: never mind"), !S->IsAimingLine() && !PC->ReleaseSpell(G.On(Reach, 0.f, 0.f), false) && !G.Find<AShamanEarthquake>());
-	PC->ArmSpell(TEXT("Earthquake"));
+	TestTrue(TEXT("Right click: never mind"), !S->IsAimingLine() && !PC->ReleaseSpell(G.On(Reach, 0.f, 0.f), false) && !G.Find<AShamanFissure>());
+	PC->ArmSpell(TEXT("Fissure"));
 	PC->PressSpell(G.On(Reach - 100.f, 0.f, 0.f), false);
 	TestTrue(TEXT("The far end may be out of range"), PC->ReleaseSpell(G.On(Reach + 1800.f, 0.f, 0.f), false) && !PC->IsCastingSpell());
-	const AShamanEarthquake* Q = G.Find<AShamanEarthquake>();
-	const float Length = G.W.Data->SpellTuning.Earthquake.Length;
-	if (!TestNotNull(TEXT("Earthquake"), Q)) return false;
+	const AShamanFissure* Q = G.Find<AShamanFissure>();
+	const float Length = G.W.Data->SpellTuning.Fissure.Length;
+	if (!TestNotNull(TEXT("Fissure"), Q)) return false;
 	TestTrue(TEXT("Runs from the click along the drag"), FShamanSpace::HorizontalDistance(G.W.World, Q->PointOnLine(0.f), G.On(Reach - 100.f, 0.f)) < 30.f
 		&& FShamanSpace::HorizontalDistance(G.W.World, Q->PointOnLine(Length), G.On(Reach - 100.f + Length, 0.f)) < 80.f);
 	PC->Destroy();
@@ -506,8 +513,8 @@ bool FShamanGlobeVolcanoTest::RunTest(const FString& Parameters)
 	AShamanVolcano* V = G.CastActor<AShamanVolcano>(TEXT("Volcano"), G.On(0.f, 0.f, 0.f));
 	if (!TestNotNull(TEXT("Started"), V)) return false;
 	V->Advance(8.5f);
-	TestTrue(FString::Printf(TEXT("An island rises (%.0f)"), G.H(0.f, 0.f)), G.H(0.f, 0.f) > 450.f && !G.T->IsUnderwater(G.On(0.f, 0.f, 0.f)) && G.MeshError(G.On(0.f, 0.f)) < 3.f);
-	AShamanUnitBase* Enemy = G.Warrior(1, 100.f, 0.f);
+	TestTrue(FString::Printf(TEXT("An island rises (%.0f)"), G.H(0.f, 0.f)), G.H(0.f, 0.f) > 450.f && !G.T->IsUnderwater(G.On(0.f, 0.f, 0.f)) && G.MeshError(G.On(120.f, 0.f)) < 3.f); // beside the obsidian in the middle
+	AShamanUnitBase* Enemy = G.Warrior(1, 60.f, 0.f);
 	V->Advance(21.f);
 	TestTrue(TEXT("Lava kills, rocks fly"), GlobeDead(Enemy) && V->GetRocksLanded() > 10);
 	TestTrue(TEXT("No building on it"), AShamanSpellActor::BlocksBuildingAt(G.W.World, G.On(0.f, 0.f), 100.f));
@@ -524,6 +531,7 @@ bool FShamanGlobeBridgeTest::RunTest(const FString& Parameters)
 	G.W.SpawnCircle(1, G.On(-1500.f, -2500.f, 0.f));
 	const FVector From = G.On(-1500.f, 300.f, 0.f), To = G.On(1500.f, -300.f, 0.f);
 	TestTrue(TEXT("Raises ground"), G.Cast(TEXT("LandBridge"), To).Affected > 0);
+	G.Settle();
 	const FVector2D Way = FShamanSpace::GroundOffset(G.W.World, From, To);
 	bool bDry = true, bMesh = true, bWalkable = true;
 	for (float F = 0.f; F <= 1.f; F += 0.02f)
@@ -547,6 +555,7 @@ bool FShamanGlobeSaveTest::RunTest(const FString& Parameters)
 {
 	FGlobe G([](const FVector2D& P) { return 700.f + P.X * 0.2f; });
 	G.Cast(TEXT("Flatten"), G.On(0.f, 0.f, 0.f));
+	G.Settle();
 	const float Level = G.H(0.f, 0.f);
 	AShamanUnitBase* U = G.Brave(1, 300.f, 0.f);
 	const FVector Where = U->GetActorLocation(), Spot = G.On(300.f, 0.f), Far = G.Frame.GetPointAt(FVector(0.2f, 0.4f, 1.f), 0.f);
@@ -697,7 +706,7 @@ bool FShamanGlobeLiveTest::RunTest(const FString& Parameters)
 	for (int32 i = 0; i < 24; ++i) Crowd.Add(G.Unit(i % 3 ? G.W.Data->BraveUnitId : G.W.Data->WarriorUnitId, i % 2, -1500.f + (i % 6) * 600.f, -900.f + (i / 6) * 600.f));
 	AShamanUnitBase* Walker = G.Brave(0, -3000.f, 2500.f);
 	G.Run(0.2f);
-	const TCHAR* Ids[] = { TEXT("Volcano"), TEXT("Tornado"), TEXT("Swamp"), TEXT("Earthquake"), TEXT("Erode"), TEXT("Firestorm"), TEXT("AngelOfDeath"), TEXT("Flatten") };
+	const TCHAR* Ids[] = { TEXT("Volcano"), TEXT("Tornado"), TEXT("Swamp"), TEXT("Fissure"), TEXT("Erode"), TEXT("Firestorm"), TEXT("AngelOfDeath"), TEXT("Flatten") };
 	for (int32 i = 0; i < 8; ++i) G.Cast(Ids[i], G.On(-1400.f + i * 400.f, (i % 2) * 700.f - 350.f, 0.f), i % 2);
 	const double T0 = FPlatformTime::Seconds();
 	const FVector Before = Walker->GetActorLocation();

@@ -1,6 +1,6 @@
 # SHAMAN: start here (next session)
 
-State on 2026-12-23, branch `ue5/port`, committed locally, not pushed. All 221 tests pass. Older handoffs that say "reimport the CSVs first" or "7 tests fail until the reimport" are out of date: the tables are loaded.
+State on 2026-12-24, branch `ue5/port`. The newest work (`SHAMAN_Planet_Playtest_Fixes_Pathfinding.md` and `SHAMAN_Volcano_Fissure_Obsidian.md`) is committed locally, not pushed; all 235 tests pass. The PM liked the volcano and obsidian in screenshots; the in-editor check is still open. The next slice is starting.
 
 ## What the PM has decided
 - **Planets are the main mode.** Flat maps are ignored for now. Nothing ships flat-only.
@@ -25,12 +25,17 @@ Log: `Saved/Logs/Shaman.log` (editor session). A useful bug report says what you
 
 ## Waiting for the PM's check
 Steps are in each handoff. Newest first:
-1. `SHAMAN_RTS_Casting_Towers_Earthquake.md`: RTS casting, guard towers, range from height, Earthquake, the sandbox
-2. `SHAMAN_Planet_Land_Spells.md`
-3. `SHAMAN_Phase5_Remaining_Spells.md`, `SHAMAN_Phase4_4_Hypnotize.md`
+1. `SHAMAN_Volcano_Fissure_Obsidian.md`: the PM's second round: volcano, Fissure (was Earthquake), obsidian, no dodging
+2. `SHAMAN_Planet_Playtest_Fixes_Pathfinding.md`: the PM's first playtest points, and path-finding
+3. `SHAMAN_RTS_Casting_Towers_Earthquake.md`: RTS casting, guard towers, range from height, Earthquake, the sandbox
+4. `SHAMAN_Planet_Land_Spells.md`
+5. `SHAMAN_Phase5_Remaining_Spells.md`, `SHAMAN_Phase4_4_Hypnotize.md`
 
 Open questions:
-- Earthquake: do the 2 s delay, 10 m range and 24 m length feel right?
+- What should a Fire Warrior cost in obsidian, on top of or instead of what it costs now?
+- Should obsidian in a crater be reachable on foot? Now the mountain has to be lowered first.
+- Is three times the mana right?
+- Fissure: do the 2 s delay, 10 m range and 24 m length feel right?
 - Is 3% more range per metre of height right?
 - Towers: is one unit per tower right, and is it fine that Braves and Warriors gain nothing up there?
 
@@ -40,24 +45,25 @@ Open questions:
 - The awake enemy tribe on a planet: only its passive state was watched there.
 
 ## Known gaps
-- **Planets have no resource nodes, and units walk straight** at their goal: they stop at water and cliffs.
+- **Planets have no resource nodes** except obsidian, which lava makes.
+- Someone thrown into a cold crater can't walk out: its walls are too steep.
 - The enemy tribe's building, training and raids were built for flat maps. The code runs on planets but was never watched there.
 - The enemy Shaman only uses her starting spells and doesn't use towers.
-- Units walk through swamps and lava.
-- The far side of the planet is dark (one sun).
+- Moving ground follows the 2 m grid, so a sharp new edge at the waterline looks stepped.
 - Consecrating new ground by prayer where no circle stood isn't built.
 - A Brave told to hold a position counts as on guard and won't build by itself. This is the rule, not a bug: right-click the site with it selected.
 
 ## Recommended next slice: the whole game on planets
 Suggested order, each checked on `PlanetTest`:
-1. **Path-finding around water and cliffs** (`FShamanSurfaceNavigation::FindPath` in `Navigation/` walks straight today). Everything else depends on it.
+1. ~~Path-finding around water and cliffs~~: done.
 2. **Resource nodes on the planet**, so gathering, building and food work without the free stockpile.
 3. **The enemy settlement and raids** on a planet, with the passive flag off.
 
-Done when both tribes gather, build, train and raid on a planet without help. The PM hasn't approved this slice yet: ask first.
+Done when both tribes gather, build, train and raid on a planet without help. The PM approved step 1 only: ask before steps 2 and 3.
 
 ## Tools
 - `Tools/run_tests.ps1`: all tests in two parallel halves.
 - `Tools/import_tables.py`: loads the CSVs into the data tables (editor closed).
 - To check the real map without the editor: write a temporary automation test with latent commands and run `UnrealEditor-Cmd.exe <project> /Game/Maps/PlanetTest -game -RenderOffscreen -windowed -ResX=1280 -ResY=720 -unattended -nosplash -NoSound -ExecCmds="Automation RunTests <Name>; Quit" -TestExit="Automation Test Queue Empty" -abslog=<file>`. `FScreenshotRequest::RequestScreenshot` gives pictures. Delete the test and rebuild afterwards.
+- A test name must not begin with another test's full name plus a dot: the shorter one silently stops running.
 - Leave `.mcp.json` uncommitted.

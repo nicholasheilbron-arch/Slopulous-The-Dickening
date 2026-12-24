@@ -5,6 +5,7 @@
 #include "ShamanUnitAIController.generated.h"
 
 class AShamanUnitBase;
+class UShamanTerrainSubsystem;
 
 /**
  * Phase 1 unit brain: a small C++ state machine (no Behavior Tree assets needed).
@@ -36,6 +37,7 @@ public:
 	virtual void StopMovement() override;
 	/** Planet steering goal (debug/tests). */
 	bool HasSurfaceGoal() const { return bHasSurfaceGoal; }
+	const TArray<FVector>& GetSurfacePath() const { return SurfacePath; }
 	AActor* GetCurrentTarget() const { return Target.Get(); }
 	/** Last goal handed to the movement layer (FVector(FLT_MAX) = none). Debug/tests. */
 	FVector GetLastMoveGoal() const { return LastMoveGoal; }
@@ -49,6 +51,8 @@ public:
 	ETaskMoveRequest RequestTaskMove(const FVector& Goal, AActor* GoalActor, float Acceptance);
 	void StopTaskMove();
 	bool IsTaskMoveInProgress() const;
+	/** What is left of the way being walked on a planet; below 0 when there is none. */
+	float GetTaskMoveDistance() const;
 
 protected:
 	virtual void OnPossess(APawn* InPawn) override;
@@ -72,15 +76,23 @@ protected:
 	/** Swarm panic: run from the swarm, nothing else. Starting to panic cancels the unit's task. True while panicking (Think does nothing more). */
 	bool UpdatePanic(AShamanUnitBase* U, double Now);
 	void SteerOnSurface(AShamanUnitBase* U);
+	/** Planets: finds the way to Dest and starts walking it. False: none. */
+	bool FindSurfacePath(const UShamanTerrainSubsystem& Terrain, const FVector& Dest, float Acceptance);
+	/** The ground changed under the way being walked: finds a new one (at most once a second). */
+	void RenewSurfacePath();
 
 	TWeakObjectPtr<AActor> Target;
 	FVector LastMoveGoal = FVector(FLT_MAX);
 	FVector FormationOffset = FVector::ZeroVector;   // stable per unit, so followers spread out
 	double NextWanderTime = 0.0;
 	uint64 RngState = 1;
-	// Planet movement (prototype navigation, see FShamanSurfaceNavigation)
+	// Planet movement (FShamanSurfaceNavigation): the points still to walk to, in order.
 	bool bHasSurfaceGoal = false;
-	FVector SurfaceGoal = FVector::ZeroVector;
+	TArray<FVector> SurfacePath;
+	int32 SurfaceIndex = 0;
+	bool bSurfacePartial = false;
+	uint32 SurfaceRevision = 0;
+	double SurfacePathTime = -100.0;
 	float SurfaceAcceptance = 100.f;
 	float DecisionTimer = 0.f;
 	double LastThinkTime = -1.0; // preaching advances by the time between decisions (3.3)
@@ -102,5 +114,6 @@ protected:
 		virtual ETaskMoveRequest RequestTaskMove(const FVector& Goal, AActor* GoalActor, float Acceptance) override { return Owner->RequestTaskMove(Goal, GoalActor, Acceptance); }
 		virtual void StopTaskMove() override { Owner->StopTaskMove(); }
 		virtual bool IsTaskMoveInProgress() const override { return Owner->IsTaskMoveInProgress(); }
+		virtual float GetTaskMoveDistance() const override { return Owner->GetTaskMoveDistance(); }
 	} TaskMover;
 };

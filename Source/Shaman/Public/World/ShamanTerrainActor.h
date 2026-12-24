@@ -10,7 +10,7 @@ class UMaterialInterface;
 /**
  * Flat-world terrain: one procedural mesh built from FWorldLayout heights, with complex collision so characters,
  * traces and the (dynamic) navmesh all use it. It keeps its height grid so spells can reshape it at runtime
- * (Land Bridge; later Flatten, Earthquake...): an edit changes the grid, then RebuildMesh() updates the mesh,
+ * (Land Bridge; later Flatten, Fissure...): an edit changes the grid, then RebuildMesh() updates the mesh,
  * collision, vertex colours and navigation together. Spell code never touches the mesh directly.
  * Saves store only the heights that differ from the generated ones (GetEditedHeights / ApplyEditedHeights).
  */

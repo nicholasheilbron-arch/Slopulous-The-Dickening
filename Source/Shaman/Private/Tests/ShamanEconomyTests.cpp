@@ -186,8 +186,7 @@ bool FShamanEconomyResourceStockTest::RunTest(const FString& Parameters)
 SHAMAN_ECONOMY_TEST(FShamanEconomyGatherRulesTest, "Shaman.Economy.GatherRules")
 bool FShamanEconomyGatherRulesTest::RunTest(const FString& Parameters)
 {
-	const EResourceType All[] = { EResourceType::Wood, EResourceType::Food, EResourceType::Stone, EResourceType::Ore };
-	for (EResourceType R : All)
+	for (EResourceType R : GShamanResources)
 	{
 		const FGameplayTag Tag = FGatherRules::TagForResource(R);
 		EResourceType Back = EResourceType::Wood;
@@ -430,6 +429,9 @@ bool FShamanEconomyProductionDataTest::RunTest(const FString& Parameters)
 	if (!TestNotNull(TEXT("Tree row"), Tree) || !TestNotNull(TEXT("Stone row"), Stone) || !TestNotNull(TEXT("Campfire row"), Fire)) return false;
 	TestTrue(TEXT("Tree: 4 bundles that regrow (reimport Resources.csv)"), Tree->Amount == 4 && Tree->RegrowSeconds > 0.f && !Tree->bDestroyWhenDepleted);
 	TestTrue(TEXT("Stone: finite, removed when used up"), Stone->Amount > 0 && Stone->RegrowSeconds <= 0.f && Stone->bDestroyWhenDepleted);
+	const FResourceRow* Obsidian = W.Data->ResourceTable->FindRow<FResourceRow>(W.Data->ObsidianResourceId, TEXT("Test"), false);
+	TestTrue(TEXT("Obsidian: finite, removed when used up (reimport Resources.csv)"), Obsidian && Obsidian->Type == EResourceType::Obsidian && Obsidian->Amount > 0
+		&& Obsidian->RegrowSeconds <= 0.f && Obsidian->bDestroyWhenDepleted);
 	TestTrue(TEXT("Campfire is a drop-off (reimport Buildings.csv)"), Fire->bIsResourceDropOff);
 	return true;
 }

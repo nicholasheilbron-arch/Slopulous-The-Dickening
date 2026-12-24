@@ -537,6 +537,17 @@ void USpellComponent::SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx)
 		CooldownEnd.Reset();
 		for (const TPair<FName, float>& P : Left) CooldownEnd.Add(P.Key, Now + P.Value);
 	}
+	if (Ar.IsLoading() && Ctx.Version < 13)
+	{
+		// The Fissure was called Fissure.
+		const FName Old(TEXT("Fissure")), New(TEXT("Fissure"));
+		auto RenameKey = [&](auto& Map) { typename TDecay<decltype(Map)>::Type::ValueType V; if (Map.RemoveAndCopyValue(Old, V)) Map.Add(New, V); };
+		for (FName& Id : KnownSpellIds) if (Id == Old) Id = New;
+		for (FName& Id : MapSpellIds) if (Id == Old) Id = New;
+		RenameKey(SpellCharges);
+		RenameKey(ChargeStates);
+		RenameKey(CooldownEnd);
+	}
 	if (Ctx.Version >= 9) { Ar << ManaBonus; Ar << ManaBonusLeft; }
 	else ManaBonusLeft = 0.f;
 }

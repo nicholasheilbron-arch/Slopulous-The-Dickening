@@ -73,6 +73,12 @@ private:
 	bool SweepFloor(const FVector& Location, const FQuat& Rotation, const FVector& Up, float Distance, FHitResult& OutHit) const;
 	/** Analytic ground radius under Location (from the terrain subsystem), or -1 when unknown. */
 	float GetAnalyticGroundRadius(const FVector& Location) const;
+	/** The ground under Location lies under water that units don't walk into (UShamanTerrainSubsystem::IsOffLimitsWater). */
+	bool IsSeaAt(const FVector& Location) const;
+	/** Walking on from Location this way ends in the sea: it is there already, or down a bank too steep to stand on. */
+	bool LeadsIntoSea(const FVector& Location, const FVector& Direction) const;
+	/** A walking step that would lead into the sea, turned along the shore (or zero). Leaves Delta alone everywhere else. */
+	bool KeepAshore(const FVector& Start, const FVector& Up, FVector& Delta) const;
 	/** Keeps the capsule above the analytic ground. Returns true if it had to move the unit. */
 	bool RescueFromBelowGround();
 	FQuat GetUprightQuat(const FVector& Up) const;

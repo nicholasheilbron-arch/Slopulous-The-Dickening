@@ -248,6 +248,9 @@ protected:
 	// Shaman move command (RTS): waypoints steered in PlayerTick.
 	TArray<FVector> ShamanPath;
 	int32 ShamanPathIndex = 0;
+	FVector ShamanMoveGoal = FVector::ZeroVector;
+	uint32 ShamanPathRevision = 0;   // of the ground the path was found on (planets)
+	double ShamanPathTime = 0.0;
 	float ShamanBestDistance = 0.f;
 	double ShamanLastProgressTime = 0.0;
 	// HUD marker

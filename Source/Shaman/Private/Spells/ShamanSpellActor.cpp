@@ -10,6 +10,7 @@
 #include "Game/ShamanGameData.h"
 #include "World/ShamanTerrainActor.h"
 #include "World/ShamanGround.h"
+#include "World/ResourceNode.h"
 #include "Terrain/ShamanSpace.h"
 #include "Core/ShamanTargetRules.h"
 #include "Core/ShamanVisuals.h"
@@ -160,6 +161,20 @@ void AShamanSpellActor::HurtBuildingBy(ABuildingActor* Building, float Amount) c
 		AShamanDebrisBurst::Spawn(GetWorld(), Where + FShamanSpace::GetUp(this, Where) * 100.f, 900.f, FLinearColor(0.35f, 0.25f, 0.15f));
 }
 
+void AShamanSpellActor::MakeObsidian(const FVector& Where)
+{
+	const float Spacing = Tuning().Obsidian.Spacing;
+	for (const FVector& O : Obsidian) if (FShamanSpace::HorizontalDistance(this, O, Where) < Spacing) return;
+	Obsidian.Add(Where);
+	FVector At;
+	GroundAt(this, Where, At);
+	const FTransform Xf(FShamanSpace::UprightRotation(this, At, Where - GetActorLocation()), At);
+	AResourceNode* Node = GetWorld()->SpawnActorDeferred<AResourceNode>(AResourceNode::StaticClass(), Xf, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	if (!Node) return;
+	Node->ResourceId = UShamanGameData::Get(this)->ObsidianResourceId;
+	Node->FinishSpawning(Xf);
+}
+
 // ---- Ground -------------------------------------------------------------------------------------------------------------
 
 bool AShamanSpellActor::GroundAt(const UObject* WorldContext, const FVector& Near, FVector& Out)
@@ -268,6 +283,23 @@ void AShamanFireSpell::DropRock(const FVector& Where, float InDamage, float InBu
 	R.BuildingDamage = InBuildingDamage;
 }
 
+void AShamanFireSpell::ThrowRock(const FVector& From, const FVector& Where, float Seconds, float Height, float InDamage, float InBuildingDamage)
+{
+	DropRock(Where, InDamage, InBuildingDamage);
+	FRock& R = Rocks.Last();
+	R.From = From;
+	R.TimeLeft = R.Flight = FMath::Max(0.1f, Seconds);
+	R.Height = Height;
+}
+
+void AShamanFireSpell::AddBurningPatch(const FVector& Where, float Blast)
+{
+	FPatch& P = Patches.AddDefaulted_GetRef();
+	P.Where = Where;
+	P.TimeLeft = Tuning().Fire.PatchSeconds;
+	P.Blast = Blast;
+}
+
 void AShamanFireSpell::AdvanceRocks(float Dt)
 {
 	for (int32 i = Rocks.Num() - 1; i >= 0; --i)
@@ -292,24 +324,26 @@ void AShamanFireSpell::AdvanceRocks(float Dt)
 void AShamanFireSpell::Land(const FRock& Rock)
 {
 	++Landed;
+	if (Rock.Flight > 0.f) { LandThrown(Rock.Where, Rock.Damage, Rock.BuildingDamage); return; }
 	const FFireTuning& Fire = Tuning().Fire;
+	const float Reach = Fire.RockRadius;
 	TArray<ABuildingActor*> Buildings;
-	FindBuildings(Rock.Where, Fire.RockRadius, Buildings);
+	FindBuildings(Rock.Where, Reach, Buildings);
 	for (ABuildingActor* B : Buildings)
 	{
 		if (bIgnites) B->Ignite(Caster.Get()); // first: whoever is inside gets out even if this hit destroys it
 		const float Wall = FMath::Max(0.f, FShamanSpace::HorizontalDistance(this, Rock.Where, B->GetActorLocation()) - B->GetFootprintRadius());
-		HurtBuildingBy(B, Rock.BuildingDamage * FStrikeRules::Falloff(Wall, Fire.RockRadius));
+		HurtBuildingBy(B, Rock.BuildingDamage * FStrikeRules::Falloff(Wall, Reach));
 	}
 	TArray<AShamanUnitBase*> Units;
-	FindUnits(Rock.Where, Fire.RockRadius, Units);
+	FindUnits(Rock.Where, Reach, Units);
 	for (AShamanUnitBase* U : Units)
 	{
-		const float Amount = Rock.Damage * FStrikeRules::Falloff(FShamanSpace::HorizontalDistance(this, Rock.Where, U->GetActorLocation()), Fire.RockRadius);
+		const float Amount = Rock.Damage * FStrikeRules::Falloff(FShamanSpace::HorizontalDistance(this, Rock.Where, U->GetActorLocation()), Reach);
 		SetAlight(U);
 		HurtUnit(U, Amount, Amount * Knockback, Rock.Where);
 	}
-	Patches.Add({ Rock.Where, Fire.PatchSeconds });
+	AddBurningPatch(Rock.Where);
 	ShamanSpellFeel::Shake(this, Rock.Where, 800.f, 0.4f);
 }
 
@@ -330,6 +364,12 @@ void AShamanFireSpell::Animate(float DeltaSeconds)
 		RockShapes[i]->SetVisibility(Rocks.IsValidIndex(i));
 		if (!Rocks.IsValidIndex(i)) continue;
 		const FVector Up = FShamanSpace::GetUp(this, Rocks[i].Where);
+		if (Rocks[i].Flight > 0.f)
+		{
+			const float Part = FMath::Clamp(1.f - Rocks[i].TimeLeft / Rocks[i].Flight, 0.f, 1.f);
+			RockShapes[i]->SetWorldLocation(FMath::Lerp(Rocks[i].From, Rocks[i].Where, Part) + Up * Rocks[i].Height * 4.f * Part * (1.f - Part));
+			continue;
+		}
 		RockShapes[i]->SetWorldLocation(Rocks[i].Where + (Up * 2600.f + GetActorRightVector() * 700.f) * (Rocks[i].TimeLeft / Fall));
 	}
 	for (int32 i = 0; i < PatchShapes.Num(); ++i)
@@ -337,6 +377,8 @@ void AShamanFireSpell::Animate(float DeltaSeconds)
 		PatchShapes[i]->SetVisibility(Patches.IsValidIndex(i));
 		if (!Patches.IsValidIndex(i)) continue;
 		PatchShapes[i]->SetWorldLocation(Patches[i].Where);
+		const float Flash = (Tuning().Fire.PatchSeconds - Patches[i].TimeLeft) / 0.4f;
+		if (Patches[i].Blast > 0.f && Flash < 1.f) { PatchShapes[i]->SetRelativeScale3D(FVector(Patches[i].Blast * 0.02f * FMath::Sin(PI * (0.15f + 0.75f * Flash)))); continue; }
 		PatchShapes[i]->SetRelativeScale3D(FVector(2.2f, 2.2f, 0.35f + 0.15f * FMath::Sin(GetAge() * 17.f + i)));
 	}
 }
@@ -346,6 +388,10 @@ void AShamanFireSpell::SerializeSpell(FArchive& Ar, FShamanSaveContext& Ctx)
 	int32 NumRocks = Rocks.Num(), NumPatches = Patches.Num();
 	Ar << Landed << NumRocks << NumPatches;
 	if (Ar.IsLoading()) { Rocks.SetNum(NumRocks); Patches.SetNum(NumPatches); }
-	for (FRock& R : Rocks) Ar << R.Where << R.TimeLeft << R.Damage << R.BuildingDamage;
+	for (FRock& R : Rocks)
+	{
+		Ar << R.Where << R.TimeLeft << R.Damage << R.BuildingDamage;
+		if (Ctx.Version >= 14) Ar << R.From << R.Flight << R.Height;
+	}
 	for (FPatch& P : Patches) Ar << P.Where << P.TimeLeft;
 }

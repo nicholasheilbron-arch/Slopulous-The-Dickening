@@ -16,6 +16,8 @@ struct SHAMAN_API FShamanSpace
 	static FVector GetUp(const UObject* Ctx, const FVector& Location);
 
 	/** Ground distance: Dist2D on flat worlds, great-circle distance on planets. */
+	/** Planets: where a ray first meets the sea's surface (it has no collision), as a distance along Dir; below 0 when it doesn't. */
+	static double RayToSea(const UObject* Ctx, const FVector& Origin, const FVector& Dir);
 	static float HorizontalDistance(const UObject* Ctx, const FVector& A, const FVector& B);
 	/** Unit direction along the ground from From toward To (GetSafeNormal2D on flat worlds). */
 	static FVector HorizontalDirection(const UObject* Ctx, const FVector& From, const FVector& To);

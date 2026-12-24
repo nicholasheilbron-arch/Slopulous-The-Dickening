@@ -124,8 +124,9 @@ struct SHAMAN_API FTaskProgress
 	double StartTime = 0.0;
 	double LastProgressTime = 0.0;
 	float BestDistance = TNumericLimits<float>::Max();
+	float LastLeft = TNumericLimits<float>::Max(); // way left at the last step
 	bool bOnStation = false;
-	void Reset(double Now) { StartTime = Now; LastProgressTime = Now; BestDistance = TNumericLimits<float>::Max(); bOnStation = false; }
+	void Reset(double Now) { StartTime = Now; LastProgressTime = Now; BestDistance = LastLeft = TNumericLimits<float>::Max(); bOnStation = false; }
 };
 
 enum class ETaskStepAction : uint8 { Move, Hold, Complete, Fail };
@@ -144,9 +145,10 @@ struct SHAMAN_API FTribeTaskExecutionRules
 	/** The task carries what its kind needs (finite location / live actor; Gather: a live node or a finite search origin). */
 	static bool HasValidTarget(const FTribeTask& Task, ETaskExecKind Kind);
 	static float AcceptanceFor(const FTribeTask& Task, ETaskExecKind Kind, const FTribeTaskExecutionConfig& Config);
-	/** One decision step. Distance = ground distance to the goal; bTargetValid = false when a MoveToActor target is gone. */
+	/** One decision step. Distance = ground distance to the goal; bTargetValid = false when a MoveToActor target is gone.
+	 *  PathDistance: what is left of the path, for the stuck check (below 0: Distance). */
 	static FTaskStepResult Step(ETaskExecKind Kind, FTaskProgress& Progress, float Distance, float Acceptance, bool bTargetValid,
-		double Now, const FTribeTaskExecutionConfig& Config);
+		double Now, const FTribeTaskExecutionConfig& Config, float PathDistance = -1.f);
 	static const TCHAR* KindName(ETaskExecKind Kind);
 	static const TCHAR* MoveResultName(ETaskMoveResult Result);
 };
@@ -163,6 +165,9 @@ public:
 	virtual void StopTaskMove() = 0;
 	/** A move is still being followed (false once it finished, was dropped or never started). */
 	virtual bool IsTaskMoveInProgress() const = 0;
+	/** How far there is still to walk, for movers that know their path (below 0: unknown). A way round something leads away
+	 *  from the goal at first; that is not being stuck. */
+	virtual float GetTaskMoveDistance() const { return -1.f; }
 };
 
 /**

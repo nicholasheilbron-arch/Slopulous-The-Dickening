@@ -142,8 +142,10 @@ FVector AShamanCharacter::TraceAim(float Distance) const
 	const FVector End = ViewLoc + ViewRot.Vector() * Distance;
 	FHitResult Hit;
 	FCollisionQueryParams Params(TEXT("ShamanAim"), true, this);
-	if (GetWorld()->LineTraceSingleByChannel(Hit, ViewLoc, End, ECC_Visibility, Params)) return Hit.ImpactPoint;
-	return End;
+	const FVector Dir = ViewRot.Vector();
+	const double Sea = FShamanSpace::RayToSea(this, ViewLoc, Dir); // aiming at water means the water, not the seabed behind it
+	if (GetWorld()->LineTraceSingleByChannel(Hit, ViewLoc, End, ECC_Visibility, Params)) return Sea > 0.0 && Sea < Hit.Distance ? ViewLoc + Dir * Sea : FVector(Hit.ImpactPoint);
+	return Sea > 0.0 && Sea < Distance ? ViewLoc + Dir * Sea : End;
 }
 
 FVector AShamanCharacter::GetSpellAimPoint(FName SpellId) const

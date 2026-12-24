@@ -78,7 +78,7 @@ USpellEffectDispatcherComponent::USpellEffectDispatcherComponent()
 	AddLasting(TEXT("Tornado"), AShamanTornado::StaticClass());
 	AddLasting(TEXT("Swamp"), AShamanSwamp::StaticClass());
 	AddLasting(TEXT("Erode"), AShamanErosion::StaticClass());
-	AddLasting(TEXT("Earthquake"), AShamanEarthquake::StaticClass());
+	AddLasting(TEXT("Fissure"), AShamanFissure::StaticClass());
 	AddLasting(TEXT("Firestorm"), AShamanFirestorm::StaticClass());
 	AddLasting(TEXT("Volcano"), AShamanVolcano::StaticClass());
 	AddLasting(TEXT("AngelOfDeath"), AShamanAngelOfDeath::StaticClass());

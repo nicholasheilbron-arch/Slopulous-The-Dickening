@@ -8,7 +8,7 @@ class UNiagaraSystem;
 /**
  * Land Bridge: raises a path of ground from the caster to the target point (FLandBridgeRules), permanently.
  * The ramp runs from the ground under the caster to the ground at the target, and never lower than MinDeckHeight,
- * so it crosses water dry. It only raises ground. Reincarnation Circles and every other building keep their ground.
+ * so it crosses water dry. It rises over a few seconds, longer the higher it has to come (FLandBridgeTuning). It only raises ground. Reincarnation Circles and every other building keep their ground.
  * Units, resource nodes and flags on the raised ground are lifted onto it. Collision, navigation, building
  * placement (dry ground) and drowning all follow the terrain itself, so they update with it.
  * Works on whatever FShamanGround finds: a planet or a flat map.

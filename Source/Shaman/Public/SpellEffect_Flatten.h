@@ -3,8 +3,8 @@
 #include "SpellEffect.h"
 #include "SpellEffect_Flatten.generated.h"
 
-/** Flatten: brings the ground in the area to the height of the spot it was cast at, up or down, at once. Units and buildings
- *  move with it; Reincarnation Circles and sacred ground stay as they are. */
+/** Flatten: brings the ground in the area to the height of the spot it was cast at, up or down, within a second. Cast on water
+ *  it sinks the land around instead, deep enough to drown in, and raises nothing. Units and buildings move with the ground; Reincarnation Circles and sacred ground stay as they are. */
 UCLASS(meta=(DisplayName="Flatten"))
 class SHAMAN_API USpellEffect_Flatten : public USpellEffect
 {

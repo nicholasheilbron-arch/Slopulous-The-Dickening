@@ -16,6 +16,10 @@ namespace ShamanVisuals
 	SHAMAN_API void ApplyMesh(UStaticMeshComponent* Comp, const TSoftObjectPtr<UStaticMesh>& Mesh, UStaticMesh* Fallback,
 		const FVector& Scale, const FLinearColor& Tint);
 	SHAMAN_API void SetTint(UStaticMeshComponent* Comp, const FLinearColor& Tint);
+	/** The planet's ground: vertex colours, with fine contour lines and a little grain (Tools/make_materials.py). */
+	SHAMAN_API UMaterialInterface* GetTerrainMaterial();
+	/** Glowing, flowing lava coloured by the vertices (Tools/make_materials.py). */
+	SHAMAN_API UMaterialInterface* GetLavaMaterial();
 	/** Stand-in material for generated ground and sea: lit, coloured by the vertices. */
 	SHAMAN_API UMaterialInterface* GetVertexColorMaterial();
 

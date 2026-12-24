@@ -23,6 +23,8 @@
 #include "Engine/PostProcessVolume.h"
 #include "Engine/Light.h"
 #include "Components/LightComponent.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Player/ShamanRTSCamera.h"
 #include "Components/SkyLightComponent.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
@@ -209,7 +211,7 @@ void AShamanPlanetGameMode::SetUpTribes()
 	}
 	UTribeSubsystem* Tribes = GetWorld()->GetSubsystem<UTribeSubsystem>();
 	if (UTribeComponent* Mine = Tribes ? Tribes->GetTribeComponent(0) : nullptr)
-		for (EResourceType R : { EResourceType::Wood, EResourceType::Stone, EResourceType::Ore, EResourceType::Food })
+		for (EResourceType R : GShamanResources)
 			Mine->AddResource(R, StartingResources.Get(R), TEXT("Sandbox"));
 }
 
@@ -274,14 +276,28 @@ void AShamanPlanetGameMode::SpawnLightsIfMissing()
 	if (TActorIterator<ALight>(W)) return; // the level has its own lighting
 	FActorSpawnParameters P;
 	P.ObjectFlags |= RF_Transient;
-	// Sun roughly above the start site so the play area is lit.
-	const FRotator SunRot = (-StartDir + FVector(0.3f, 0.2f, 0.f)).GetSafeNormal().Rotation();
-	if (ADirectionalLight* Sun = W->SpawnActor<ADirectionalLight>(ADirectionalLight::StaticClass(), FTransform(SunRot), P))
+	// A sun that stands fairly low over wherever the player looks (UpdateSun), so slopes and edges show up in light and shadow,
+	// and a weak light from the other side so the shaded ones aren't black.
+	Sun = W->SpawnActor<ADirectionalLight>(ADirectionalLight::StaticClass(), FTransform::Identity, P);
+	if (Sun)
 	{
 		Sun->GetLightComponent()->SetMobility(EComponentMobility::Movable);
-		Sun->GetLightComponent()->SetIntensity(6.f);
+		Sun->GetLightComponent()->SetIntensity(9.f);
+		Sun->GetLightComponent()->SetLightColor(FLinearColor(1.f, 0.94f, 0.82f));
+		if (UDirectionalLightComponent* L = Cast<UDirectionalLightComponent>(Sun->GetLightComponent())) { L->SetDynamicShadowDistanceMovableLight(45000.f); L->SetForwardShadingPriority(1); } // the one that counts where only one light can
 		SpawnedActors.Add(Sun);
 	}
+	FillLight = W->SpawnActor<ADirectionalLight>(ADirectionalLight::StaticClass(), FTransform::Identity, P);
+	if (FillLight)
+	{
+		FillLight->GetLightComponent()->SetMobility(EComponentMobility::Movable);
+		FillLight->GetLightComponent()->SetIntensity(1.6f);
+		FillLight->GetLightComponent()->SetLightColor(FLinearColor(0.6f, 0.75f, 1.f));
+		FillLight->GetLightComponent()->SetCastShadows(false);
+		SpawnedActors.Add(FillLight);
+	}
+	SunSide = FVector(0.3f, 0.2f, 0.9f);
+	UpdateSun(StartDir);
 	if (ASkyLight* Sky = W->SpawnActor<ASkyLight>(ASkyLight::StaticClass(), FTransform::Identity, P))
 	{
 		Sky->GetLightComponent()->SetMobility(EComponentMobility::Movable);
@@ -298,6 +314,17 @@ void AShamanPlanetGameMode::SpawnLightsIfMissing()
 		SpawnedActors.Add(View);
 	}
 	UE_LOG(LogShaman, Log, TEXT("Planet: level had no lights; spawned a movable sun + sky light."));
+}
+
+void AShamanPlanetGameMode::UpdateSun(const FVector& Up)
+{
+	if (!IsValid(Sun)) return;
+	// Its side is carried along over the ground: moving the view never makes the shadows jump.
+	SunSide = FVector::VectorPlaneProject(SunSide, Up).GetSafeNormal();
+	if (SunSide.IsNearlyZero()) SunSide = FVector::CrossProduct(Up, FMath::Abs(Up.X) < 0.9f ? FVector::ForwardVector : FVector::RightVector).GetSafeNormal();
+	const float Height = FMath::DegreesToRadians(SunElevation);
+	Sun->SetActorRotation((-(Up * FMath::Sin(Height) + SunSide * FMath::Cos(Height))).Rotation());
+	if (IsValid(FillLight)) FillLight->SetActorRotation((-(Up * 0.75f - SunSide * 0.66f)).Rotation());
 }
 
 void AShamanPlanetGameMode::StartPlay()
@@ -331,7 +358,7 @@ void AShamanPlanetGameMode::RegenerateWorld(int32 Seed)
 {
 	DestroyWorld();
 	if (UShamanTerrainSubsystem* T = UShamanTerrainSubsystem::Get(this)) T->ShutdownTerrain();
-	Circle = nullptr; Probe = nullptr; Sea = nullptr; CircleRegionId = -1;
+	Circle = nullptr; Probe = nullptr; Sea = nullptr; Sun = nullptr; FillLight = nullptr; CircleRegionId = -1;
 	Planet.Seed = Seed;
 	EnsureWorldGenerated();
 	SetUpTribes(); // a save being loaded replaces all of it
@@ -378,6 +405,15 @@ void AShamanPlanetGameMode::Tick(float DeltaSeconds)
 			else UE_LOG(LogShaman, Warning, TEXT("Benchmark: edit %d rejected (%s)"), BenchIndex, *UEnum::GetValueAsString(R.Status));
 		}
 	}
+
+	if (IsValid(Sun))
+		if (const APlayerController* PC = GetWorld()->GetFirstPlayerController())
+			if (const AActor* View = PC->GetViewTarget())
+			{
+				const AShamanRTSCamera* Camera = Cast<AShamanRTSCamera>(View);
+				const FVector Looked = Camera ? Camera->GetRig().Focus : View->GetActorLocation();
+				UpdateSun(FShamanSpace::GetUp(this, Looked));
+			}
 
 	if (ShamanDebug::IsEnabled()) { DrawPlanetDebug(); DrawTribeSimDebug(); }
 }

@@ -49,6 +49,11 @@ public:
 	virtual bool IsWalkable(const FVector& WorldLocation) const override;
 	virtual bool IsUnderwater(const FVector& WorldLocation) const override;
 	virtual float GetWaterDepthAt(const FVector& WorldLocation) const override;
+	/** The ground there is so far under water that nobody walks onto it. A little stricter than the drowning rule
+	 *  (FPlanetSettings::FordableDepth), so nobody drowns standing at the edge. */
+	bool IsOffLimitsWater(const FVector& WorldLocation) const;
+	/** Goes up with every change of the ground: paths and other things worked out from it are out of date when it differs. */
+	uint32 GetGroundRevision() const { return GroundRevision; }
 	virtual bool Raycast(const FVector& Start, const FVector& End, FTerrainRaycastHit& OutHit) const override;
 
 	// ITerrainModifier
@@ -113,4 +118,5 @@ private:
 	FOnShamanTerrainChangedNative TerrainChangedNative;
 	FOnShamanTerrainChangedNative TerrainUpdateCompletedNative;
 	FStats Stats;
+	uint32 GroundRevision = 1;
 };

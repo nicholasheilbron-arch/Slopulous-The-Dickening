@@ -100,6 +100,12 @@ public:
 	FVector GridDirection(int32 Face, int32 I, int32 J) const;
 	float GetGridHeight(int32 Index) const { return Grid[Index]; }
 	const TArray<FPatch>& GetPatches() const { return Patches; }
+	/** The grid point closest to a direction. */
+	void NearestGridPoint(const FVector& Dir, int32& Face, int32& I, int32& J) const;
+	/** Goes up whenever something in the patch may have changed (heights, or its neighbours'). */
+	uint32 GetPatchRevision(int32 Patch) const { return PatchRevisions[Patch]; }
+	/** Different for every height field ever made. */
+	uint32 GetId() const { return Id; }
 
 	/**
 	 * Sets every grid point within Angle (radians) of Dir to NewHeight(index, direction, height now). Returns how many
@@ -161,6 +167,8 @@ private:
 	TArray<double> GridTan;                  // cube coordinate of each row
 	TArray<FPatch> Patches;
 	TArray<int32> DirtyPatches;
+	TArray<uint32> PatchRevisions;
+	uint32 Id = 0;
 	float GridMin = 0.f, GridMax = 0.f;      // conservative
 
 	FPlanetSettings Settings;

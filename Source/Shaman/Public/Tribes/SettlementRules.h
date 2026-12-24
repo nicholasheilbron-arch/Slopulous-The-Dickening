@@ -71,11 +71,11 @@ struct SHAMAN_API FSettlementAIConfig
 /** What the tribe is short of, per EResourceType. */
 struct SHAMAN_API FSettlementNeeds
 {
-	static constexpr int32 Num = 4;
-	int32 Goal[Num] = { 0, 0, 0, 0 };      // missing for the building or trainee in hand
-	int32 Reserve[Num] = { 0, 0, 0, 0 };   // missing to fill the reserve
-	int32 Gatherers[Num] = { 0, 0, 0, 0 }; // Braves on it now
-	bool bReachable[Num] = { false, false, false, false }; // a usable node exists
+	static constexpr int32 Num = UE_ARRAY_COUNT(GShamanResources);
+	int32 Goal[Num] = {};      // missing for the building or trainee in hand
+	int32 Reserve[Num] = {};   // missing to fill the reserve
+	int32 Gatherers[Num] = {}; // Braves on it now
+	bool bReachable[Num] = {}; // a usable node exists
 };
 
 /** The decisions, free of actors (Shaman.Settlement.Rules). */

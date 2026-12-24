@@ -12,6 +12,8 @@
 #include "Terrain/ShamanSpace.h"
 #include "ProceduralMeshComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Spells/ShamanGroundShift.h"
+#include "EngineUtils.h"
 #include "ShamanTribeTestWorld.h"
 
 /**
@@ -66,7 +68,9 @@ namespace ShamanLandBridgeTestsPrivate
 		C.EffectId = TEXT("LandBridge");
 		C.Target = Target;
 		C.Radius = Radius;
-		return Shaman->EffectDispatcher->Dispatch(C);
+		const FSpellEffectResult R = Shaman->EffectDispatcher->Dispatch(C);
+		for (TActorIterator<AShamanGroundShift> It(Shaman->GetWorld()); It; ++It) It->Advance(10.f); // the bridge takes its time: see it done
+		return R;
 	}
 }
 using namespace ShamanLandBridgeTestsPrivate;

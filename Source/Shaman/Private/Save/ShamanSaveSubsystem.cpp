@@ -235,7 +235,9 @@ bool UShamanSaveSubsystem::RestoreWorld(const UShamanSaveGame* Save, FString* Ou
 			Ctx.RecordToActor.Add(R->RecordId, PlayerPawn);
 			continue;
 		}
-		UClass* Cls = R->Class.TryLoadClass<AActor>();
+		FSoftClassPath ClassPath = R->Class;
+		if (ClassPath.ToString().EndsWith(TEXT(".ShamanFissure"))) ClassPath = FSoftClassPath(TEXT("/Script/Shaman.ShamanFissure")); // its name before version 13
+		UClass* Cls = ClassPath.TryLoadClass<AActor>();
 		if (!Cls || !Cls->ImplementsInterface(UShamanSaveable::StaticClass()))
 		{
 			UE_LOG(LogShaman, Warning, TEXT("[Save] Skipped record %d: class %s not found or not saveable."), R->RecordId, *R->Class.ToString());

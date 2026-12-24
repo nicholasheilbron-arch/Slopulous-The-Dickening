@@ -95,7 +95,7 @@ float FTribeTaskExecutionRules::AcceptanceFor(const FTribeTask& Task, ETaskExecK
 }
 
 FTaskStepResult FTribeTaskExecutionRules::Step(ETaskExecKind Kind, FTaskProgress& P, float Distance, float Acceptance, bool bTargetValid,
-	double Now, const FTribeTaskExecutionConfig& C)
+	double Now, const FTribeTaskExecutionConfig& C, float PathDistance)
 {
 	FTaskStepResult R;
 	if (Kind == ETaskExecKind::None)
@@ -137,9 +137,12 @@ FTaskStepResult FTribeTaskExecutionRules::Step(ETaskExecKind Kind, FTaskProgress
 	}
 
 	// Moving: watchdog.
-	if (Distance < P.BestDistance - C.MinProgress)
+	const float Left = FMath::Max(PathDistance, Distance);
+	if (Left > P.LastLeft + 300.f) P.BestDistance = Left; // the path got longer (the ground changed, or the goal moved)
+	P.LastLeft = Left;
+	if (Left < P.BestDistance - C.MinProgress)
 	{
-		P.BestDistance = Distance;
+		P.BestDistance = Left;
 		P.LastProgressTime = Now;
 	}
 	if (C.StuckTimeout > 0.f && Now - P.LastProgressTime > C.StuckTimeout)
@@ -464,7 +467,7 @@ void FUnitTaskExecutor::Update(double Now)
 	if (bTargetValid) Goal = NewGoal;
 	const AActor* Owner = M->GetOwner();
 	const float Dist = FShamanSpace::HorizontalDistance(M, Owner->GetActorLocation(), Goal);
-	const FTaskStepResult S = FTribeTaskExecutionRules::Step(Kind, Progress, Dist, Acceptance, bTargetValid, Now, Config());
+	const FTaskStepResult S = FTribeTaskExecutionRules::Step(Kind, Progress, Dist, Acceptance, bTargetValid, Now, Config(), Mover->GetTaskMoveDistance());
 	switch (S.Action)
 	{
 	case ETaskStepAction::Complete:
@@ -782,7 +785,7 @@ void FUnitTaskExecutor::UpdateGather(double Now)
 		Goal = DropAt;
 		Acceptance = DropAcceptance;
 		const float Dist = FShamanSpace::HorizontalDistance(M, Owner->GetActorLocation(), Goal);
-		const FTaskStepResult S = FTribeTaskExecutionRules::Step(ETaskExecKind::MoveToLocation, Progress, Dist, Acceptance, true, Now, C);
+		const FTaskStepResult S = FTribeTaskExecutionRules::Step(ETaskExecKind::MoveToLocation, Progress, Dist, Acceptance, true, Now, C, Mover->GetTaskMoveDistance());
 		if (S.Action == ETaskStepAction::Complete)
 		{
 			Mover->StopTaskMove();
@@ -817,7 +820,7 @@ void FUnitTaskExecutor::UpdateGather(double Now)
 		Goal = Node->GetActorLocation();
 		Acceptance = C.ActorArrivalRadius + FMath::Clamp(Node->GetSimpleCollisionRadius(), 0.f, 2000.f);
 		const float Dist = FShamanSpace::HorizontalDistance(M, Owner->GetActorLocation(), Goal);
-		const FTaskStepResult S = FTribeTaskExecutionRules::Step(ETaskExecKind::MoveToLocation, Progress, Dist, Acceptance, true, Now, C);
+		const FTaskStepResult S = FTribeTaskExecutionRules::Step(ETaskExecKind::MoveToLocation, Progress, Dist, Acceptance, true, Now, C, Mover->GetTaskMoveDistance());
 		if (S.Action == ETaskStepAction::Complete)
 		{
 			if (!Node->ReserveSlot(M))
@@ -959,7 +962,7 @@ bool FUnitTaskExecutor::WalkLeg(AActor* GoalActor, const FVector& GoalAt, float 
 	Goal = GoalAt;
 	Acceptance = LegAcceptance;
 	const float Dist = FShamanSpace::HorizontalDistance(M, M->GetOwner()->GetActorLocation(), Goal);
-	const FTaskStepResult S = FTribeTaskExecutionRules::Step(ETaskExecKind::MoveToLocation, Progress, Dist, Acceptance, true, Now, Config());
+	const FTaskStepResult S = FTribeTaskExecutionRules::Step(ETaskExecKind::MoveToLocation, Progress, Dist, Acceptance, true, Now, Config(), Mover->GetTaskMoveDistance());
 	if (S.Action == ETaskStepAction::Complete)
 	{
 		if (bMoveIssued) Mover->StopTaskMove();
@@ -1270,7 +1273,7 @@ bool FUnitTaskExecutor::SetOutForMaterial(double Now)
 	ABuildingActor* House = Home.Get();
 	const float Radius = UShamanGameData::Get(Member.Get())->Population.MaterialSearchRadius;
 	GatherOrigin = House->GetActorLocation();
-	for (const EResourceType Type : { EResourceType::Wood, EResourceType::Stone, EResourceType::Ore, EResourceType::Food })
+	for (const EResourceType Type : GShamanResources)
 	{
 		if (!House->NeedsHomeMaterial(Type)) continue;
 		GatherType = Type;

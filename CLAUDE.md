@@ -94,9 +94,9 @@ Calling `Build.bat` from Git Bash breaks on the space in the path. Use PowerShel
 - **Health regeneration:** every unit, Shamans and Wildmen included, heals 1% of max health per second, starting 5 s after its last damage (`HealthRegen` in `UShamanGameData`). The pause is what lets Swarm kill.
 - Tribe ids: player 0, enemy 1, Wildmen -1.
 
-## Status (Dec 23, 2026)
+## Status (Dec 24, 2026)
 In: the Phase 1 slice, tribe simulation, tasks, RTS controls, gathering, construction, training, population growth, the enemy settlement, raids, tribe defeat, the UE5 foundation (F2 to F4), all spells in the table, planets with editable ground, and RTS casting with guard towers. Each has a handoff in `Handoffs/`.
 
-`PlanetTest` is the sandbox: all spells, 6 Braves per tribe, a passive enemy tribe. The newest milestones await the PM's check in the editor.
+`PlanetTest` is the sandbox: all spells but the god-tier ones, 6 Braves per tribe, a passive enemy tribe. The newest milestones await the PM's check in the editor.
 
-Path-finding and resource nodes on planets are in (`FPlanetResources` lays them out from the seed). Recommended next, not approved yet: the enemy settlement and raids there. Details, open questions and known gaps: `Handoffs/SHAMAN_Next_Session.md`.
+Path-finding and resource nodes on planets are in (`FPlanetResources` lays them out from the seed). The newest work is on branch `feature/planet-resources`. Recommended next: the enemy settlement and raids on planets. Details, open questions and known gaps: `Handoffs/SHAMAN_Next_Session.md`.

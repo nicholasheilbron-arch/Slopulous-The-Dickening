@@ -1,12 +1,16 @@
 # SHAMAN: start here (next session)
 
-State on 2026-12-24, branch `ue5/port`. The newest work (`SHAMAN_Planet_Playtest_Fixes_Pathfinding.md` and `SHAMAN_Volcano_Fissure_Obsidian.md`) is committed locally, not pushed; all 235 tests pass. The PM liked the volcano and obsidian in screenshots; the in-editor check is still open. Resource nodes on planets (`SHAMAN_Planet_Resources.md`), building placement and construction, the new side panel (`SHAMAN_Building_Placement_And_Side_Panel.md`), and the circle's flash, round map and god-tier spells (`SHAMAN_Circle_Flash_Minimap_Spell_Tiles.md`) are committed locally on branch `feature/planet-resources`, in the worktree `C:\Shaman-planet-resources`.
+State on 2026-12-24. All 256 tests pass.
+
+**Where to work:** branch `feature/planet-resources`, pushed to `origin`. It is checked out in the worktree `C:\Shaman-planet-resources`; open the project from there. `C:\Shaman UE5` is on `ue5/port`, two milestones behind (up to path-finding, the volcano and obsidian). The feature branch sits straight on top of `ue5/port`, so merging it is a fast-forward; the PM hasn't asked for that yet. The commands in `CLAUDE.md` name `C:\Shaman UE5`: put the worktree's path in instead.
+
+**New on the branch:** resource nodes on planets, building placement and construction, the side panel with its round map and spell tiles, the Reincarnation Circle's flash, hidden god-tier spells. The PM has seen pictures of the panel, the map and the flash; nobody has played any of it with a mouse yet.
 
 ## What the PM has decided
 - **Planets are the main mode.** Flat maps are ignored for now. Nothing ships flat-only.
 - **RTS mode is the main way to play** (mouse, third person). Design for it first; keep Shaman mode working.
 - No separate territory feature: tribes react to whoever comes near their units and buildings.
-- Commit only when asked. Don't push.
+- Commit and push only when asked. Author `nheilbro`, no email address (the project's git settings do this). The repository is public: no personal details in files or messages.
 
 ## Try things out
 Map `Content/Maps/PlanetTest`. You start with all spells but the four god-tier ones, 6 Braves and an empty stockpile, with trees, berries, stone and ore around you; a harmless enemy tribe is about 70 m away. Console (`~`):
@@ -59,16 +63,26 @@ Open questions:
 - Moving ground follows the 2 m grid, so a sharp new edge at the waterline looks stepped.
 - Consecrating new ground by prayer where no circle stood isn't built.
 
-## Recommended next slice: the whole game on planets
-Suggested order, each checked on `PlanetTest`:
-1. ~~Path-finding around water and cliffs~~: done.
-2. ~~Resource nodes on the planet~~: built, awaits the PM's check.
-3. **The enemy settlement and raids** on a planet, with the passive flag off.
+## Next slice: the enemy settlement and raids on planets
+The PM does the next slice in a new session. This is the recommended one: confirm it with them first. Path-finding and resource nodes, the two steps before it, are done.
 
-Done when both tribes gather, build, train and raid on a planet without help. The PM approved steps 1 and 2: ask before step 3.
+**Done when** both tribes gather, build, train and raid on `PlanetTest` without help, with the passive flag off.
+
+**Start from**
+- `ShamanEnemyPassive 0` in `PlanetTest`, or `bEnemyPassive` in `AShamanPlanetGameMode`. The enemy starts with a Shaman, a circle and 6 Braves about 70 m away (`SpawnEnemyTribe`).
+- `Tribes/ShamanSettlementAISubsystem.cpp` (what to gather, build and train) and `Tribes/ShamanRaidSubsystem.cpp` (muster, march, attack, go home). Background: `SHAMAN_Phase4_1_Enemy_Settlement.md`, `SHAMAN_Phase4_2_Raids.md`, `SHAMAN_Phase4_3_Tribe_Defeat.md`.
+- Read, not watched: both measure distances through `FShamanSpace`, and raids check their way with `FShamanSurfaceNavigation`, so they are written for planets. There are no planet tests for either. The first job is to let it run and see what goes wrong.
+
+**Look out for**
+- The enemy tribe now has to level and clear its building ground as the player's does, and it starts with an empty stockpile. Its timings were tuned before that.
+- Its distances (alarm, placement, muster, home) were tuned on flat maps, where the tribes stood differently.
+- Water between the tribes: a raid that can't reach its target must pick another one or stay home.
+- The flash sends raiders on a circle running, and they forget their task.
+- `HorizontalDirection(...).Rotation().Yaw` decides which way its buildings face. On a planet that is only roughly right.
+- Raids are balance: report changed numbers.
 
 ## Tools
-- `Tools/run_tests.ps1`: all tests in two parallel halves.
+- `Tools/run_tests.ps1`: all tests in two parallel halves. Faster in three: `-Filters "Shaman.Spells+Shaman.Terrain","Shaman.Planet","<the other groups joined with +>"` (groups are the second part of the test names).
 - `Tools/import_tables.py`: loads the CSVs into the data tables (editor closed).
 - To check the real map without the editor: write a temporary automation test with latent commands and run `UnrealEditor-Cmd.exe <project> /Game/Maps/PlanetTest -game -RenderOffscreen -windowed -ResX=1280 -ResY=720 -unattended -nosplash -NoSound -ExecCmds="Automation RunTests <Name>; Quit" -TestExit="Automation Test Queue Empty" -abslog=<file>`. `FScreenshotRequest::RequestScreenshot` gives pictures. Delete the test and rebuild afterwards.
 - A test name must not begin with another test's full name plus a dot: the shorter one silently stops running.

@@ -57,4 +57,7 @@ struct SHAMAN_API FSpellRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bChargingByDefault = false;
 	/** Panel icon. Empty = a placeholder monogram drawn by the HUD. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) TSoftObjectPtr<UTexture2D> Icon;
+
+	/** Super spells with the full range of 100 reach the whole map (Teleport, Armageddon). */
+	bool IsGlobal() const { return bSuperSpell && RangeRaw >= 100.f; }
 };

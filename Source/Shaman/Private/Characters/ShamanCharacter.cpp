@@ -26,6 +26,7 @@
 #include "Core/ShamanLog.h"
 #include "DrawDebugHelpers.h"
 #include "MonumentActor.h"
+#include "Buildings/BuildingActor.h"
 #include "EngineUtils.h"
 
 AShamanCharacter::AShamanCharacter(const FObjectInitializer& ObjectInitializer)
@@ -134,11 +135,11 @@ void AShamanCharacter::GetAimView(FVector& ViewLoc, FRotator& ViewRot) const
 	else { ViewLoc = GetActorLocation() + FShamanSpace::GetUp(this, GetActorLocation()) * 60.f; ViewRot = GetActorRotation(); }
 }
 
-FVector AShamanCharacter::GetAimPoint() const
+FVector AShamanCharacter::TraceAim(float Distance) const
 {
 	FVector ViewLoc; FRotator ViewRot;
 	GetAimView(ViewLoc, ViewRot);
-	const FVector End = ViewLoc + ViewRot.Vector() * AimTraceDistance;
+	const FVector End = ViewLoc + ViewRot.Vector() * Distance;
 	FHitResult Hit;
 	FCollisionQueryParams Params(TEXT("ShamanAim"), true, this);
 	if (GetWorld()->LineTraceSingleByChannel(Hit, ViewLoc, End, ECC_Visibility, Params)) return Hit.ImpactPoint;
@@ -147,8 +148,8 @@ FVector AShamanCharacter::GetAimPoint() const
 
 FVector AShamanCharacter::GetSpellAimPoint(FName SpellId) const
 {
-	const FVector Aim = GetAimPoint();
 	const FSpellRow* SpellRow = Spells->GetSpellRow(SpellId);
+	const FVector Aim = SpellRow && SpellRow->IsGlobal() ? TraceAim(FMath::Max(AimTraceDistance, GlobalAimDistance)) : GetAimPoint();
 	const USpellEffect* Effect = SpellRow ? EffectDispatcher->FindEffect(SpellRow->EffectId) : nullptr;
 	if (!Effect || !Effect->AimsAtUnits()) return Aim;
 	// Unit capsules ignore the crosshair trace (it lands on the ground behind them), so look for a body along the same line,
@@ -223,6 +224,7 @@ void AShamanCharacter::Reincarnate(const FVector& Location, const FRotator& Rota
 void AShamanCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	if (IsAimingLine() && (!IsAlive() || IsRagdolling() || LineSpell != GetSelectedSpellId())) CancelLine(); // hit, or another spell picked
 	if (IsPlayerControlled())
 	{
 		UpdatePlanetCamera();
@@ -313,6 +315,7 @@ void AShamanCharacter::UpdateFocus()
 
 FText AShamanCharacter::GetFocusText() const
 {
+	if (GetTower()) return NSLOCTEXT("Shaman", "LeaveTower", "[E] Climb down");
 	const IShamanInteractable* I = Cast<IShamanInteractable>(FocusedInteractable.Get());
 	return I ? I->GetInteractionText(this) : FText::GetEmpty();
 }
@@ -334,9 +337,10 @@ void AShamanCharacter::BindShamanInput(UEnhancedInputComponent* Input)
 	Input->BindAction(In->Move, ETriggerEvent::Triggered, this, &AShamanCharacter::OnMoveInput);
 	Input->BindAction(In->Look, ETriggerEvent::Triggered, this, &AShamanCharacter::OnLookInput);
 	Input->BindAction(In->LookRate, ETriggerEvent::Triggered, this, &AShamanCharacter::OnLookRateInput);
-	Input->BindAction(In->Jump, ETriggerEvent::Started, this, &ACharacter::Jump);
+	Input->BindAction(In->Jump, ETriggerEvent::Started, this, &AShamanCharacter::InputJump);
 	Input->BindAction(In->Jump, ETriggerEvent::Completed, this, &ACharacter::StopJumping);
 	Input->BindAction(In->CastSpell, ETriggerEvent::Started, this, &AShamanCharacter::InputCast);
+	Input->BindAction(In->CastSpell, ETriggerEvent::Completed, this, &AShamanCharacter::InputCastReleased);
 	Input->BindAction(In->Melee, ETriggerEvent::Started, this, &AShamanCharacter::InputMelee);
 	Input->BindAction(In->Interact, ETriggerEvent::Started, this, &AShamanCharacter::InputInteract);
 	Input->BindAction(In->NextSpell, ETriggerEvent::Started, this, &AShamanCharacter::InputNextSpell);
@@ -387,13 +391,96 @@ void AShamanCharacter::LookUpAtRate(float V) { InputLookUp(V * BaseLookUpRate * 
 void AShamanCharacter::InputCast()
 {
 	const FName Id = GetSelectedSpellId();
-	if (!Id.IsNone()) TryCastSpell(Id, GetSpellAimPoint(Id));
+	if (Id.IsNone()) return;
+	if (GetLineLength(Id) > 0.f) PressLine(Id, GetSpellAimPoint(Id));
+	else PressCast(Id, GetSpellAimPoint(Id));
 }
 
-void AShamanCharacter::InputMelee() { TryMeleeAttack(nullptr); }
+void AShamanCharacter::InputCastReleased()
+{
+	if (IsAimingLine()) ReleaseLine(GetSpellAimPoint(LineSpell));
+}
+
+// ---- Spells cast along a line ----
+
+float AShamanCharacter::GetLineLength(FName SpellId) const
+{
+	const FSpellRow* Spell = Spells->GetSpellRow(SpellId);
+	const USpellEffect* Effect = Spell && Spell->Targeting != ESpellTargeting::Projectile ? EffectDispatcher->FindEffect(Spell->EffectId) : nullptr;
+	return Effect ? Effect->GetLineLength(this) : 0.f;
+}
+
+bool AShamanCharacter::PressLine(FName SpellId, const FVector& Start)
+{
+	CancelLine();
+	const ESpellCastResult Check = !IsAlive() || IsRagdolling() ? ESpellCastResult::CasterDisabled : Spells->CheckCast(SpellId, Start);
+	if (Check != ESpellCastResult::Success)
+	{
+		Spells->LastCastResult = LastCastFeedback = Check;
+		LastCastFeedbackTime = GetWorld()->GetTimeSeconds();
+		return false;
+	}
+	LineSpell = SpellId;
+	LineStart = Start;
+	return true;
+}
+
+bool AShamanCharacter::ReleaseLine(const FVector& Toward)
+{
+	if (!IsAimingLine()) return false;
+	const FName SpellId = LineSpell;
+	CancelLine();
+	Spells->LineToward = Toward;
+	const bool bCast = TryCastSpell(SpellId, LineStart);
+	Spells->LineToward.Reset();
+	return bCast;
+}
+
+bool AShamanCharacter::GetLinePreview(const FVector& Toward, FVector& OutStart, FVector& OutEnd, bool& bOutOk) const
+{
+	if (!IsAimingLine()) return false;
+	FSpellEffectContext Ctx = USpellEffectDispatcherComponent::MakeContext(const_cast<AShamanCharacter*>(this), Spells, LineSpell, LineStart);
+	Ctx.bHasToward = true;
+	Ctx.Toward = Toward;
+	OutStart = LineStart;
+	OutEnd = Ctx.GetLineEnd(GetLineLength(LineSpell));
+	bOutOk = Spells->CheckCast(LineSpell, LineStart) == ESpellCastResult::Success;
+	return true;
+}
+
+void AShamanCharacter::InputJump()
+{
+	if (GetTower()) LeaveTower();
+	else Jump();
+}
+
+FName AShamanCharacter::GetSpellToConfirm() const
+{
+	return !ConfirmSpell.IsNone() && ConfirmSpell == GetSelectedSpellId() && GetWorld()->GetTimeSeconds() <= ConfirmUntil ? ConfirmSpell : NAME_None;
+}
+
+bool AShamanCharacter::PressCast(FName SpellId, const FVector& AimPoint)
+{
+	const FSpellRow* Spell = Spells->GetSpellRow(SpellId);
+	if (Spell && Spell->bSuperSpell && GetSpellToConfirm() != SpellId)
+	{
+		ConfirmSpell = SpellId;
+		ConfirmUntil = GetWorld()->GetTimeSeconds() + ConfirmSeconds;
+		return false;
+	}
+	ConfirmSpell = NAME_None;
+	return TryCastSpell(SpellId, AimPoint);
+}
+
+void AShamanCharacter::InputMelee()
+{
+	if (IsAimingLine()) { CancelLine(); return; } // right click: never mind
+	TryMeleeAttack(nullptr);
+}
 
 void AShamanCharacter::InputInteract()
 {
+	if (GetTower()) { LeaveTower(); return; }
 	if (IShamanInteractable* I = Cast<IShamanInteractable>(FocusedInteractable.Get())) I->Interact(this);
 }
 
@@ -463,6 +550,17 @@ void AShamanCharacter::ShamanFillSpellCharges()
 	for (const FName& Id : TArray<FName>(Spells->KnownSpellIds))
 		if (Spells->IsPermanentSpell(Id) && Spells->GetMaxCharges(Id) > 0) { Spells->SetStoredChargesForTest(Id, Spells->GetMaxCharges(Id)); ++N; }
 	ReportSpellConsole(FString::Printf(TEXT("Filled the charges of %d spell(s)."), N));
+}
+
+void AShamanCharacter::ShamanLockManaRegen(const FString& Rate)
+{
+	float PerMinute = -1.f;
+	if (Rate == TEXT("max")) PerMinute = FTribeManaRules::MaxPerMinute(Spells->ManaConfig);
+	else if (Rate == TEXT("min")) PerMinute = FTribeManaRules::MinPerMinute(Spells->ManaConfig);
+	else if (Rate.IsNumeric() && FCString::Atof(*Rate) >= 0.f) PerMinute = FCString::Atof(*Rate);
+	else if (Rate != TEXT("off")) { ReportSpellConsole(TEXT("Usage: ShamanLockManaRegen max | min | <mana per minute> | off")); return; }
+	Spells->SetManaRegenLock(PerMinute);
+	ReportSpellConsole(FString::Printf(TEXT("Mana regeneration %s: %.1f / min."), PerMinute >= 0.f ? TEXT("locked") : TEXT("back to normal"), Spells->GetManaRegen() * 60.f));
 }
 
 void AShamanCharacter::ShamanGrantTempCharges(FName SpellId, int32 Count)

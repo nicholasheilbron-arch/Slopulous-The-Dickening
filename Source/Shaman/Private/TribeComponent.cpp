@@ -1,5 +1,6 @@
 #include "TribeComponent.h"
 #include "TribeMemberComponent.h"
+#include "Characters/ShamanUnitBase.h"
 #include "TribeRegistrySubsystem.h"
 #include "SpellComponent.h"
 #include "GameFramework/Actor.h"
@@ -156,18 +157,15 @@ TArray<UTribeMemberComponent*> UTribeComponent::GetAvailableWorkers() const
 	TArray<UTribeMemberComponent*> Out;
 	for (const TWeakObjectPtr<UTribeMemberComponent>& W : Followers)
 		if (UTribeMemberComponent* M = W.Get())
-			if (M->TribeId == TribeId && M->IsAvailableWorker()) Out.Add(M);
+			if (M->TribeId == TribeId && M->IsAvailableWorker())
+			{
+				const AShamanUnitBase* U = Cast<AShamanUnitBase>(M->GetOwner());
+				if (!U || U->GetOrder() != EFollowerOrder::ManTower) Out.Add(M); // a lookout stays up there; only the player calls it down
+			}
 	return Out;
 }
 
-int32 UTribeComponent::GetAvailableWorkerCount() const
-{
-	int32 N = 0;
-	for (const TWeakObjectPtr<UTribeMemberComponent>& W : Followers)
-		if (const UTribeMemberComponent* M = W.Get())
-			if (M->TribeId == TribeId && M->IsAvailableWorker()) ++N;
-	return N;
-}
+int32 UTribeComponent::GetAvailableWorkerCount() const { return GetAvailableWorkers().Num(); }
 
 void UTribeComponent::NotifyWorkerAvailabilityChanged()
 {

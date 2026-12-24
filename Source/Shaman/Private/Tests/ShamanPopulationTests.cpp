@@ -420,9 +420,9 @@ bool FShamanPopulationWaterTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-static bool CheckHouseSizes(FAutomationTestBase& Test, const UDataTable* Table, FName HouseId, const TCHAR* Hint)
+static bool CheckHouseSizes(FAutomationTestBase& Test, const UDataTable* Table, FName House, const TCHAR* Hint)
 {
-	const FBuildingRow* R = Table ? Table->FindRow<FBuildingRow>(HouseId, TEXT("Test"), false) : nullptr;
+	const FBuildingRow* R = Table ? Table->FindRow<FBuildingRow>(House, TEXT("Test"), false) : nullptr;
 	if (!Test.TestNotNull(TEXT("House row"), R)) return false;
 	Test.TestEqual(FString::Printf(TEXT("A new House has 3 spots%s"), Hint), R->PopulationCapacity, 3);
 	if (!Test.TestEqual(FString::Printf(TEXT("It grows four times%s"), Hint), R->Upgrades.Num(), 4)) return false;

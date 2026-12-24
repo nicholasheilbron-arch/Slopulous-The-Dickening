@@ -2,6 +2,10 @@
 #include "SpellProjectile.h"
 #include "SpellEffectDispatcherComponent.h"
 #include "Characters/ShamanUnitBase.h"
+#include "Characters/ShamanCharacter.h"
+#include "Game/ShamanGameData.h"
+#include "Terrain/ShamanSpace.h"
+#include "World/ShamanGround.h"
 #include "TribeComponent.h"
 #include "TribeMemberComponent.h"
 #include "Buildings/ShamanTrainingSubsystem.h"
@@ -63,8 +67,7 @@ FTribeManaBreakdown USpellComponent::ComputeTribeMana() const
 	B.bShamanAlive = Self && Self->IsAlive();
 	if (B.bShamanAlive) B.PerMinute += FTribeManaRules::RatePerMinute(true, EUnitRole::Shaman, EUnitSimState::Idle, true, ManaConfig);
 	const UTribeComponent* Tribe = GetOwner() ? GetOwner()->FindComponentByClass<UTribeComponent>() : nullptr;
-	if (!Tribe) { B.PerMinute *= GetManaBonus(); return B; }
-	for (const UTribeMemberComponent* M : Tribe->GetFollowers())
+	if (Tribe) for (const UTribeMemberComponent* M : Tribe->GetFollowers())
 	{
 		if (!M || M->GetOwner() == GetOwner()) continue; // the Shaman is counted above
 		const AShamanUnitBase* U = Cast<AShamanUnitBase>(M->GetOwner());
@@ -75,7 +78,7 @@ FTribeManaBreakdown USpellComponent::ComputeTribeMana() const
 		B.Moving += Activity == ETribeManaActivity::Moving ? 1 : 0;
 		B.Idle += Activity == ETribeManaActivity::Idle ? 1 : 0;
 	}
-	B.PerMinute *= GetManaBonus();
+	B.PerMinute = IsManaRegenLocked() ? ManaRegenLock : B.PerMinute * GetManaBonus();
 	return B;
 }
 
@@ -228,13 +231,29 @@ void USpellComponent::AddCharges(FName SpellId, int32 Charges)
 float USpellComponent::GetRangeUnits(FName SpellId) const
 {
 	const FSpellRow* Row = SpellTable ? SpellTable->FindRow<FSpellRow>(SpellId, TEXT("GetRangeUnits")) : nullptr;
-	return Row ? Row->RangeRaw * RangeUnitsPerPoint : 0.f;
+	return Row ? Row->RangeRaw * RangeUnitsPerPoint * GetRangeMultiplier() : 0.f;
+}
+
+float USpellComponent::GetRangeMultiplier() const
+{
+	const AActor* Owner = GetOwner();
+	if (!Owner || !GetWorld()) return 1.f;
+	const FShamanGround Ground(Owner);
+	// The ground she stands on, not her own height: jumping or being thrown gives nothing.
+	float Bonus = Ground.IsEditable() ? UShamanGameData::Get(this)->SpellRange.HeightBonus(Ground.HeightAt(Owner->GetActorLocation())) : 0.f;
+	if (const AShamanCharacter* S = Cast<AShamanCharacter>(Owner)) Bonus += S->GetTowerRangeBonus();
+	return 1.f + Bonus;
+}
+
+float USpellComponent::GetCastDistance(const FVector& Target) const
+{
+	return FShamanSpace::HorizontalDistance(this, GetOwner()->GetActorLocation(), Target);
 }
 
 static bool IsBeyondCastRange(const FSpellRow& Row, float DistanceToTarget, float InRangeUnitsPerPoint)
 {
 	const float RangeUU = Row.RangeRaw * InRangeUnitsPerPoint;
-	return Row.Targeting != ESpellTargeting::Self && RangeUU > 0.f && Row.Targeting != ESpellTargeting::Projectile
+	return !Row.IsGlobal() && Row.Targeting != ESpellTargeting::Self && RangeUU > 0.f && Row.Targeting != ESpellTargeting::Projectile
 		&& DistanceToTarget > RangeUU;
 }
 
@@ -413,24 +432,38 @@ void USpellComponent::ConsumeCharge(FName SpellId)
 
 // ---- Casting --------------------------------------------------------------------------------------------------------
 
-bool USpellComponent::CastSpell(FName SpellId, FVector AimTarget)
+ESpellCastResult USpellComponent::CheckCast(FName SpellId, const FVector& AimTarget) const
 {
-	LastCastResult = ESpellCastResult::UnknownSpell;
-	if (!SpellTable || !KnownSpellIds.Contains(SpellId)) return false;
-	const FSpellRow* Row = SpellTable->FindRow<FSpellRow>(SpellId, TEXT("CastSpell"));
-	if (!Row) return false;
-
+	const FSpellRow* Row = SpellTable && KnownSpellIds.Contains(SpellId) ? SpellTable->FindRow<FSpellRow>(SpellId, TEXT("CheckCast")) : nullptr;
+	if (!Row) return ESpellCastResult::UnknownSpell;
 	const double Now = GetWorld()->GetTimeSeconds();
 	AActor* Owner = GetOwner();
 	const double* End = CooldownEnd.Find(SpellId);
-	const float Distance = FVector::Dist(Owner->GetActorLocation(), AimTarget);
-	LastCastResult = bUseChargeEconomy
-		? EvaluateChargedCast(*Row, GetAvailableCharges(SpellId), Now, End ? *End : -1.0, Distance, RangeUnitsPerPoint)
-		: EvaluateCast(*Row, Mana, GetCharges(SpellId), Now, End ? *End : -1.0, Distance, RangeUnitsPerPoint);
-	if (LastCastResult != ESpellCastResult::Success) return false;
+	const float Distance = GetCastDistance(AimTarget);
+	const float PerPoint = RangeUnitsPerPoint * GetRangeMultiplier();
+	const ESpellCastResult Rules = bUseChargeEconomy
+		? EvaluateChargedCast(*Row, GetAvailableCharges(SpellId), Now, End ? *End : -1.0, Distance, PerPoint)
+		: EvaluateCast(*Row, Mana, GetCharges(SpellId), Now, End ? *End : -1.0, Distance, PerPoint);
+	if (Rules != ESpellCastResult::Success) return Rules;
+	if (const USpellEffectDispatcherComponent* Effects = Owner->FindComponentByClass<USpellEffectDispatcherComponent>())
+		if (const USpellEffect* Effect = Row->Targeting == ESpellTargeting::Projectile ? nullptr : Effects->FindEffect(Row->EffectId))
+			return Effect->CanCast(USpellEffectDispatcherComponent::MakeContext(Owner, const_cast<USpellComponent*>(this), SpellId, AimTarget));
+	return ESpellCastResult::Success;
+}
+
+bool USpellComponent::CastSpell(FName SpellId, FVector AimTarget)
+{
+	LastCastResult = CheckCast(SpellId, AimTarget);
+	if (LastCastResult != ESpellCastResult::Success) return false; // nothing spent
+	const FSpellRow* Row = SpellTable->FindRow<FSpellRow>(SpellId, TEXT("CastSpell"));
+	const double Now = GetWorld()->GetTimeSeconds();
+	AActor* Owner = GetOwner();
 	// Charge economy: the mana was paid while charging. Otherwise the Phase 1 rule (super spells are free).
 	const float Cost = (bUseChargeEconomy || Row->bSuperSpell) ? 0.f : Row->ManaCost;
-	const float RangeUU = Row->RangeRaw * RangeUnitsPerPoint;
+	// A projectile flies its range along the ground: a throw from a tower or a hill covers the way down as well.
+	const float Flat = GetCastDistance(AimTarget), Straight = (float)FVector::Dist(Owner->GetActorLocation(), AimTarget);
+	const float Reach = GetRangeUnits(SpellId);
+	const float RangeUU = FMath::Max(Reach, Flat <= Reach ? Straight : Reach * Straight / Flat);
 
 	Mana -= Cost;
 	CooldownEnd.Add(SpellId, Now + Row->Cooldown);
@@ -440,7 +473,7 @@ bool USpellComponent::CastSpell(FName SpellId, FVector AimTarget)
 	{
 		if (const TSubclassOf<ASpellProjectile>* Cls = ProjectileClasses.Find(Row->EffectId))
 		{
-			const FVector Start = Owner->GetActorLocation() + Owner->GetActorForwardVector() * 100.f + FVector(0, 0, 60);
+			const FVector Start = Owner->GetActorLocation() + Owner->GetActorForwardVector() * 100.f + FShamanSpace::GetUp(this, Owner->GetActorLocation()) * 60.f;
 			FActorSpawnParameters P; P.Instigator = Cast<APawn>(Owner); P.Owner = Owner;
 			if (ASpellProjectile* Proj = GetWorld()->SpawnActor<ASpellProjectile>(*Cls, Start, (AimTarget - Start).Rotation(), P))
 				Proj->Init(*Row, RangeUU);

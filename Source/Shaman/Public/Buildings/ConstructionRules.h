@@ -30,7 +30,8 @@ enum class EPlacementResult : uint8
 	TooSteep,
 	InWater,
 	Blocked,          // overlaps another building
-	SacredGround      // a circle stood here: only prayer raises something on it
+	SacredGround,     // a circle stood here: only prayer raises something on it
+	SpoiledGround     // a swamp, or a volcano's barren rock
 };
 
 /** What a builder should do next at a site. */

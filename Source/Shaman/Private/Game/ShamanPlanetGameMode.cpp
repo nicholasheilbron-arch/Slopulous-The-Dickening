@@ -1,7 +1,7 @@
 #include "Game/ShamanPlanetGameMode.h"
 #include "Game/ShamanGameData.h"
 #include "Terrain/ShamanTerrainSubsystem.h"
-#include "Terrain/ShamanTerrainBackend.h"
+#include "Terrain/CubeSphereTerrainBackend.h"
 #include "Terrain/ShamanSpace.h"
 #include "Characters/ShamanUnitBase.h"
 #include "Characters/ShamanCharacter.h"
@@ -10,6 +10,9 @@
 #include "World/SurfaceProbeActor.h"
 #include "World/PlanetWaterActor.h"
 #include "Tribes/TribeSubsystem.h"
+#include "TribeComponent.h"
+#include "SpellComponent.h"
+#include "Engine/DataTable.h"
 #include "Core/ShamanDebug.h"
 #include "Core/ShamanLog.h"
 #include "Engine/World.h"
@@ -17,6 +20,7 @@
 #include "Engine/Engine.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/SkyLight.h"
+#include "Engine/PostProcessVolume.h"
 #include "Engine/Light.h"
 #include "Components/LightComponent.h"
 #include "Components/SkyLightComponent.h"
@@ -29,7 +33,7 @@
 
 AShamanPlanetGameMode::AShamanPlanetGameMode()
 {
-	TerrainBackendClass = FSoftClassPath(TEXT("/Script/ShamanVoxel.VoxelPluginTerrainBackend"));
+	TerrainBackendClass = FSoftClassPath(UCubeSphereTerrainBackend::StaticClass());
 }
 
 void AShamanPlanetGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
@@ -141,6 +145,88 @@ void AShamanPlanetGameMode::EnsureWorldGenerated()
 	if (bSpawnLightsIfMissing) SpawnLightsIfMissing();
 }
 
+ABuildingActor* AShamanPlanetGameMode::SpawnCircle(int32 Tribe, const FVector2D& Offset)
+{
+	// Upright, inside a protected terrain region.
+	const FVector G = GroundAt(Offset);
+	const FTransform T(FShamanSpace::UprightRotation(this, G, FVector(1.f, 0.f, 0.f)), G);
+	ABuildingActor* B = GetWorld()->SpawnActorDeferred<ABuildingActor>(ABuildingActor::StaticClass(), T, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	if (!B) return nullptr;
+	B->BuildingId = ActiveData->CircleBuildingId;
+	B->TribeId = Tribe;
+	B->FinishSpawning(T);
+	SpawnedActors.Add(B);
+	const int32 Region = UShamanTerrainSubsystem::Get(this)->RegisterProtectedRegion(G, CircleProtectRadius, TEXT("ReincarnationCircle"));
+	if (Tribe == 0) CircleRegionId = Region;
+	return B;
+}
+
+bool AShamanPlanetGameMode::FindEnemySite(FVector2D& OutOffset) const
+{
+	const UShamanTerrainSubsystem* TerrainSys = UShamanTerrainSubsystem::Get(this);
+	auto IsLand = [&](const FVector2D& P)
+	{
+		const FTerrainSample S = TerrainSys->QueryTerrain(GroundAt(P));
+		return S.bWalkable && !S.bUnderwater && S.Height > 60.f && S.Height < 1200.f;
+	};
+	for (float Farther = 0.f; Farther <= 6000.f; Farther += 500.f)
+		for (int32 i = 0; i < 24; ++i)
+		{
+			const float A = 2.f * PI * i / 24.f;
+			const FVector2D Site = FVector2D(FMath::Cos(A), FMath::Sin(A)) * (EnemyDistance + Farther);
+			bool bLand = IsLand(Site);
+			for (int32 k = 0; k < 8 && bLand; ++k) bLand = IsLand(Site + FVector2D(FMath::Cos(k * PI / 4.f), FMath::Sin(k * PI / 4.f)) * 1100.f);
+			if (bLand) { OutOffset = Site; return true; }
+		}
+	return false;
+}
+
+void AShamanPlanetGameMode::SpawnEnemyTribe()
+{
+	UTribeSubsystem* Tribes = GetWorld()->GetSubsystem<UTribeSubsystem>();
+	FVector2D Site;
+	if (!Tribes || Tribes->GetNumTribes() < 2) return;
+	Tribes->SetTribePassive(1, bEnemyPassive);
+	if (!FindEnemySite(Site)) { UE_LOG(LogShaman, Warning, TEXT("Planet: no land for the enemy tribe near the start.")); return; }
+	SpawnCircle(1, Site);
+	SpawnUnit(ShamanClass, ActiveData->ShamanUnitId, 1, UnitSpawnAt(Site + FVector2D(500.f, 0.f), 100.f));
+	for (int32 i = 0; i < NumBraves; ++i)
+	{
+		const float A = 2.f * PI * (i + 0.5f) / FMath::Max(1, NumBraves);
+		SpawnUnit(UnitClass, ActiveData->BraveUnitId, 1, UnitSpawnAt(Site + FVector2D(FMath::Cos(A), FMath::Sin(A)) * 700.f, 95.f));
+	}
+	UE_LOG(LogShaman, Log, TEXT("Planet: enemy tribe %.0f m from the start, %s"), Site.Size() / 100.f, bEnemyPassive ? TEXT("passive") : TEXT("active"));
+}
+
+void AShamanPlanetGameMode::SetUpTribes()
+{
+	for (AActor* A : SpawnedActors)
+	{
+		AShamanUnitBase* U = Cast<AShamanUnitBase>(A);
+		if (!IsValid(U) || U->GetTribeId() < 0) continue;
+		// Braves stroll about their settlement: idle, so the player's build whatever is placed (one holding a position wouldn't).
+		U->SetOrder(U->IsShaman() ? EFollowerOrder::HoldPosition : EFollowerOrder::Wander, U->GetActorLocation());
+	}
+	UTribeSubsystem* Tribes = GetWorld()->GetSubsystem<UTribeSubsystem>();
+	if (UTribeComponent* Mine = Tribes ? Tribes->GetTribeComponent(0) : nullptr)
+		for (EResourceType R : { EResourceType::Wood, EResourceType::Stone, EResourceType::Ore, EResourceType::Food })
+			Mine->AddResource(R, StartingResources.Get(R), TEXT("Sandbox"));
+}
+
+void AShamanPlanetGameMode::ShamanEnemyPassive(bool bPassive)
+{
+	if (UTribeSubsystem* Tribes = GetWorld()->GetSubsystem<UTribeSubsystem>()) Tribes->SetTribePassive(1, bPassive);
+	if (GEngine) GEngine->AddOnScreenDebugMessage(-1, 5.f, FColor::Yellow, bPassive ? TEXT("The enemy tribe is harmless.") : TEXT("The enemy tribe fights back."));
+}
+
+void AShamanPlanetGameMode::GiveAllSpells(AShamanCharacter* S) const
+{
+	if (!S || !S->Spells || !S->Spells->SpellTable) return;
+	S->ShamanUnlockAllSpells();
+	for (const FName& Id : S->Spells->SpellTable->GetRowNames())
+		if (S->Spells->IsSpellImplemented(Id) && !S->Spells->IsPermanentSpell(Id)) S->Spells->AddCharges(Id, SuperSpellCharges);
+}
+
 void AShamanPlanetGameMode::SpawnPlanetContent()
 {
 	UWorld* W = GetWorld();
@@ -155,27 +241,17 @@ void AShamanPlanetGameMode::SpawnPlanetContent()
 		SpawnedActors.Add(Sea);
 	}
 
-	// Reincarnation Circle at the start site, upright, inside a protected terrain region.
-	{
-		FVector Up;
-		const FVector G = GroundAt(FVector2D::ZeroVector, &Up);
-		const FTransform T(FShamanSpace::UprightRotation(this, G, FVector(1.f, 0.f, 0.f)), G);
-		Circle = W->SpawnActorDeferred<ABuildingActor>(ABuildingActor::StaticClass(), T, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
-		if (Circle)
-		{
-			Circle->BuildingId = ActiveData->CircleBuildingId;
-			Circle->TribeId = 0;
-			Circle->FinishSpawning(T);
-			SpawnedActors.Add(Circle);
-		}
-		CircleRegionId = TerrainSys->RegisterProtectedRegion(G, CircleProtectRadius, TEXT("ReincarnationCircle"));
-	}
+	Circle = SpawnCircle(0, FVector2D::ZeroVector);
 
 	PlayerSpawn = UnitSpawnAt(FVector2D(900.f, 0.f), 100.f);
 
-	// A Brave of the player's tribe that follows the Shaman (navigation prototype test).
-	if (AShamanUnitBase* Brave = SpawnUnit(UnitClass, ActiveData->BraveUnitId, 0, UnitSpawnAt(FVector2D(1100.f, 300.f), 95.f)))
-		Brave->SetOrder(EFollowerOrder::FollowShaman, Brave->GetActorLocation());
+	// The player's Braves, around the Shaman.
+	for (int32 i = 0; i < NumBraves; ++i)
+	{
+		const float A = 2.f * PI * i / FMath::Max(1, NumBraves);
+		SpawnUnit(UnitClass, ActiveData->BraveUnitId, 0, UnitSpawnAt(FVector2D(900.f + 320.f * FMath::Cos(A), 320.f * FMath::Sin(A)), 95.f));
+	}
+	if (bEnemyTribe) SpawnEnemyTribe();
 
 	// Wildmen for the Convert test.
 	for (int32 i = 0; i < NumWildmen; ++i)
@@ -213,6 +289,14 @@ void AShamanPlanetGameMode::SpawnLightsIfMissing()
 		Sky->GetLightComponent()->RecaptureSky();
 		SpawnedActors.Add(Sky);
 	}
+	// Fixed exposure: with black space filling half the view, automatic exposure washes the ground out to white.
+	if (APostProcessVolume* View = W->SpawnActor<APostProcessVolume>(APostProcessVolume::StaticClass(), FTransform::Identity, P))
+	{
+		View->bUnbound = true;
+		View->Settings.bOverride_AutoExposureMinBrightness = View->Settings.bOverride_AutoExposureMaxBrightness = true;
+		View->Settings.AutoExposureMinBrightness = View->Settings.AutoExposureMaxBrightness = 3.5f; // EV100: sunlit ground at the sun above
+		SpawnedActors.Add(View);
+	}
 	UE_LOG(LogShaman, Log, TEXT("Planet: level had no lights; spawned a movable sun + sky light."));
 }
 
@@ -221,10 +305,11 @@ void AShamanPlanetGameMode::StartPlay()
 	EnsureWorldGenerated();
 	AGameModeBase::StartPlay(); // skip the flat-world navmesh warning in AShamanGameMode::StartPlay
 	FpsWindowStart = FPlatformTime::Seconds();
-	// This mode is the spherical-terrain test bed (PlanetTest map), not the Phase 1 scenario: say so, so a map whose
-	// GameMode Override was switched to it is not mistaken for a broken Phase 1 start.
-	const FString Msg = FString::Printf(TEXT("Planet terrain test mode (ShamanPlanetGameMode) on map '%s': circle, 1 Brave, Wildmen only. ")
-		TEXT("The Phase 1 start (settlements, resources, enemy tribe) is ShamanGameMode on ShamanPrototype."), *UWorld::RemovePIEPrefix(GetWorld()->GetMapName()));
+	SetUpTribes();
+	if (bAllSpells)
+		if (const APlayerController* PC = GetWorld()->GetFirstPlayerController()) GiveAllSpells(Cast<AShamanCharacter>(PC->GetPawn()));
+	const FString Msg = FString::Printf(TEXT("Planet sandbox: %s%d Braves each%s. Console (~): ShamanFillSpellCharges, ShamanEnemyPassive 0"), bAllSpells ? TEXT("all spells, ") : TEXT(""), NumBraves,
+		bEnemyTribe && bEnemyPassive ? TEXT(", harmless enemy") : TEXT(""));
 	UE_LOG(LogShaman, Log, TEXT("%s"), *Msg);
 	if (GEngine) GEngine->AddOnScreenDebugMessage(-1, 8.f, FColor::Yellow, Msg);
 }
@@ -236,6 +321,12 @@ void AShamanPlanetGameMode::RestartPlayer(AController* NewPlayer)
 	RestartPlayerAtTransform(NewPlayer, PlayerSpawn);
 }
 
+void AShamanPlanetGameMode::RegeneratePlanet(const FPlanetSettings& Settings)
+{
+	Planet = Settings;
+	RegenerateWorld(Settings.Seed);
+}
+
 void AShamanPlanetGameMode::RegenerateWorld(int32 Seed)
 {
 	DestroyWorld();
@@ -243,6 +334,7 @@ void AShamanPlanetGameMode::RegenerateWorld(int32 Seed)
 	Circle = nullptr; Probe = nullptr; Sea = nullptr; CircleRegionId = -1;
 	Planet.Seed = Seed;
 	EnsureWorldGenerated();
+	SetUpTribes(); // a save being loaded replaces all of it
 	if (APlayerController* PC = GetWorld()->GetFirstPlayerController())
 		if (AShamanCharacter* S = Cast<AShamanCharacter>(PC->GetPawn()))
 			S->Reincarnate(PlayerSpawn.GetLocation(), PlayerSpawn.Rotator());
@@ -397,6 +489,19 @@ void AShamanPlanetGameMode::ShamanTerrainSaveReload()
 	UShamanTerrainSubsystem* T = UShamanTerrainSubsystem::Get(this);
 	if (!T || !T->IsPlanetActive()) return;
 	const uint32 H0 = HashHeights(4000);
+	if (T->HasEditableHeights())
+	{
+		TArray<int32> Points; TArray<float> Heights;
+		T->GetEditedHeights(Points, Heights);
+		const double Start = FPlatformTime::Seconds();
+		T->SetEditedHeights(Points, Heights);
+		const uint32 After = HashHeights(4000);
+		const FString Text = FString::Printf(TEXT("SaveReload: %s (%d ground points, hash %08x -> %08x, %.1f ms)"), H0 == After ? TEXT("PASS") : TEXT("FAIL"),
+			Points.Num(), H0, After, (FPlatformTime::Seconds() - Start) * 1000.0);
+		UE_LOG(LogShaman, Log, TEXT("%s"), *Text);
+		if (GEngine) GEngine->AddOnScreenDebugMessage(-1, 8.f, H0 == After ? FColor::Green : FColor::Red, Text);
+		return;
+	}
 	TArray<FTerrainModification> Log; T->GetEditLog(Log);   // "save": settings (seed) + this list
 	const double T0 = FPlatformTime::Seconds();
 	const bool bReplay = T->ReplayEditLog(Log);             // "load"

@@ -6,14 +6,6 @@
 
 class UProceduralMeshComponent;
 class UMaterialInterface;
-struct FLandBridgeShape;
-
-/** A disc of ground a terrain edit must leave alone (Reincarnation Circles, buildings). */
-struct FTerrainKeepDisc
-{
-	FVector2D Center = FVector2D::ZeroVector;
-	float Radius = 0.f;
-};
 
 /**
  * Flat-world terrain: one procedural mesh built from FWorldLayout heights, with complex collision so characters,
@@ -48,10 +40,10 @@ public:
 	bool IsInside(const FVector2D& P) const;
 
 	/**
-	 * Raises the ground along a Land Bridge (FLandBridgeRules), leaving Keep discs untouched, then rebuilds.
-	 * Returns how many grid vertices changed; OutBounds is the changed area (world XY, ground before and after).
+	 * The general edit: sets every grid point in Area to NewHeight(grid index, world XY, height now), then rebuilds once.
+	 * Returns how many changed. Spells go through FShamanGround, which keeps protected ground out of it.
 	 */
-	int32 ApplyLandBridge(const FLandBridgeShape& Shape, const TArray<FTerrainKeepDisc>& Keep, FBox& OutBounds);
+	int32 EditHeights(const FBox2D& Area, TFunctionRef<float(int32, const FVector2D&, float)> NewHeight);
 
 	/** Mesh, collision, colours and navigation from the current heights. */
 	void RebuildMesh();

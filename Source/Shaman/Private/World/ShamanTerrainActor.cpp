@@ -2,7 +2,6 @@
 #include "World/WorldGenerator.h"
 #include "ProceduralMeshComponent.h"
 #include "Materials/MaterialInterface.h"
-#include "Spells/LandBridgeRules.h"
 #include "AI/NavigationSystemBase.h"
 #include "EngineUtils.h"
 
@@ -67,31 +66,22 @@ float AShamanTerrainActor::GetHeightAt(const FVector2D& P) const
 	return FMath::Lerp(FMath::Lerp(H(X0, Y0), H(X0 + 1, Y0), FX), FMath::Lerp(H(X0, Y0 + 1), H(X0 + 1, Y0 + 1), FX), FY);
 }
 
-int32 AShamanTerrainActor::ApplyLandBridge(const FLandBridgeShape& Shape, const TArray<FTerrainKeepDisc>& Keep, FBox& OutBounds)
+int32 AShamanTerrainActor::EditHeights(const FBox2D& Area, TFunctionRef<float(int32, const FVector2D&, float)> NewHeight)
 {
-	OutBounds = FBox(ForceInit);
 	if (!HasGrid()) return 0;
-	// Only the vertices in the strip's bounding box can change.
-	const float Reach = FLandBridgeRules::ReachHalfWidth(Shape);
-	const FVector2D Lo(FMath::Min(Shape.Start.X, Shape.End.X) - Reach, FMath::Min(Shape.Start.Y, Shape.End.Y) - Reach);
-	const FVector2D Hi(FMath::Max(Shape.Start.X, Shape.End.X) + Reach, FMath::Max(Shape.Start.Y, Shape.End.Y) + Reach);
-	const int32 X0 = FMath::Clamp(FMath::FloorToInt((Lo.X + HalfSize) / CellSize), 0, N - 1);
-	const int32 X1 = FMath::Clamp(FMath::CeilToInt((Hi.X + HalfSize) / CellSize), 0, N - 1);
-	const int32 Y0 = FMath::Clamp(FMath::FloorToInt((Lo.Y + HalfSize) / CellSize), 0, N - 1);
-	const int32 Y1 = FMath::Clamp(FMath::CeilToInt((Hi.Y + HalfSize) / CellSize), 0, N - 1);
+	const int32 X0 = FMath::Clamp(FMath::FloorToInt((Area.Min.X + HalfSize) / CellSize), 0, N - 1);
+	const int32 X1 = FMath::Clamp(FMath::CeilToInt((Area.Max.X + HalfSize) / CellSize), 0, N - 1);
+	const int32 Y0 = FMath::Clamp(FMath::FloorToInt((Area.Min.Y + HalfSize) / CellSize), 0, N - 1);
+	const int32 Y1 = FMath::Clamp(FMath::CeilToInt((Area.Max.Y + HalfSize) / CellSize), 0, N - 1);
 
 	int32 Changed = 0;
 	for (int32 X = X0; X <= X1; ++X)
 		for (int32 Y = Y0; Y <= Y1; ++Y)
 		{
 			const FVector2D P = VertexWorld(X, Y);
-			if (Keep.ContainsByPredicate([&P](const FTerrainKeepDisc& D) { return FVector2D::DistSquared(P, D.Center) <= FMath::Square(D.Radius); }))
-				continue;
 			float& Height = Heights[X * N + Y];
-			const float New = FLandBridgeRules::RaisedHeight(Shape, P, Height);
-			if (New <= Height + 0.5f) continue;
-			OutBounds += FVector(P.X, P.Y, Height);
-			OutBounds += FVector(P.X, P.Y, New);
+			const float New = NewHeight(X * N + Y, P, Height);
+			if (FMath::IsNearlyEqual(New, Height, 0.01f)) continue;
 			Height = New;
 			++Changed;
 		}

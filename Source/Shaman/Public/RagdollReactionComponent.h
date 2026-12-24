@@ -14,6 +14,8 @@ class SHAMAN_API URagdollReactionComponent : public UActorComponent
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) UHitReactionConfig* Config = nullptr;
 
+	/** How strongly hits are felt (Bloodlust shrugs them off). Deaths throw the body as usual. */
+	UPROPERTY(BlueprintReadWrite) float HitScale = 1.f;
 	UFUNCTION(BlueprintCallable) void ApplyHit(float Damage, FVector Direction);
 	UFUNCTION(BlueprintCallable) bool IsRagdolling() const { return bRagdolling; }
 

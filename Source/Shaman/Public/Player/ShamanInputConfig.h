@@ -59,6 +59,7 @@ public:
 	UPROPERTY() TObjectPtr<UInputAction> RTSPlaceFlag;       // P
 	UPROPERTY() TObjectPtr<UInputAction> RTSRemoveFlag;      // Delete
 	UPROPERTY() TObjectPtr<UInputAction> RTSBuild;           // B (3.2): building placement on / next building
+	UPROPERTY() TObjectPtr<UInputAction> RTSSelectShaman;    // Space: selects the Shaman; twice in a row also moves the camera to her
 	UPROPERTY() TObjectPtr<UInputAction> RTSCallOut;         // C (population): residents of the house under the cursor come out
 	UPROPERTY() TObjectPtr<UInputAction> RTSOrbit;           // MMB hold
 	UPROPERTY() TObjectPtr<UInputAction> RTSZoomIn;          // wheel up

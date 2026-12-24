@@ -43,10 +43,10 @@ AShamanUnitProjectile* AShamanUnitProjectile::Launch(AShamanUnitBase* Thrower, c
 	Shot->Velocity = Dir * Row.RangedProjectileSpeed;
 	// Flies a little past the aim point so a target standing still is always reached, then fizzles.
 	Shot->RangeLeft = FVector::Dist(From, AimAt) + Shot->HitRadius * 2.f;
-	Shot->Damage = Row.RangedDamage;
+	Shot->Damage = Row.RangedDamage * Thrower->GetOutgoingDamageMultiplier();
 	Shot->Knockback = Row.RangedKnockback;
 	Shot->TargetBuilding = Building;
-	Shot->BuildingDamage = Row.BuildingDamage;
+	Shot->BuildingDamage = Row.BuildingDamage * Thrower->GetOutgoingDamageMultiplier();
 	Shot->bIgnites = Row.bIgnitesBuildings;
 	ShamanVisuals::SetTint(Shot->Body, FLinearColor(1.f, 0.35f, 0.05f));
 	return Shot;

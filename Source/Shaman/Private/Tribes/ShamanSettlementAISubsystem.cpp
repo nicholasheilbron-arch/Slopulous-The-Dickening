@@ -1,6 +1,7 @@
 #include "Tribes/ShamanSettlementAISubsystem.h"
 #include "Tribes/ShamanPopulationSubsystem.h"
 #include "Tribes/TribeSubsystem.h"
+#include "Spells/ShamanArmageddon.h"
 #include "TribeComponent.h"
 #include "TribeMemberComponent.h"
 #include "Buildings/BuildingActor.h"
@@ -39,6 +40,7 @@ UShamanSettlementAISubsystem* UShamanSettlementAISubsystem::Get(const UObject* W
 void UShamanSettlementAISubsystem::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+	if (AShamanArmageddon::IsBattleOn(this)) return; // everybody is in the arena
 	Advance(DeltaTime);
 }
 
@@ -51,7 +53,7 @@ const FSettlementAIConfig* UShamanSettlementAISubsystem::GetConfig(int32 TribeId
 {
 	const UTribeSubsystem* Tribes = GetWorld() ? GetWorld()->GetSubsystem<UTribeSubsystem>() : nullptr;
 	const FTribeDefinition* Def = Tribes ? Tribes->GetDefinition(TribeId) : nullptr;
-	return Def && !Def->bPlayerControlled && Def->Settlement.bEnabled ? &Def->Settlement : nullptr;
+	return Def && !Def->bPlayerControlled && !Tribes->IsTribePassive(TribeId) && Def->Settlement.bEnabled ? &Def->Settlement : nullptr;
 }
 
 bool UShamanSettlementAISubsystem::RunsTribe(int32 TribeId) const

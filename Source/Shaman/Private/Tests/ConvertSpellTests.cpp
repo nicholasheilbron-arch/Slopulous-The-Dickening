@@ -339,7 +339,7 @@ bool FConvertRosterConsistencyTest::RunTest(const FString& Parameters)
 	UTribeMemberComponent* W = TW.SpawnUnit(FVector(200, 0, 0), EUnitKind::Wildman, ShamanTribes::NoTribe);
 	TestNotNull(TEXT("Direct conversion works"), W->ConvertToTribe(C.Tribe, EConversionKind::Recruit));
 	TestNull(TEXT("Converting twice does nothing"), W->ConvertToTribe(C.Tribe, EConversionKind::Recruit));
-	TestNull(TEXT("Hypnotize not implemented yet"), B->ConvertToTribe(C.Tribe, EConversionKind::Hypnotize));
+	TestNull(TEXT("Hypnotize only borrows units: it does not convert"), B->ConvertToTribe(C.Tribe, EConversionKind::Hypnotize));
 	TestEqual(TEXT("Count is 2"), C.Tribe->GetFollowerCount(), 2);
 	B->GetOwner()->Destroy();
 	TestEqual(TEXT("Destroyed follower leaves the roster"), C.Tribe->GetFollowerCount(), 1);

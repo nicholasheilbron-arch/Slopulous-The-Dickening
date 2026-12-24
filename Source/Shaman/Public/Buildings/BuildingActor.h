@@ -9,6 +9,7 @@
 #include "BuildingActor.generated.h"
 
 class UStaticMeshComponent;
+class AShamanUnitBase;
 class UPointLightComponent;
 class UTribeMemberComponent;
 class UTribeComponent;
@@ -55,6 +56,13 @@ public:
 	/** Radius around it where its tribe may build (0 while under construction). */
 	UFUNCTION(BlueprintCallable) float GetBuildZoneRadius() const { return IsComplete() ? Row.BuildZoneRadius : 0.f; }
 	float GetFootprintRadius() const { return Row.GetFootprintRadius(); }
+	/** The tribe's Shaman can climb it (Row.TowerRangeBonus). */
+	UFUNCTION(BlueprintCallable) bool IsGuardTower() const { return IsComplete() && Row.TowerRangeBonus > 0.f; }
+	/** Who is up there: one unit at most; null when it is free. */
+	AShamanUnitBase* GetTowerOccupant() const;
+	void SetTowerOccupant(AShamanUnitBase* Unit);
+	/** The middle of its roof. */
+	FVector GetRoofLocation() const { return GetActorLocation() + GetActorUpVector() * GetSizedScale().Z * 100.f; }
 	/** Where a reborn Shaman appears (just beside the circle so it does not stand inside the mesh). */
 	UFUNCTION(BlueprintCallable) FVector GetRebirthLocation() const;
 
@@ -186,6 +194,8 @@ public:
 	// IShamanDamageReceiver
 	virtual bool IsAlive() const override { return Health > 0.f; }
 	virtual bool IsInvulnerable() const override;
+	/** Everybody inside or in line comes out (materials refunded) and runs from the building. */
+	void DriveOutOccupants(int32 SourceTribe, float PanicSeconds);
 
 protected:
 	virtual void BeginPlay() override;
@@ -200,11 +210,10 @@ protected:
 	UPROPERTY(VisibleInstanceOnly, Category="Construction") FConstructionState Construction;
 	UPROPERTY(VisibleInstanceOnly, Category="Construction") float Health = 0.f;
 	TArray<TWeakObjectPtr<UTribeMemberComponent>> Builders;
+	TWeakObjectPtr<AShamanUnitBase> TowerOccupant;
 	bool bRowResolved = false;
 
 	// Fire
-	/** Everybody inside or in line comes out (materials refunded) and runs from the building. */
-	void DriveOutOccupants(int32 SourceTribe, float PanicSeconds);
 	/** Turns the tick and the placeholder flames on or off to match IsBurning. */
 	void RefreshFire();
 	float BurnTimeLeft = 0.f;

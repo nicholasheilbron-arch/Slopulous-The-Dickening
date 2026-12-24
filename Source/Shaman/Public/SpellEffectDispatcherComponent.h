@@ -11,7 +11,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnSpellEffectResolved, const FSpel
 /**
  * Effect registry for non-projectile spells. Listens to the owner's USpellComponent::OnSpellCast (unchanged)
  * and routes FSpellRow.EffectId to the matching USpellEffect instance. Add next to USpellComponent on any caster
- * (player Shaman, enemy Shamans, Stone Head scripts). Ships with ConvertWildmen, Invisibility, MagicalShield, LandBridge, InsectSwarm (Swarm) and Lightning; later effects are added to Effects.
+ * (player Shaman, enemy Shamans, Stone Head scripts). Ships with ConvertWildmen, Invisibility, MagicalShield, LandBridge, InsectSwarm (Swarm), Lightning, Hypnotize and the rest of the spell list; later effects are added to Effects.
  * Binds at BeginPlay to the USpellComponent already on the actor; use one dispatcher per caster.
  */
 UCLASS(ClassGroup=(Shaman), meta=(BlueprintSpawnableComponent))
@@ -21,6 +21,8 @@ class SHAMAN_API USpellEffectDispatcherComponent : public UActorComponent
 public:
 	USpellEffectDispatcherComponent();
 
+	/** Everything an effect needs to know about a cast of SpellId at Target. */
+	static FSpellEffectContext MakeContext(AActor* Caster, USpellComponent* Spells, FName SpellId, const FVector& Target);
 	UPROPERTY(EditAnywhere, Instanced, BlueprintReadOnly, Category="Spell Effects") TArray<USpellEffect*> Effects;
 
 	/** Play the spell row's ImpactVFX / ImpactSound at the target for handled effects (optional assets). */

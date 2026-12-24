@@ -178,9 +178,22 @@ bool UTribeSubsystem::IsCircleVulnerable(int32 TribeId) const
 	return IsShamanless(TribeId);
 }
 
+int32 UTribeSubsystem::CountHypnotizedAway(int32 TribeId) const
+{
+	int32 N = 0;
+	for (int32 Id = 0; Id < GetNumTribes(); ++Id)
+		if (const UTribeComponent* Other = Id != TribeId ? GetTribeComponent(Id) : nullptr)
+			for (const UTribeMemberComponent* M : Other->GetFollowers())
+			{
+				const AShamanUnitBase* U = M ? Cast<AShamanUnitBase>(M->GetOwner()) : nullptr;
+				if (U && U->IsAlive() && U->GetHypnotizedFrom() == TribeId) ++N;
+			}
+	return N;
+}
+
 bool UTribeSubsystem::IsBeaten(const FTribeState& T) const
 {
-	return GetFollowerCount(T.TribeId) == 0 && (!T.Def.bPlayerControlled || !T.Circle.IsValid());
+	return GetFollowerCount(T.TribeId) + CountHypnotizedAway(T.TribeId) == 0 && (!T.Def.bPlayerControlled || !T.Circle.IsValid());
 }
 
 void UTribeSubsystem::StopWaiting(FTribeState& T)

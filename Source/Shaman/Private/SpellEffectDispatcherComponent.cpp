@@ -1,16 +1,35 @@
 #include "SpellEffectDispatcherComponent.h"
 #include "SpellEffect_ConvertUnits.h"
 #include "SpellEffect_ApplyStatus.h"
+#include "SpellEffect_Flatten.h"
+#include "SpellEffect_GhostArmy.h"
+#include "SpellEffect_Hypnotize.h"
 #include "SpellEffect_LandBridge.h"
+#include "SpellEffect_SpellActor.h"
 #include "SpellEffect_StatusArea.h"
 #include "SpellEffect_Strike.h"
+#include "SpellEffect_Teleport.h"
+#include "Spells/ShamanAngelOfDeath.h"
+#include "Spells/ShamanArmageddon.h"
+#include "Spells/ShamanStormSpells.h"
+#include "Spells/ShamanTerrainSpells.h"
 #include "SpellComponent.h"
 #include "SpellRow.h"
+#include "Terrain/ShamanSpace.h"
 #include "Engine/DataTable.h"
 #include "GameFramework/Actor.h"
 #include "Kismet/GameplayStatics.h"
 #include "Core/ShamanVisuals.h"
 #include "Sound/SoundBase.h"
+
+FVector FSpellEffectContext::GetLineEnd(float Length) const
+{
+	FVector2D Way = bHasToward ? FShamanSpace::GroundOffset(Caster, Target, Toward) : FVector2D::ZeroVector;
+	if (Way.Size() < MinDrag && Caster) Way = -FShamanSpace::GroundOffset(Caster, Target, Caster->GetActorLocation());
+	if (Way.Size() < 1.f && Caster) Way = FShamanSpace::GroundOffset(Caster, Target, Target + Caster->GetActorForwardVector() * 100.f);
+	Way = Way.GetSafeNormal();
+	return FShamanSpace::OffsetAlongGround(Caster, Target, (Way.IsZero() ? FVector2D(1.f, 0.f) : Way) * Length);
+}
 
 USpellEffectDispatcherComponent::USpellEffectDispatcherComponent()
 {
@@ -46,6 +65,28 @@ USpellEffectDispatcherComponent::USpellEffectDispatcherComponent()
 		Lightning->EffectId = TEXT("Lightning");
 		Effects.Add(Lightning);
 	}
+	Effects.Add(CreateDefaultSubobject<USpellEffect_Hypnotize>(TEXT("Hypnotize"))); // Phase 4: borrows enemy followers
+
+	// The rest of the spellbook. Spells that go on for a while are an actor each (AShamanSpellActor).
+	auto AddLasting = [this](FName Id, UClass* ActorClass)
+	{
+		USpellEffect_SpellActor* E = CreateDefaultSubobject<USpellEffect_SpellActor>(Id);
+		E->EffectId = Id;
+		E->ActorClass = ActorClass;
+		Effects.Add(E);
+	};
+	AddLasting(TEXT("Tornado"), AShamanTornado::StaticClass());
+	AddLasting(TEXT("Swamp"), AShamanSwamp::StaticClass());
+	AddLasting(TEXT("Erode"), AShamanErosion::StaticClass());
+	AddLasting(TEXT("Earthquake"), AShamanEarthquake::StaticClass());
+	AddLasting(TEXT("Firestorm"), AShamanFirestorm::StaticClass());
+	AddLasting(TEXT("Volcano"), AShamanVolcano::StaticClass());
+	AddLasting(TEXT("AngelOfDeath"), AShamanAngelOfDeath::StaticClass());
+	AddLasting(TEXT("Armageddon"), AShamanArmageddon::StaticClass());
+	Effects.Add(CreateDefaultSubobject<USpellEffect_Flatten>(TEXT("Flatten")));
+	Effects.Add(CreateDefaultSubobject<USpellEffect_Teleport>(TEXT("Teleport")));
+	Effects.Add(CreateDefaultSubobject<USpellEffect_GhostArmy>(TEXT("GhostArmy")));
+	AddStatus(TEXT("Bloodlust"), TEXT("State.Bloodlusted"), 1.f); // its numbers: FBloodlustTuning
 }
 
 void USpellEffectDispatcherComponent::BeginPlay()
@@ -68,18 +109,18 @@ USpellEffect* USpellEffectDispatcherComponent::FindEffect(FName EffectId) const
 	return nullptr;
 }
 
-void USpellEffectDispatcherComponent::HandleSpellCast(FName SpellId, FName EffectId, FVector Target, float Radius, float Duration)
+FSpellEffectContext USpellEffectDispatcherComponent::MakeContext(AActor* Caster, USpellComponent* Spells, FName SpellId, const FVector& Target)
 {
 	FSpellEffectContext Ctx;
-	Ctx.Caster = GetOwner();
-	Ctx.SpellComponent = BoundSpells;
+	Ctx.Caster = Caster;
+	Ctx.SpellComponent = Spells;
 	Ctx.SpellId = SpellId;
-	Ctx.EffectId = EffectId;
 	Ctx.Target = Target;
-	Ctx.Radius = Radius;
-	Ctx.Duration = Duration;
-	if (const FSpellRow* Row = BoundSpells ? BoundSpells->GetSpellRow(SpellId) : nullptr)
+	if (const FSpellRow* Row = Spells ? Spells->GetSpellRow(SpellId) : nullptr)
 	{
+		Ctx.EffectId = Row->EffectId;
+		Ctx.Radius = Row->Radius;
+		Ctx.Duration = Row->Duration;
 		Ctx.Damage = Row->Damage;
 		Ctx.Knockback = Row->Knockback;
 		Ctx.BuildingDamageMultiplier = Row->BuildingDamageMultiplier;
@@ -87,6 +128,20 @@ void USpellEffectDispatcherComponent::HandleSpellCast(FName SpellId, FName Effec
 		Ctx.TargetFilter = Row->TargetFilter;
 		Ctx.bFriendlyFire = Row->bFriendlyFire;
 	}
+	if (Spells && Spells->LineToward.IsSet())
+	{
+		Ctx.bHasToward = true;
+		Ctx.Toward = Spells->LineToward.GetValue();
+	}
+	return Ctx;
+}
+
+void USpellEffectDispatcherComponent::HandleSpellCast(FName SpellId, FName EffectId, FVector Target, float Radius, float Duration)
+{
+	FSpellEffectContext Ctx = MakeContext(GetOwner(), BoundSpells, SpellId, Target);
+	Ctx.EffectId = EffectId;
+	Ctx.Radius = Radius;
+	Ctx.Duration = Duration;
 	Dispatch(Ctx);
 }
 

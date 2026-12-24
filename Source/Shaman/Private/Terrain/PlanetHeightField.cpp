@@ -129,6 +129,7 @@ float FPlanetHeightField::ApplyEdits(const FVector& Dir, float Height, int32 Beg
 
 float FPlanetHeightField::GetHeight(const FVector& Dir) const
 {
+	if (HasGrid()) return GridHeightAt(Dir);
 	const uint64 R = EditRange.load(std::memory_order_acquire);
 	const float Base = GetBaseHeight(Dir);
 	return RangeEnd(R) > RangeBegin(R) ? ApplyEdits(Dir, Base, RangeBegin(R), RangeEnd(R)) : Base;
@@ -174,6 +175,17 @@ ETerrainMaterial FPlanetHeightField::GetMaterial(const FVector& Dir) const
 
 bool FPlanetHeightField::IsEdited(const FVector& Dir) const
 {
+	if (HasGrid())
+	{
+		int32 Face; float GI, GJ;
+		ToGrid(Dir, Face, GI, GJ);
+		const int32 I0 = FMath::Min(FMath::FloorToInt(GI), GridSide - 2), J0 = FMath::Min(FMath::FloorToInt(GJ), GridSide - 2);
+		for (int32 K = 0; K < 4; ++K)
+		{
+			const int32 Index = GridIndex(Face, I0 + (K & 1), J0 + (K >> 1));
+			if (FMath::Abs(Grid[Index] - GridBase[Index]) >= 0.01f) return true;
+		}
+	}
 	const uint64 R = EditRange.load(std::memory_order_acquire);
 	for (int32 I = RangeBegin(R); I < RangeEnd(R); ++I)
 		if (EditWeight(Edits[I], FVector::DotProduct(Dir, Edits[I].Dir)) > 0.f) return true;
@@ -182,12 +194,14 @@ bool FPlanetHeightField::IsEdited(const FVector& Dir) const
 
 float FPlanetHeightField::GetMinHeightBound() const
 {
+	if (HasGrid()) return GridMin - 1.f;
 	const float BaseMin = FMath::Min(-Settings.SeabedDepth - 60.f, 60.f - 0.35f * Settings.LandHeight) - 50.f;
 	return BaseMin - EditLowerBound.load(std::memory_order_acquire);
 }
 
 float FPlanetHeightField::GetMaxHeightBound() const
 {
+	if (HasGrid()) return GridMax + 1.f;
 	const float BaseMax = 60.f + 1.35f * Settings.LandHeight + Settings.MountainHeight + 50.f;
 	return BaseMax + EditRaiseBound.load(std::memory_order_acquire);
 }
@@ -236,6 +250,15 @@ int32 FPlanetHeightField::AddEdit(const FTerrainModification& Mod)
 	}
 
 	Edits[Slot] = E;
+	if (HasGrid() && Mod.Op != ETerrainOp::Paint)
+		EditGrid(E.Dir, E.OuterAngle, [&E](int32, const FVector& P, float H)
+		{
+			const float W = EditWeight(E, FVector::DotProduct(P, E.Dir));
+			if (E.Op == ETerrainOp::Raise) return H + E.Strength * W;
+			if (E.Op == ETerrainOp::Lower) return H - E.Strength * W;
+			return FMath::Lerp(H, E.TargetHeight, W * FMath::Clamp(E.Strength, 0.f, 1.f));
+		});
+	else if (HasGrid()) MarkDirty(E.Dir, E.OuterAngle); // colours only
 	EditRange.store(MakeRange(Begin, Slot + 1), std::memory_order_release); // publish after the element is fully written
 	return Slot - Begin;
 }
@@ -246,4 +269,140 @@ void FPlanetHeightField::ResetEdits(bool bReclaimStorage)
 	EditRange.store(bReclaimStorage ? 0ull : MakeRange(End, End), std::memory_order_release);
 	EditRaiseBound.store(0.f);
 	EditLowerBound.store(0.f);
+	if (HasGrid()) ResetGrid();
+}
+
+// ---- Height grid ---------------------------------------------------------------------------------------------------------
+
+namespace ShamanPlanetHFPrivate
+{
+	/** Cube faces: Out, and two axes with Along x Across = Out. */
+	struct FFace { FVector Out, Along, Across; };
+	static const FFace& Face(int32 I)
+	{
+		static const FFace Faces[6] = {
+			{ FVector(1, 0, 0), FVector(0, 1, 0), FVector(0, 0, 1) }, { FVector(-1, 0, 0), FVector(0, 0, 1), FVector(0, 1, 0) },
+			{ FVector(0, 1, 0), FVector(0, 0, 1), FVector(1, 0, 0) }, { FVector(0, -1, 0), FVector(1, 0, 0), FVector(0, 0, 1) },
+			{ FVector(0, 0, 1), FVector(1, 0, 0), FVector(0, 1, 0) }, { FVector(0, 0, -1), FVector(0, 1, 0), FVector(1, 0, 0) } };
+		return Faces[I];
+	}
+	static constexpr double QuarterTurn = 0.78539816339744831; // half a face, in radians
+}
+
+void FPlanetHeightField::EnableGrid(int32 CellsPerFace)
+{
+	const int32 PerSide = FMath::Max(1, (CellsPerFace + PatchCells / 2) / PatchCells);
+	const int32 Cells = PerSide * PatchCells;
+	GridSide = Cells + 1;
+	GridTan.SetNum(GridSide);
+	for (int32 I = 0; I < GridSide; ++I) // even angles, not even cube steps: cells are nearly the same size everywhere
+		GridTan[I] = I == 0 ? -1.0 : (I == Cells ? 1.0 : FMath::Tan((2.0 * I / Cells - 1.0) * SPHF::QuarterTurn));
+	Grid.SetNum(6 * GridSide * GridSide);
+	for (int32 Face = 0; Face < 6; ++Face)
+		for (int32 I = 0; I < GridSide; ++I)
+			for (int32 J = 0; J < GridSide; ++J) Grid[GridIndex(Face, I, J)] = GetBaseHeight(GridDirection(Face, I, J));
+	GridBase = Grid;
+
+	Patches.Reset();
+	for (int32 Face = 0; Face < 6; ++Face)
+		for (int32 A = 0; A < PerSide; ++A)
+			for (int32 B = 0; B < PerSide; ++B)
+			{
+				FPatch P;
+				P.Face = Face; P.I0 = A * PatchCells; P.J0 = B * PatchCells;
+				P.Dir = GridDirection(Face, P.I0 + PatchCells / 2, P.J0 + PatchCells / 2);
+				for (int32 K = 0; K < 4; ++K)
+				{
+					const FVector Corner = GridDirection(Face, P.I0 + (K & 1) * PatchCells, P.J0 + (K >> 1) * PatchCells);
+					P.Angle = FMath::Max(P.Angle, (float)FMath::Acos(FMath::Clamp((float)FVector::DotProduct(P.Dir, Corner), -1.f, 1.f)));
+				}
+				Patches.Add(P);
+			}
+	ResetGrid();
+}
+
+FVector FPlanetHeightField::GridDirection(int32 Face, int32 I, int32 J) const
+{
+	const SPHF::FFace& F = SPHF::Face(Face);
+	return (F.Out + F.Along * GridTan[I] + F.Across * GridTan[J]).GetSafeNormal();
+}
+
+void FPlanetHeightField::ToGrid(const FVector& Dir, int32& Face, float& GI, float& GJ) const
+{
+	const double X = FMath::Abs(Dir.X), Y = FMath::Abs(Dir.Y), Z = FMath::Abs(Dir.Z);
+	if (X >= Y && X >= Z) Face = Dir.X >= 0.f ? 0 : 1;
+	else if (Y >= Z) Face = Dir.Y >= 0.f ? 2 : 3;
+	else Face = Dir.Z >= 0.f ? 4 : 5;
+	const SPHF::FFace& F = SPHF::Face(Face);
+	const double D = FMath::Max((double)FVector::DotProduct(Dir, F.Out), 1e-9);
+	const double Half = 0.5 * (GridSide - 1);
+	GI = (float)FMath::Clamp((FMath::Atan2((double)FVector::DotProduct(Dir, F.Along), D) / SPHF::QuarterTurn + 1.0) * Half, 0.0, (double)(GridSide - 1));
+	GJ = (float)FMath::Clamp((FMath::Atan2((double)FVector::DotProduct(Dir, F.Across), D) / SPHF::QuarterTurn + 1.0) * Half, 0.0, (double)(GridSide - 1));
+}
+
+float FPlanetHeightField::GridHeightAt(const FVector& Dir) const
+{
+	int32 Face; float GI, GJ;
+	ToGrid(Dir, Face, GI, GJ);
+	const int32 I = FMath::Min(FMath::FloorToInt(GI), GridSide - 2), J = FMath::Min(FMath::FloorToInt(GJ), GridSide - 2);
+	const float U = GI - I, V = GJ - J;
+	const float H00 = Grid[GridIndex(Face, I, J)], H11 = Grid[GridIndex(Face, I + 1, J + 1)];
+	// The cell's two triangles share the 00-11 diagonal, as in the mesh.
+	if (U >= V) return H00 + (Grid[GridIndex(Face, I + 1, J)] - H00) * (U - V) + (H11 - H00) * V;
+	return H00 + (Grid[GridIndex(Face, I, J + 1)] - H00) * (V - U) + (H11 - H00) * U;
+}
+
+bool FPlanetHeightField::GetGridRange(int32 Face, const FVector& Dir, float Angle, int32& I0, int32& I1, int32& J0, int32& J1) const
+{
+	I0 = J0 = GridSide; I1 = J1 = -1;
+	const int32 PerFace = Patches.Num() / 6;
+	for (int32 K = Face * PerFace; K < (Face + 1) * PerFace; ++K)
+	{
+		const FPatch& P = Patches[K];
+		const float Between = FMath::Acos(FMath::Clamp((float)FVector::DotProduct(P.Dir, Dir), -1.f, 1.f));
+		if (Between > Angle + P.Angle + 1e-4f) continue;
+		I0 = FMath::Min(I0, P.I0); I1 = FMath::Max(I1, P.I0 + PatchCells);
+		J0 = FMath::Min(J0, P.J0); J1 = FMath::Max(J1, P.J0 + PatchCells);
+	}
+	return I1 >= I0;
+}
+
+void FPlanetHeightField::SetGridHeight(int32 Index, float Height)
+{
+	Grid[Index] = Height;
+	GridMin = FMath::Min(GridMin, Height);
+	GridMax = FMath::Max(GridMax, Height);
+}
+
+void FPlanetHeightField::MarkDirty(const FVector& Dir, float Angle)
+{
+	// A cell and a half further: the shading there looks at its neighbours' heights.
+	const float Reach = Angle + 3.f * (float)SPHF::QuarterTurn / FMath::Max(1, GridSide - 1);
+	for (int32 K = 0; K < Patches.Num(); ++K)
+		if (FMath::Acos(FMath::Clamp((float)FVector::DotProduct(Patches[K].Dir, Dir), -1.f, 1.f)) <= Reach + Patches[K].Angle) DirtyPatches.AddUnique(K);
+}
+
+void FPlanetHeightField::ResetGrid()
+{
+	Grid = GridBase;
+	GridMin = 1e9f; GridMax = -1e9f;
+	for (float H : Grid) { GridMin = FMath::Min(GridMin, H); GridMax = FMath::Max(GridMax, H); }
+	DirtyPatches.Reset();
+	for (int32 K = 0; K < Patches.Num(); ++K) DirtyPatches.Add(K);
+}
+
+void FPlanetHeightField::GetGridEdits(TArray<int32>& OutIndices, TArray<float>& OutHeights) const
+{
+	OutIndices.Reset();
+	OutHeights.Reset();
+	for (int32 I = 0; I < Grid.Num(); ++I)
+		if (FMath::Abs(Grid[I] - GridBase[I]) >= 0.01f) { OutIndices.Add(I); OutHeights.Add(Grid[I]); }
+}
+
+void FPlanetHeightField::SetGridEdits(const TArray<int32>& Indices, const TArray<float>& Heights)
+{
+	if (!HasGrid()) return;
+	ResetGrid();
+	for (int32 I = 0; I < Indices.Num() && I < Heights.Num(); ++I)
+		if (Indices[I] >= 0 && Indices[I] < Grid.Num() && FMath::IsFinite(Heights[I])) SetGridHeight(Indices[I], Heights[I]);
 }

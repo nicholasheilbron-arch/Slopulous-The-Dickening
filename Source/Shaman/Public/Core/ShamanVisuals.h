@@ -3,6 +3,7 @@
 
 class UStaticMesh;
 class UStaticMeshComponent;
+class UMaterialInterface;
 class UNiagaraSystem;
 class UNiagaraComponent;
 class USoundBase;
@@ -15,6 +16,8 @@ namespace ShamanVisuals
 	SHAMAN_API void ApplyMesh(UStaticMeshComponent* Comp, const TSoftObjectPtr<UStaticMesh>& Mesh, UStaticMesh* Fallback,
 		const FVector& Scale, const FLinearColor& Tint);
 	SHAMAN_API void SetTint(UStaticMeshComponent* Comp, const FLinearColor& Tint);
+	/** Stand-in material for generated ground and sea: lit, coloured by the vertices. */
+	SHAMAN_API UMaterialInterface* GetVertexColorMaterial();
 
 	/** The one place gameplay spawns one-shot VFX (F4): a Niagara system at Location, loaded from its soft pointer.
 	 *  Empty pointer, failed load or no world: nothing spawns, returns null. Spells never call FX APIs directly. */

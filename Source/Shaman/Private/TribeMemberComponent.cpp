@@ -57,7 +57,7 @@ bool UTribeMemberComponent::CanBeConvertedTo(int32 NewTribeId, EConversionKind K
 	{
 	case EConversionKind::Recruit: return IsWildman();   // Convert: Wildmen only, never another tribe's followers
 	case EConversionKind::Permanent: return IsFollower() && TribeId >= 0; // preaching (3.3): another tribe's follower
-	default: return false;                                // Hypnotize: a future milestone
+	default: return false;                                // Hypnotize borrows a unit: AShamanUnitBase::Hypnotize
 	}
 }
 

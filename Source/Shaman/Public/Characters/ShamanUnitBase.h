@@ -44,6 +44,10 @@ public:
 	/** Tribe at spawn (-1 = Wildman). Kept in sync with TribeMember; read GetTribeId() for the live value. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(ExposeOnSpawn=true)) int32 TribeId = -1; // ShamanTribe::Wild
 
+	/** Ghost Army: a copy that isn't real. Set before it finishes spawning; State.Illusion then says how long it lasts. */
+	UPROPERTY(BlueprintReadOnly) bool bIllusion = false;
+	bool IsIllusion() const { return bIllusion; }
+
 	const FUnitRow& GetRow() const { return Row; }
 	UFUNCTION(BlueprintCallable) bool IsShaman() const { return Row.Role == EUnitRole::Shaman; }
 	UFUNCTION(BlueprintCallable) bool CountsAsFollower() const { return Row.bCountsAsFollower; }
@@ -74,6 +78,22 @@ public:
 	void SetAttackOrder(AActor* Target);
 	/** What the AttackTarget order is about; null (and the unit holds where it stands) once it is destroyed or no longer an enemy. */
 	AActor* ResolveAttackTarget();
+
+	// ---- Guard towers ----
+	/** ManTower: go to one of the tribe's guard towers, climb it and stay up there until given another order. */
+	void SetTowerOrder(ABuildingActor* InTower);
+	/** Climbs one of the tribe's own guard towers: stands on its roof, can cast and throw but not walk. One unit fits; whoever
+	 *  is up there climbs down for the newcomer, except that a follower never replaces the Shaman. */
+	bool EnterTower(ABuildingActor* InTower);
+	/** Climbs down beside it. Does nothing when not up a tower. */
+	void LeaveTower();
+	ABuildingActor* GetTower() const;
+	/** Close enough to InTower to climb it. */
+	bool IsAtTower(const ABuildingActor* InTower) const;
+	/** How far this unit throws now: farther from up a tower. */
+	float GetRangedReach() const;
+	/** How much farther the tower lets this unit's spells and throws reach (0 = not up a tower). */
+	float GetTowerRangeBonus() const;
 	/**
 	 * Centre of the current guard order (false when the order is not a guard order or the Shaman to guard is dead).
 	 * A GuardTarget whose actor is gone (flag removed, building destroyed) becomes a GuardSpot at its last position.
@@ -133,6 +153,25 @@ public:
 	UFUNCTION(BlueprintCallable) bool IsShielded() const;
 	/** Ends invisibility (it attacked, preached, or a revealing effect hit it). True if it was invisible. */
 	UFUNCTION(BlueprintCallable) bool Reveal(FName Why);
+	/**
+	 * Hypnotize: an enemy follower fights for ByTribe for Seconds, then goes back. It keeps its unit type, stands where it is
+	 * and follows its new tribe's AI and orders. Cast by the tribe it came from, it frees the unit instead. A preacher's
+	 * conversion meanwhile is for good, either way. False: not possible (own unit, Shaman, Wildman, dead, inside a building).
+	 */
+	bool Hypnotize(int32 ByTribe, float Seconds);
+	UFUNCTION(BlueprintCallable) bool IsHypnotized() const;
+	/** Burns for Seconds at DamagePerSecond, or until it gets into water. */
+	void SetOnFire(AActor* Source, int32 SourceTribe, float Seconds, float DamagePerSecond);
+	UFUNCTION(BlueprintCallable) bool IsOnFire() const;
+	/** One slice of burning (Tick calls it). */
+	void AdvanceBurning(float Seconds);
+	UFUNCTION(BlueprintCallable) bool IsBloodlusted() const;
+	/** What its blows and fireballs are worth: Bloodlust more, illusions nothing. */
+	float GetOutgoingDamageMultiplier() const;
+	/** Seconds between attacks, times this. */
+	float GetAttackCooldownMultiplier() const;
+	/** The tribe a hypnotized unit goes back to; INDEX_NONE when it isn't hypnotized. */
+	UFUNCTION(BlueprintCallable) int32 GetHypnotizedFrom() const;
 	/** Swarm: panicking (State.Swarming). The AI drops its fight, task, preaching or listening and runs from FleeFrom. */
 	UFUNCTION(BlueprintCallable) bool IsPanicking() const;
 	/** Where to run from and how far that reaches (set by the area that panics it; not saved, the area sets it again).
@@ -161,6 +200,7 @@ public:
 	virtual void Interact(AActor* Interactor) override;
 	// IShamanDamageReceiver
 	virtual bool IsAlive() const override;
+	virtual bool IsInvulnerable() const override;
 	virtual float GetIncomingDamageMultiplier() const override;
 	// ISpellTarget: shielded units turn away directly targeted hostile spells
 	virtual bool IsImmuneToSpell(FName SpellId) const override;
@@ -191,9 +231,18 @@ protected:
 	AActor* FindMeleeTarget() const;
 	void UpdateWater(float DeltaSeconds);
 	UFUNCTION() void HandleStatusChanged(FGameplayTag Tag, bool bActive, FName Why);
+	/** Hypnosis over: back to the tribe it came from. */
+	void EndHypnosis(int32 HomeTribe);
 	/** Placeholder look of the statuses: own invisible units fade, other tribes' invisible units aren't drawn. */
 	void RefreshStatusLook();
+	/** Row numbers and tribe identity of an illusion: one hit point, no value to anybody. */
+	void MakeRowIllusory();
+	TWeakObjectPtr<AActor> FireSource; // who gets the credit; not saved
 
+	/** Keeps the unit on the roof, and notices when it no longer is there. */
+	void UpdateTower();
+	bool bOnTower = false;
+	TWeakObjectPtr<AActor> Tower; // an AActor pointer: the save system's reference type
 	FUnitRow Row;
 	EFollowerOrder Order = EFollowerOrder::Wander;
 	FVector OrderLocation = FVector::ZeroVector;
@@ -207,6 +256,7 @@ protected:
 	double LastMeleeTime = -1000.0;
 	float DrownTimer = 0.f;
 	FTransform PlaceholderRestTransform;
+	int32 HypnosisHome = INDEX_NONE; // follows the status, which is what is saved
 	bool bLoadedDead = false; // save restore: replay the death in PostLoadSaveState
 
 	// 3.3

@@ -51,8 +51,9 @@ public:
 	void ApplyDamage(float Damage, AActor* DamageCauser, AController* InstigatedBy, float Impact = -1.f);
 	/** Moves regeneration on by Seconds (the owning unit's Tick calls this). Heals only once DelayAfterDamage has passed. */
 	void AdvanceRegen(float Seconds, const FHealthRegenConfig& Config);
-	/** Instant death (drowning, swamp, out of world). */
-	UFUNCTION(BlueprintCallable) void Kill(AActor* Killer);
+	/** Instant death (drowning, swamp, out of world).
+	 *  Impact: how hard the body is thrown (below 0 = by the health it had left). */
+	UFUNCTION(BlueprintCallable) void Kill(AActor* Killer, float Impact = -1.f);
 
 	AActor* GetLastDamageCauser() const { return LastCauser.Get(); }
 	float GetLastDamage() const { return LastDamage; }

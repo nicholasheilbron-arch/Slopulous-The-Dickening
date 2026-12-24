@@ -23,8 +23,20 @@ struct SHAMAN_API FShamanSpace
 	static FVector HorizontalNormal(const UObject* Ctx, const FVector& Location, const FVector& V);
 	/** Upright actor rotation at Location facing Forward (yaw-only FRotator on flat worlds). */
 	static FRotator UprightRotation(const UObject* Ctx, const FVector& Location, const FVector& Forward);
-	/** Origin moved by a ground-plane offset (X/Y on flat worlds; tangent plane + re-projected to the same radius on planets). */
+	/** Origin moved by a ground-plane offset (X/Y on flat worlds; that far along the ground, at the same altitude, on planets). */
 	static FVector OffsetAlongGround(const UObject* Ctx, const FVector& Origin, const FVector2D& Offset);
+	/** The offset that OffsetAlongGround(Origin, offset) needs to end up over Where. */
+	static FVector2D GroundOffset(const UObject* Ctx, const FVector& Origin, const FVector& Where);
+	/** A planet's ground around a middle point, laid out flat: distances and directions from the middle are true. */
+	struct FTangentPlane
+	{
+		FTangentPlane(const FPlanetFrame& Frame, const FVector& Origin);
+		FVector2D OffsetOf(const FVector& Direction) const;
+		FVector DirectionOf(const FVector2D& Offset) const;
+	private:
+		FVector Fwd, Right, Up;
+		double Radius;
+	};
 	/** The ground surface under/over Location: planets ask the terrain query (ITerrainQuery), flat worlds trace
 	 *  straight down/up against world-static geometry. False when nothing is found (Out = Location). */
 	static bool ProjectToGround(const UObject* Ctx, const FVector& Location, FVector& OutGround);

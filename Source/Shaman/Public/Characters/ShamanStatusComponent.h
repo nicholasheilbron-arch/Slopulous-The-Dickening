@@ -12,6 +12,15 @@ namespace ShamanStatusTags
 	SHAMAN_API const FGameplayTag& Shielded();
 	/** Swarm panic: the unit drops what it is doing and flees the insects. */
 	SHAMAN_API const FGameplayTag& Swarming();
+	/** Fights for another tribe for a while. Magnitude = the tribe it goes back to. */
+	SHAMAN_API const FGameplayTag& Hypnotized();
+	/** Burning: Magnitude damage per second until it wears off or the unit gets into water. */
+	SHAMAN_API const FGameplayTag& OnFire();
+	SHAMAN_API const FGameplayTag& Bloodlusted();
+	/** Ghost Army: not real, and gone when this ends. */
+	SHAMAN_API const FGameplayTag& Illusion();
+	/** Nothing gets through (the Shamans of Armageddon). */
+	SHAMAN_API const FGameplayTag& Protected();
 }
 
 /** Tuning shared by every status (UShamanGameData::Status). Per-spell values live on the spell's effect. */

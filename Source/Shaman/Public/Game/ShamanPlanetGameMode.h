@@ -2,6 +2,7 @@
 #include "CoreMinimal.h"
 #include "Game/ShamanGameMode.h"
 #include "Terrain/TerrainTypes.h"
+#include "Tribes/TribeEconomy.h"
 #include "ShamanPlanetGameMode.generated.h"
 
 class UShamanTerrainBackend;
@@ -11,9 +12,9 @@ class APlanetWaterActor;
 
 /**
  * Spherical-terrain spike game mode (milestone: UE4 spherical terrain foundation).
- * Builds a seeded planet through UShamanTerrainSubsystem (Voxel Plugin backend by default, analytic fallback),
- * then places the player Shaman, a Reincarnation Circle (protected terrain region), a Brave that follows the
- * Shaman, a few Wildmen (Convert test) and a normal-aligned surface object on a land site.
+ * Builds a seeded planet through UShamanTerrainSubsystem (UCubeSphereTerrainBackend by default),
+ * then places the player Shaman with a Reincarnation Circle (protected terrain region) and Braves, a passive enemy tribe
+ * with the same some way off, a few Wildmen (Convert test) and a normal-aligned surface object on a land site.
  *
  * Use: World Settings > GameMode Override = ShamanPlanetGameMode, or open a map with
  *      ?game=/Script/Shaman.ShamanPlanetGameMode   (options: ?Seed=123  ?TerrainBackend=Analytic)
@@ -28,10 +29,22 @@ public:
 	AShamanPlanetGameMode();
 
 	UPROPERTY(EditDefaultsOnly, Config, Category="Planet") FPlanetSettings Planet;
-	/** Backend class (soft, so Shaman does not depend on the ShamanVoxel module). Falls back to the analytic backend. */
+	/** Backend class. Falls back to the analytic backend (no visible ground, no terrain spells). */
 	UPROPERTY(EditDefaultsOnly, Config, Category="Planet") FSoftClassPath TerrainBackendClass;
 	UPROPERTY(EditDefaultsOnly, Category="Planet") float CircleProtectRadius = 700.f;
 	UPROPERTY(EditDefaultsOnly, Category="Planet") int32 NumWildmen = 4;
+	/** Braves each tribe starts with. */
+	UPROPERTY(EditDefaultsOnly, Category="Sandbox") int32 NumBraves = 6;
+	/** An enemy tribe (Shaman, circle, Braves) this far from the start, where there is land. */
+	UPROPERTY(EditDefaultsOnly, Category="Sandbox") bool bEnemyTribe = true;
+	UPROPERTY(EditDefaultsOnly, Category="Sandbox") float EnemyDistance = 7000.f;
+	/** The enemy never fights, casts, raids or builds. Console: ShamanEnemyPassive 0 wakes it up. */
+	UPROPERTY(EditDefaultsOnly, Category="Sandbox") bool bEnemyPassive = true;
+	/** The player starts with every working spell, fully charged. */
+	UPROPERTY(EditDefaultsOnly, Category="Sandbox") bool bAllSpells = true;
+	UPROPERTY(EditDefaultsOnly, Category="Sandbox") int32 SuperSpellCharges = 3;
+	/** Added to the player's stockpile: this map has nothing to gather. */
+	UPROPERTY(EditDefaultsOnly, Category="Sandbox") FResourceCost StartingResources = FResourceCost(60, 40, 20, 60);
 	/** Spawn a directional + sky light when the level has no lights (empty test maps). */
 	UPROPERTY(EditDefaultsOnly, Category="Planet") bool bSpawnLightsIfMissing = true;
 
@@ -39,8 +52,8 @@ public:
 	virtual void StartPlay() override;
 	virtual void RestartPlayer(AController* NewPlayer) override;
 	virtual void Tick(float DeltaSeconds) override;
-	/** Planet saves need the terrain edit log in the save; not part of F2. */
-	virtual bool SupportsSaveGame(FString& OutWhy) const override { OutWhy = TEXT("planet maps can't be saved yet (terrain edits are not in the save format)"); return false; }
+	/** The world again on another planet (loading a save). */
+	void RegeneratePlanet(const FPlanetSettings& Settings);
 
 	UFUNCTION(Exec) void ShamanTerrainRaise(float Radius, float Strength);
 	UFUNCTION(Exec) void ShamanTerrainLower(float Radius, float Strength);
@@ -51,6 +64,9 @@ public:
 	UFUNCTION(Exec) void ShamanTerrainBenchmark(int32 Count);
 	UFUNCTION(Exec) void ShamanSpawnStress(int32 Count);
 	UFUNCTION(Exec) void ShamanTerrainProbe();
+	UFUNCTION(Exec) void ShamanEnemyPassive(bool bPassive);
+	/** Every working spell, fully charged; super spells as temporary charges. */
+	void GiveAllSpells(AShamanCharacter* Shaman) const;
 
 	FVector GetStartDirection() const { return StartDir; }
 	FTransform GetPlayerSpawnTransform() const { return PlayerSpawn; }
@@ -65,6 +81,12 @@ protected:
 	FVector GroundAt(const FVector2D& OffsetFromStart, FVector* OutUp = nullptr) const;
 	FTransform UnitSpawnAt(const FVector2D& OffsetFromStart, float HalfHeight) const;
 	void SpawnPlanetContent();
+	ABuildingActor* SpawnCircle(int32 Tribe, const FVector2D& Offset);
+	/** Land around it, as near to EnemyDistance as it gets. */
+	bool FindEnemySite(FVector2D& OutOffset) const;
+	void SpawnEnemyTribe();
+	/** Orders and resources. After the units and tribes have begun play: that sets their defaults. */
+	void SetUpTribes();
 	void SpawnLightsIfMissing();
 	FVector GetEditTarget() const;
 	void ApplyDebugEdit(ETerrainOp Op, float Radius, float Strength, float TargetHeight);

@@ -1,0 +1,63 @@
+# SHAMAN: start here (next session)
+
+State on 2026-12-23, branch `ue5/port`, committed locally, not pushed. All 221 tests pass. Older handoffs that say "reimport the CSVs first" or "7 tests fail until the reimport" are out of date: the tables are loaded.
+
+## What the PM has decided
+- **Planets are the main mode.** Flat maps are ignored for now. Nothing ships flat-only.
+- **RTS mode is the main way to play** (mouse, third person). Design for it first; keep Shaman mode working.
+- No separate territory feature: tribes react to whoever comes near their units and buildings.
+- Commit only when asked. Don't push.
+
+## Try things out
+Map `Content/Maps/PlanetTest`. You start with all spells, 6 Braves and a stockpile; a harmless enemy tribe is about 70 m away. Console (`~`):
+
+| Command | Does |
+|---|---|
+| `ShamanFillSpellCharges` | refills every spell |
+| `ShamanGrantTempCharges Bloodlust 3` | super spell charges (also Armageddon, Teleport) |
+| `ShamanLockManaRegen max` / `min` / a number / `off` | fixes mana per minute |
+| `ShamanEnemyPassive 0` / `1` | wakes / calms the enemy tribe |
+| `ShamanGiveResources 50 50 50 50` | wood, stone, ore, food |
+| `ShamanTribeReport`, `ShamanEconomyReport`, `ShamanSpellDump`, `ShamanTerrainReport` | print the state to the log |
+| `ShamanSave <slot>`, `ShamanLoad <slot>` | save and load |
+
+Log: `Saved/Logs/Shaman.log` (editor session). A useful bug report says what you did, what you expected, what happened, and the seed (top right of the screen).
+
+## Waiting for the PM's check
+Steps are in each handoff. Newest first:
+1. `SHAMAN_RTS_Casting_Towers_Earthquake.md`: RTS casting, guard towers, range from height, Earthquake, the sandbox
+2. `SHAMAN_Planet_Land_Spells.md`
+3. `SHAMAN_Phase5_Remaining_Spells.md`, `SHAMAN_Phase4_4_Hypnotize.md`
+
+Open questions:
+- Earthquake: do the 2 s delay, 10 m range and 24 m length feel right?
+- Is 3% more range per metre of height right?
+- Towers: is one unit per tower right, and is it fine that Braves and Warriors gain nothing up there?
+
+## Not checked
+- `ShamanLockManaRegen` and `ShamanEnemyPassive` are covered by tests of what they do, but nobody has typed them in a running game.
+- The RTS help text at the top was split into four lines to fit; it is small at 1280x720.
+- The awake enemy tribe on a planet: only its passive state was watched there.
+
+## Known gaps
+- **Planets have no resource nodes, and units walk straight** at their goal: they stop at water and cliffs.
+- The enemy tribe's building, training and raids were built for flat maps. The code runs on planets but was never watched there.
+- The enemy Shaman only uses her starting spells and doesn't use towers.
+- Units walk through swamps and lava.
+- The far side of the planet is dark (one sun).
+- Consecrating new ground by prayer where no circle stood isn't built.
+- A Brave told to hold a position counts as on guard and won't build by itself. This is the rule, not a bug: right-click the site with it selected.
+
+## Recommended next slice: the whole game on planets
+Suggested order, each checked on `PlanetTest`:
+1. **Path-finding around water and cliffs** (`FShamanSurfaceNavigation::FindPath` in `Navigation/` walks straight today). Everything else depends on it.
+2. **Resource nodes on the planet**, so gathering, building and food work without the free stockpile.
+3. **The enemy settlement and raids** on a planet, with the passive flag off.
+
+Done when both tribes gather, build, train and raid on a planet without help. The PM hasn't approved this slice yet: ask first.
+
+## Tools
+- `Tools/run_tests.ps1`: all tests in two parallel halves.
+- `Tools/import_tables.py`: loads the CSVs into the data tables (editor closed).
+- To check the real map without the editor: write a temporary automation test with latent commands and run `UnrealEditor-Cmd.exe <project> /Game/Maps/PlanetTest -game -RenderOffscreen -windowed -ResX=1280 -ResY=720 -unattended -nosplash -NoSound -ExecCmds="Automation RunTests <Name>; Quit" -TestExit="Automation Test Queue Empty" -abslog=<file>`. `FScreenshotRequest::RequestScreenshot` gives pictures. Delete the test and rebuild afterwards.
+- Leave `.mcp.json` uncommitted.

@@ -5,6 +5,8 @@
 #include "SpellEffectDispatcherComponent.h"
 #include "Game/ShamanGameMode.h"
 #include "Tribes/TribeSubsystem.h"
+#include "Spells/ShamanSpellActor.h"
+#include "Core/ShamanTargetRules.h"
 #include "Tribes/ShamanPopulationSubsystem.h"
 #include "Tribes/ShamanRaidSubsystem.h"
 #include "TribeComponent.h"
@@ -54,6 +56,7 @@ static FString CastResultText(ESpellCastResult R)
 	case ESpellCastResult::NoCharges:      return TEXT("No charge ready (right-click the spell in RTS mode to charge it)");
 	case ESpellCastResult::OutOfRange:     return TEXT("Out of range");
 	case ESpellCastResult::UnknownSpell:   return TEXT("Spell not learned (or no spell data loaded)");
+	case ESpellCastResult::BadTarget:      return TEXT("That can't be cast there");
 	case ESpellCastResult::CasterDisabled: return TEXT("Cannot cast right now");
 	default: return FString();
 	}
@@ -103,7 +106,7 @@ void AShamanHUD::DrawHUD()
 		const bool bWasting = Sp->GetWastedPerSecond() > 0.f;
 		const bool bFlash = bWasting && FMath::Fmod((float)GetWorld()->GetRealTimeSeconds(), 0.8f) < 0.4f;
 		DrawBar(BX, BY, BW, BH, Sp->Mana / FMath::Max(1.f, Sp->MaxMana), bFlash ? FLinearColor(0.9f, 0.1f, 0.08f) : FLinearColor(0.15f, 0.35f, 0.95f),
-			FString::Printf(TEXT("Mana pool %.0f / %.0f      +%.1f / min"), Sp->Mana, Sp->MaxMana, Made.PerMinute));
+			FString::Printf(TEXT("Mana pool %.0f / %.0f      +%.1f / min%s"), Sp->Mana, Sp->MaxMana, Made.PerMinute, Sp->IsManaRegenLocked() ? TEXT(" LOCKED") : TEXT("")));
 		BY += BH + 6.f * UI;
 		const float ToSpells = Sp->GetChargeDrawPerSecond() * 60.f, ToTraining = Sp->GetTrainingPerSecond() * 60.f;
 		const FString Flow = bWasting
@@ -147,6 +150,22 @@ void AShamanHUD::DrawHUD()
 	if (!S->Spells->SpellTable)
 		DrawLine(TEXT("No spell data loaded: import Content/Data/Spells.csv as a DataTable (row type SpellRow)"), SW * 0.5f, SH - 120.f * UI, FLinearColor(1.f, 0.3f, 0.3f), 1.f * UI, true);
 
+	// Spells in progress that everybody can see.
+	{
+		float LineY = 142.f * UI;
+		for (TActorIterator<AShamanSpellActor> It(GetWorld()); It; ++It)
+		{
+			const FString Text = IsValid(*It) && !It->IsOver() ? It->GetHudText() : FString();
+			if (Text.IsEmpty()) continue;
+			DrawLine(Text, SW * 0.5f, LineY, FLinearColor(1.f, 0.55f, 0.2f), 1.1f * UI, true);
+			LineY += 26.f * UI;
+		}
+	}
+	if (!S->GetSpellToConfirm().IsNone())
+		if (const FSpellRow* Pending = S->Spells->GetSpellRow(S->GetSpellToConfirm()))
+			DrawLine(FString::Printf(TEXT("%s: this uses up its only charge. Click again to cast"), *Pending->DisplayName.ToString()),
+				SW * 0.5f, SH * 0.5f + 70.f * UI, FLinearColor(1.f, 0.85f, 0.2f), 1.3f * UI, true);
+
 	// Selected spell (bottom-centre).
 	const FName SpellId = S->GetSelectedSpellId();
 	if (const FSpellRow* Row = S->Spells->GetSpellRow(SpellId))
@@ -159,21 +178,28 @@ void AShamanHUD::DrawHUD()
 		const FString Cost = !bCharges ? FString::Printf(TEXT("%.0f mana"), Row->ManaCost)
 			: FString::Printf(TEXT("charges %d/%d%s"), S->Spells->GetStoredCharges(SpellId), S->Spells->GetMaxCharges(SpellId),
 				S->Spells->GetTemporaryCharges(SpellId) > 0 ? *FString::Printf(TEXT(" +%d temp"), S->Spells->GetTemporaryCharges(SpellId)) : TEXT(""));
-		FString Info = FString::Printf(TEXT("%s   range %.0f (%.0fm)   %s"), *Cost, Row->RangeRaw,
-			S->Spells->GetRangeUnits(SpellId) / 100.f, CD > 0.f ? *FString::Printf(TEXT("ready in %.1fs"), CD) : (bCharges && !bAffordable) ? TEXT("no charge ready") : TEXT("ready"));
+		const FString Range = Row->IsGlobal() ? FString(TEXT("anywhere")) : FString::Printf(TEXT("%.0f (%.0fm%s)"), Row->RangeRaw, S->Spells->GetRangeUnits(SpellId) / 100.f,
+			S->Spells->GetRangeMultiplier() > 1.005f ? *FString::Printf(TEXT(", +%.0f%% from height"), (S->Spells->GetRangeMultiplier() - 1.f) * 100.f) : TEXT(""));
+		FString Info = FString::Printf(TEXT("%s   range %s   %s"), *Cost, *Range, CD > 0.f ? *FString::Printf(TEXT("ready in %.1fs"), CD) : (bCharges && !bAffordable) ? TEXT("no charge ready") : TEXT("ready"));
 		if (Row->bFriendlyFire) Info += TEXT("   ! hits your followers too");
 		DrawLine(Info, SW * 0.5f, SH - 88.f * UI, FLinearColor::White, 0.85f * UI, true);
+		const AShamanPlayerController* Commander = bRTS ? Cast<AShamanPlayerController>(PlayerOwner) : nullptr;
+		if (S->GetLineLength(SpellId) > 0.f && (!bRTS || (Commander && Commander->IsCastingSpell())))
+			DrawLine(S->IsAimingLine() ? TEXT("Drag it the way it should go and let go to cast   (right click: cancel)") : TEXT("Hold LMB where it starts, drag the way it should go, let go to cast"),
+				SW * 0.5f, SH * 0.5f + 70.f * UI, FLinearColor(1.f, 0.85f, 0.2f), 0.9f * UI, true);
 		if (!bRTS) // wheel / Q drive the camera in RTS mode
 			DrawLine(FString::Printf(TEXT("Spell %d / %d   (mouse wheel or Q to change)"), S->GetSelectedSpellIndex() + 1, S->Spells->KnownSpellIds.Num()),
 				SW * 0.5f, SH - 64.f * UI, FLinearColor(1, 1, 1, 0.6f), 0.75f * UI, true);
-		else // honest: the panel selects; casting from RTS mode (targeting) is not implemented yet
-			DrawLine(TEXT("Selected for casting in Shaman mode (Enter, then LMB). RTS-mode casting is not implemented yet."),
+		else
+			DrawLine(Commander && Commander->IsCastingSpell() ? TEXT("LMB casts it there   Shift+LMB: keep casting   RMB: put it away") : TEXT("Click a spell in the panel to cast it"),
 				SW * 0.5f, SH - 64.f * UI, FLinearColor(1, 1, 1, 0.6f), 0.75f * UI, true);
 	}
 	float Age = 0.f;
 	const ESpellCastResult Feedback = S->GetLastCastFeedback(Age);
 	if (Feedback != ESpellCastResult::Success && Age < 1.5f)
 		DrawLine(CastResultText(Feedback), SW * 0.5f, SH - 150.f * UI, FLinearColor(1.f, 0.35f, 0.3f), 1.f * UI, true);
+
+	DrawSpellTarget(S, bRTS ? Cast<AShamanPlayerController>(PlayerOwner) : nullptr);
 
 	// Crosshair and interaction prompt: direct Shaman control only.
 	if (!bRTS)
@@ -276,15 +302,20 @@ void AShamanHUD::DrawControlOverlay(const AShamanPlayerController* PC, float SW,
 	// Mode banner (top centre).
 	DrawLine(bRTS ? TEXT("RTS MODE") : TEXT("SHAMAN MODE"), SW * 0.5f, 10.f * UI,
 		bRTS ? FLinearColor(1.f, 0.85f, 0.25f) : FLinearColor(0.55f, 0.85f, 1.f), 1.4f * UI, true);
-	DrawLine(bRTS
-		? TEXT("Enter: Shaman mode   LMB: select / drag box (Shift adds)   RMB: move (on Shaman / flag / your building: guard it; your site or damaged building: build / repair; your training hut: Braves train; your house: Braves move in; an enemy building: destroy it; on a tree, stone, ore or bush: gather; on sacred ground: Braves pray for a circle)   Spell panel: LMB select, RMB charge   WASD: pan   Q/E or MMB drag: rotate   Wheel: zoom   F: focus   Home: Shaman   Backspace: clear")
-		: TEXT("Enter: RTS mode"), SW * 0.5f, 40.f * UI, FLinearColor(1.f, 1.f, 1.f, 0.65f), 0.7f * UI, true);
-	if (bRTS)
-		DrawLine(TEXT("B: build (B again: next)   G: guard Shaman   P: plant flag   Del: remove flag or site   C on a house: call residents out   Ctrl+RMB flags: patrol   Ctrl+Alt+RMB ground: patrol (double-click: guard spot)"),
-			SW * 0.5f, 56.f * UI, FLinearColor(1.f, 1.f, 1.f, 0.55f), 0.65f * UI, true);
+	if (!bRTS) DrawLine(TEXT("Enter: RTS mode"), SW * 0.5f, 40.f * UI, FLinearColor(1.f, 1.f, 1.f, 0.65f), 0.7f * UI, true);
+	else
+	{
+		const TCHAR* const Help[] = {
+			TEXT("LMB: select / drag box (Shift adds)   Space: select the Shaman (twice: go to her)   Backspace: clear   Spell panel: LMB cast, RMB charge   Enter: Shaman mode"),
+			TEXT("RMB: move   on Shaman, flag, own building: guard   guard tower: climb it   site, damaged building: build / repair   training hut: train   house: move in"),
+			TEXT("RMB on an enemy building: destroy it   tree, stone, ore, bush: gather   sacred ground: pray   Ctrl+RMB flags, Ctrl+Alt+RMB ground: patrol (double-click: guard spot)"),
+			TEXT("B: build (B again: next)   G: guard Shaman   P: flag   Del: remove flag or site   C on a house: call out   WASD: pan   Q/E or MMB drag: rotate   Wheel: zoom   F: focus   Home: Shaman") };
+		float Y = 38.f;
+		for (const TCHAR* Line : Help) { DrawLine(Line, SW * 0.5f, Y * UI, FLinearColor(1.f, 1.f, 1.f, 0.65f), 0.65f * UI, true); Y += 14.f; }
+	}
 	if (bRTS && PC->IsRouteOpen())
 		DrawLine(FString::Printf(TEXT("Patrol route: %d / %d points (release Ctrl to finish)"), PC->GetRoutePoints().Num(), PC->MaxPatrolPoints),
-			SW * 0.5f, 84.f * UI, Sel.PatrolColor, 0.85f * UI, true);
+			SW * 0.5f, 114.f * UI, Sel.PatrolColor, 0.85f * UI, true);
 
 	// Selection rings (shown in both modes; selection is kept across switches).
 	if (const UShamanSelectionComponent* Selection = PC->Selection)
@@ -292,7 +323,7 @@ void AShamanHUD::DrawControlOverlay(const AShamanPlayerController* PC, float SW,
 		const TArray<AShamanUnitBase*> Units = Selection->GetSelectedUnits();
 		for (const AShamanUnitBase* U : Units) DrawSelectionRing(U, Sel.RingRadiusScale, Sel.RingColor);
 		if (bRTS && Units.Num() > 0)
-			DrawLine(FString::Printf(TEXT("Selected: %d"), Units.Num()), SW * 0.5f, 70.f * UI, Sel.RingColor, 0.85f * UI, true);
+			DrawLine(FString::Printf(TEXT("Selected: %d"), Units.Num()), SW * 0.5f, 96.f * UI, Sel.RingColor, 0.85f * UI, true);
 		// What the selection is guarding / patrolling: each guard ring and patrol loop once.
 		if (bRTS) DrawOrderOverlay(Units, Sel);
 	}
@@ -598,7 +629,7 @@ void AShamanHUD::DrawSpellPanel(const AShamanCharacter* S, float SW, float SH, f
 		DrawLine(FString::Printf(TEXT("Mana %.0f / %.0f"), PanelModel.Mana, PanelModel.MaxMana), PanelRect.GetCenter().X, FootY,
 			FLinearColor(0.75f, 0.85f, 1.f), 0.58f * UI, true);
 	}
-	DrawLine(bRTS ? TEXT("LMB select   RMB charge on/off") : TEXT("Wheel / Q change   LMB cast"), PanelRect.GetCenter().X, FootY + 22.f * UI,
+	DrawLine(bRTS ? TEXT("LMB cast   RMB charge on/off") : TEXT("Wheel / Q change   LMB cast"), PanelRect.GetCenter().X, FootY + 22.f * UI,
 		FLinearColor(1.f, 1.f, 1.f, 0.55f), 0.55f * UI, true);
 	if (S->IsSpellChargeDataMissing())
 		DrawLine(TEXT("Spell charges off: reimport Content/Data/Spells.csv"), PanelRect.GetCenter().X, PanelRect.Max.Y + 4.f * UI,
@@ -632,6 +663,62 @@ void AShamanHUD::DrawGroundCircle(const FVector& Centre, float Radius, const FLi
 		Prev = P;
 		bPrev = bOk;
 	}
+}
+
+bool AShamanHUD::DrawGroundLine(const TArray<FVector>& Points, const FLinearColor& Color, float Thickness)
+{
+	const AShamanPlayerController* PC = Cast<AShamanPlayerController>(PlayerOwner);
+	FVector2D Prev = FVector2D::ZeroVector;
+	bool bPrev = false, bAny = false;
+	for (const FVector& At : Points)
+	{
+		FVector P = AShamanSpellActor::SurfaceAt(this, At);
+		P += FShamanSpace::GetUp(this, P) * 12.f;
+		FVector2D On = FVector2D::ZeroVector;
+		const bool bOk = (!PC || PC->IsOnVisibleSide(P)) && PlayerOwner->ProjectWorldLocationToScreen(P, On, false);
+		if (bOk && bPrev) { AHUD::DrawLine(Prev.X, Prev.Y, On.X, On.Y, Color, Thickness); bAny = true; }
+		Prev = On;
+		bPrev = bOk;
+	}
+	return bAny;
+}
+
+void AShamanHUD::DrawSpellTarget(const AShamanCharacter* S, const AShamanPlayerController* Commander)
+{
+	if (!PlayerOwner || !S->IsAlive() || (Commander && !Commander->IsCastingSpell())) return;
+	const FName Id = Commander ? Commander->GetArmedSpell() : S->GetSelectedSpellId();
+	const FSpellRow* Row = S->Spells->GetSpellRow(Id);
+	if (!Row) return;
+	auto Ring = [&](const FVector& Middle, float R, const FLinearColor& Color, float Thickness)
+	{
+		TArray<FVector> Points;
+		constexpr int32 N = 48;
+		for (int32 i = 0; i <= N; ++i) Points.Add(FShamanSpace::OffsetAlongGround(this, Middle, FVector2D(FMath::Cos(2.f * PI * i / N), FMath::Sin(2.f * PI * i / N)) * R));
+		DrawGroundLine(Points, Color, Thickness);
+	};
+	const FLinearColor Good(1.f, 0.55f, 0.1f, 0.95f), Bad(0.85f, 0.05f, 0.05f, 0.95f);
+	FVector Cursor = FVector::ZeroVector;
+	const bool bCursor = Commander ? Commander->GetCastCursor(Cursor) : S->IsAimingLine();
+	if (Commander)
+	{
+		// How far she reaches from where she stands: grows on high ground and up a tower.
+		if (!Row->IsGlobal() && Row->Targeting != ESpellTargeting::Self) Ring(S->GetActorLocation(), S->Spells->GetRangeUnits(Id), FLinearColor(0.35f, 0.75f, 1.f, 0.9f), 2.5f);
+		if (bCursor && !S->IsAimingLine())
+			Ring(Cursor, S->GetLineLength(Id) > 0.f ? 150.f : FMath::Clamp(Row->Radius, 60.f, 3000.f), S->Spells->CheckCast(Id, Cursor) == ESpellCastResult::Success ? Good : Bad, 2.5f);
+	}
+	else if (bCursor) Cursor = S->GetSpellAimPoint(Id);
+	FVector From, To;
+	bool bOk = false;
+	if (!bCursor || !S->GetLinePreview(Cursor, From, To, bOk)) return;
+	const FVector2D Way = FShamanSpace::GroundOffset(this, From, To);
+	const FVector2D Side = Way.GetSafeNormal().GetRotated(90.f) * UShamanGameData::Get(this)->SpellTuning.Earthquake.LavaHalfWidth;
+	TArray<FVector> Outline;
+	constexpr int32 Steps = 16;
+	for (int32 i = 0; i <= Steps; ++i) Outline.Add(FShamanSpace::OffsetAlongGround(this, From, Way * ((float)i / Steps) - Side));
+	for (int32 i = Steps; i >= 0; --i) Outline.Add(FShamanSpace::OffsetAlongGround(this, From, Way * ((float)i / Steps) + Side));
+	const FVector First = Outline[0];
+	Outline.Add(First);
+	DrawGroundLine(Outline, bOk ? Good : Bad, 3.f);
 }
 
 void AShamanHUD::DrawOrderOverlay(const TArray<AShamanUnitBase*>& Units, const FShamanSelectionSettings& Sel)
@@ -801,7 +888,7 @@ void AShamanHUD::DrawConstructionOverlay(const AShamanPlayerController* PC, floa
 			bOurs ? FLinearColor(0.4f, 1.f, 0.5f) : FLinearColor(1.f, 0.45f, 0.3f), FString());
 	}
 
-	// Phase 3: time left on Magical Shield (blue), Invisibility (pale) and Swarm panic (yellow) over every unit the player can see.
+	// Phase 3: time left on Magical Shield (blue), Invisibility (pale) Swarm panic (yellow) and Hypnotize (purple) over every unit the player can see.
 	for (TActorIterator<AShamanUnitBase> It(GetWorld()); It; ++It)
 	{
 		const AShamanUnitBase* U = *It;
@@ -821,7 +908,19 @@ void AShamanHUD::DrawConstructionOverlay(const AShamanPlayerController* PC, floa
 			DrawBar(S.X - 20.f * UI, Y, 40.f * UI, 4.f * UI, U->Status->GetTimeLeft01(ShamanStatusTags::Invisible()), FLinearColor(0.85f, 0.9f, 1.f), FString());
 			Y -= 6.f * UI;
 		}
+		if (U->IsBloodlusted())
+		{
+			DrawBar(S.X - 20.f * UI, Y, 40.f * UI, 4.f * UI, U->Status->GetTimeLeft01(ShamanStatusTags::Bloodlusted()), FLinearColor(0.9f, 0.05f, 0.05f), FString());
+			Y -= 6.f * UI;
+		}
+		if (U->IsIllusion() && U->GetTribeId() == ShamanTribe::Player) // an enemy's illusions give nothing away
+		{
+			DrawBar(S.X - 20.f * UI, Y, 40.f * UI, 4.f * UI, U->Status->GetTimeLeft01(ShamanStatusTags::Illusion()), FLinearColor(0.6f, 0.95f, 0.9f), FString());
+			Y -= 6.f * UI;
+		}
 		if (U->IsPanicking()) // Swarm
 			DrawBar(S.X - 20.f * UI, Y, 40.f * UI, 4.f * UI, U->Status->GetTimeLeft01(ShamanStatusTags::Swarming()), FLinearColor(0.95f, 0.8f, 0.1f), FString());
+		else if (U->IsHypnotized())
+			DrawBar(S.X - 20.f * UI, Y, 40.f * UI, 4.f * UI, U->Status->GetTimeLeft01(ShamanStatusTags::Hypnotized()), FLinearColor(0.75f, 0.25f, 0.95f), FString());
 	}
 }

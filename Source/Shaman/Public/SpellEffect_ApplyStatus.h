@@ -6,6 +6,7 @@
 #include "SpellEffect_ApplyStatus.generated.h"
 
 class UNiagaraSystem;
+class AShamanUnitBase;
 class USoundBase;
 
 /**
@@ -36,4 +37,8 @@ public:
 	FName StatusName;
 
 	virtual FSpellEffectResult Execute(const FSpellEffectContext& Context) override;
+
+protected:
+	/** Does it to one target. False if it can't take it. */
+	virtual bool ApplyTo(AShamanUnitBase* Unit, const FGameplayTag& Tag, float Duration, int32 CasterTribe) const;
 };

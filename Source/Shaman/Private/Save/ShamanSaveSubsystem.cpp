@@ -4,7 +4,9 @@
 #include "Save/ShamanSaveGame.h"
 #include "Core/ShamanLog.h"
 #include "Characters/ShamanUnitBase.h"
-#include "Game/ShamanGameMode.h"
+#include "Game/ShamanPlanetGameMode.h"
+#include "Terrain/ShamanTerrainBackend.h"
+#include "Terrain/ShamanTerrainSubsystem.h"
 #include "Tribes/TribeSubsystem.h"
 #include "Tribes/ShamanRaidSubsystem.h"
 #include "Engine/World.h"
@@ -99,7 +101,14 @@ UShamanSaveGame* UShamanSaveSubsystem::CaptureWorld(FString* OutError)
 		Save->bHasSeeds = GM->GetLayout().bValid;
 		Save->Seeds = GM->GetLayout().Seeds;
 	}
-	if (const AShamanTerrainActor* Terrain = AShamanTerrainActor::Find(W)) // spell-made terrain (Land Bridge)
+	const UShamanTerrainSubsystem* Planet = UShamanTerrainSubsystem::Get(W);
+	if (Planet && Planet->IsPlanetActive()) // the generated planet, plus what spells made of it
+	{
+		Save->bPlanet = true;
+		Save->Planet = Planet->GetPlanetSettings();
+		Planet->GetEditedHeights(Save->TerrainEditIndices, Save->TerrainEditHeights);
+	}
+	else if (const AShamanTerrainActor* Terrain = AShamanTerrainActor::Find(W))
 		Terrain->GetEditedHeights(Save->TerrainEditIndices, Save->TerrainEditHeights);
 
 	AActor* PlayerPawn = GetPlayerPawn();
@@ -177,6 +186,19 @@ bool UShamanSaveSubsystem::RestoreWorld(const UShamanSaveGame* Save, FString* Ou
 			GM->RegenerateWorldFromSeeds(Save->Seeds);
 			if (!(GM->GetLayout().Seeds == Save->Seeds)) return Fail(TEXT("the saved world could not be regenerated from its seeds"));
 		}
+	}
+	UShamanTerrainSubsystem* Planet = UShamanTerrainSubsystem::Get(W);
+	if (Save->bPlanet != (Planet && Planet->IsPlanetActive())) return Fail(Save->bPlanet ? TEXT("that game was saved on a planet") : TEXT("that game was saved on a flat map"));
+	if (Save->bPlanet)
+	{
+		if (!FPlanetSettings::StaticStruct()->CompareScriptStruct(&Planet->GetPlanetSettings(), &Save->Planet, PPF_None))
+		{
+			UE_LOG(LogShaman, Log, TEXT("[Save] Regenerating the saved planet (seed %d)."), Save->Planet.Seed);
+			if (AShamanPlanetGameMode* PlanetMode = Cast<AShamanPlanetGameMode>(GM)) PlanetMode->RegeneratePlanet(Save->Planet);
+			else Planet->InitializeTerrain(Planet->GetBackend()->GetClass(), Save->Planet);
+			if (!Planet->IsPlanetActive()) return Fail(TEXT("the saved planet could not be regenerated"));
+		}
+		Planet->SetEditedHeights(Save->TerrainEditIndices, Save->TerrainEditHeights);
 	}
 	// Terrain as saved: the generated heights plus the saved spell edits (an older save has none, so this also undoes this
 	// session's edits). Before any actor is placed back on it.

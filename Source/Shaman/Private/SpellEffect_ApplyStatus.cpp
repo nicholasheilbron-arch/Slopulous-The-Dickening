@@ -8,6 +8,11 @@
 #include "Core/ShamanLog.h"
 #include "Sound/SoundBase.h"
 
+bool USpellEffect_ApplyStatus::ApplyTo(AShamanUnitBase* Unit, const FGameplayTag& Tag, float Duration, int32 CasterTribe) const
+{
+	return Unit->Status->Apply(Tag, Duration, CasterTribe, Magnitude);
+}
+
 FSpellEffectResult USpellEffect_ApplyStatus::Execute(const FSpellEffectContext& Ctx)
 {
 	FSpellEffectResult Result;
@@ -31,7 +36,7 @@ FSpellEffectResult USpellEffect_ApplyStatus::Execute(const FSpellEffectContext& 
 		if (bFollowersOnly && !M->IsFollower()) continue;
 		if (!FShamanTargetRules::CanAffect(Ctx.Caster, U, TargetFilter, false)) continue;
 		++Result.Candidates;
-		if (!U->Status->Apply(Tag, Ctx.Duration, CasterTribe, Magnitude)) continue;
+		if (!ApplyTo(U, Tag, Ctx.Duration, CasterTribe)) continue;
 		++Result.Affected;
 		ShamanVisuals::SpawnFX(U, PerTargetVFX, U->GetActorLocation());
 		ShamanVisuals::PlaySound(U, PerTargetSound, U->GetActorLocation());

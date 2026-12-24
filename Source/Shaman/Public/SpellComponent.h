@@ -113,6 +113,9 @@ public:
 	UFUNCTION(BlueprintCallable) bool CastSpell(FName SpellId, FVector AimTarget);
 	/** Mana per second (tribe mana: sum of member rates / 60; otherwise the Phase 1 formula). */
 	UFUNCTION(BlueprintCallable) float GetManaRegen() const;
+	/** Testing: fixes the tribe's mana at this many per minute, whoever is alive or working; negative = no lock. Not saved. */
+	void SetManaRegenLock(float PerMinute) { ManaRegenLock = PerMinute; }
+	bool IsManaRegenLocked() const { return ManaRegenLock >= 0.f; }
 	/** Who makes the tribe's mana now (tribe mana only; empty otherwise). */
 	FTribeManaBreakdown GetManaBreakdown() const;
 	/** Phase 4.1, Shamans without the charge economy (enemy tribes): while a building has a trainee inside that needs mana,
@@ -126,7 +129,16 @@ public:
 	UFUNCTION(BlueprintCallable) void AddCharges(FName SpellId, int32 Charges);
 	/** Temporary charges (name kept from Phase 1). */
 	UFUNCTION(BlueprintCallable) int32 GetCharges(FName SpellId) const { const int32* C = SpellCharges.Find(SpellId); return C ? *C : 0; }
+	/** The spell's range from where the caster stands now: longer on high ground and up a guard tower. */
 	UFUNCTION(BlueprintCallable) float GetRangeUnits(FName SpellId) const;
+	/** 1 on low land; more on high ground (UShamanGameData::SpellRange) and up a guard tower. */
+	UFUNCTION(BlueprintCallable) float GetRangeMultiplier() const;
+	/** What range is measured by: the distance along the ground, so standing high never costs reach. */
+	float GetCastDistance(const FVector& Target) const;
+	/** Would casting there work right now? Spends nothing. */
+	ESpellCastResult CheckCast(FName SpellId, const FVector& AimTarget) const;
+	/** Spells cast along a line: where the player dragged to. Set around the CastSpell call. */
+	TOptional<FVector> LineToward;
 
 	// --- Added in Phase 1 completion (additive; CastSpell behaviour unchanged) ---
 	/** Pure rule check used by CastSpell, AI and tests. Check order matches the original CastSpell. */
@@ -192,6 +204,7 @@ public:
 
 private:
 	FTribeManaBreakdown ComputeTribeMana() const;
+	float ManaRegenLock = -1.f;
 	float ManaBonus = 1.f;
 	float ManaBonusLeft = 0.f;
 	void ChargeStep(float Step, float RegenPerSecond);

@@ -113,6 +113,22 @@ void AShamanUnitAIController::Think(AShamanUnitBase* U)
 	const float ThinkDt = LastThinkTime < 0.0 ? 0.f : (float)FMath::Clamp(Now - LastThinkTime, 0.0, 0.5);
 	LastThinkTime = Now;
 
+	const UTribeSubsystem* AllTribes = GetWorld()->GetSubsystem<UTribeSubsystem>();
+	const bool bPassive = AllTribes && AllTribes->IsTribePassive(U->GetTribeId());
+
+	// Up a guard tower: stays there and throws or preaches at whoever comes in range, until it is told something else or panics.
+	if (ABuildingActor* Post = U->GetTower())
+	{
+		if (!U->IsShaman() && (U->IsPanicking() || U->GetPreacher() || TaskExecutor.HasControl() || U->GetOrder() != EFollowerOrder::ManTower || U->GetOrderTarget() != Post)) U->LeaveTower();
+		else
+		{
+			Target = nullptr;
+			if (!bPassive && !U->UpdatePreaching(ThinkDt)) U->TryRangedAttack(nullptr);
+			if (U->TribeMember) U->TribeMember->SetActivity(EUnitSimState::Guarding);
+			return;
+		}
+	}
+
 	// Phase 3 Swarm: a panicking unit only runs (before anything else: it even stops listening to a preacher).
 	if (UpdatePanic(U, Now)) return;
 
@@ -133,6 +149,16 @@ void AShamanUnitAIController::Think(AShamanUnitBase* U)
 	{
 		Target = nullptr;
 		if (TaskExecutor.HasControl()) TaskExecutor.Update(Now);
+		return;
+	}
+
+	// A passive tribe (test maps) goes about its orders and never lifts a hand.
+	if (bPassive)
+	{
+		Target = nullptr;
+		U->StopPreaching();
+		if (TaskExecutor.HasControl()) TaskExecutor.Update(Now);
+		else FollowOrders(U);
 		return;
 	}
 
@@ -171,7 +197,7 @@ void AShamanUnitAIController::Think(AShamanUnitBase* U)
 		EUnitSimState Activity = EUnitSimState::Idle;
 		if (Target.IsValid() || bPreaching) Activity = EUnitSimState::Combat;
 		else if (U->GetOrder() == EFollowerOrder::FollowShaman) Activity = EUnitSimState::Following;
-		else if (U->GetOrder() == EFollowerOrder::HoldPosition || U->GetOrder() == EFollowerOrder::GuardHome || U->IsGuardOrder()) Activity = EUnitSimState::Guarding;
+		else if (U->GetOrder() == EFollowerOrder::HoldPosition || U->GetOrder() == EFollowerOrder::GuardHome || U->GetOrder() == EFollowerOrder::ManTower || U->IsGuardOrder()) Activity = EUnitSimState::Guarding;
 		else if (U->GetOrder() == EFollowerOrder::Patrol) Activity = EUnitSimState::Moving;
 		else if (U->GetOrder() == EFollowerOrder::AttackTarget)
 		{
@@ -351,6 +377,7 @@ void AShamanUnitAIController::UpdateTarget(AShamanUnitBase* U)
 	{
 		AActor* A = H.GetActor();
 		if (!A || !FShamanTargetRules::CanTarget(U, A, ESpellTargetFilter::EnemiesOnly, false)) continue;
+		if (const IShamanDamageReceiver* R = Cast<IShamanDamageReceiver>(A)) if (R->IsFlying() && !U->HasRangedAttack()) continue; // an Angel of Death
 		if (FShamanSpace::HorizontalDistance(this, A->GetActorLocation(), Anchor) > Leash) continue;
 		const float D = FVector::DistSquared(A->GetActorLocation(), U->GetActorLocation());
 		if (D < BestD) { BestD = D; Target = A; }
@@ -361,7 +388,7 @@ bool AShamanUnitAIController::TryCastAt(AShamanUnitBase* U, AActor* T)
 {
 	AShamanCharacter* S = Cast<AShamanCharacter>(U);
 	if (!S || !S->Spells) return false;
-	const float Dist = FVector::Dist(S->GetActorLocation(), T->GetActorLocation());
+	const float Dist = S->Spells->GetCastDistance(T->GetActorLocation());
 	// Same spell definitions as the player. Phase 1 AI: cast the first known spell that is in range and affordable.
 	for (const FName& Id : S->Spells->KnownSpellIds)
 	{
@@ -378,6 +405,9 @@ bool AShamanUnitAIController::TryCastAt(AShamanUnitBase* U, AActor* T)
 void AShamanUnitAIController::Engage(AShamanUnitBase* U, AActor* T)
 {
 	if (TryCastAt(U, T)) return;
+	// A unit up a guard tower can't be hit from the ground: melee units tear down the tower.
+	if (const AShamanUnitBase* Above = Cast<AShamanUnitBase>(T))
+		if (Above->GetTower() && !U->HasRangedAttack()) T = Above->GetTower();
 	const FUnitRow& Row = U->GetRow();
 	const float Dist = FShamanSpace::HorizontalDistance(this, U->GetActorLocation(), T->GetActorLocation());
 	const float Reach = U->GetMeleeReach(T);
@@ -491,6 +521,18 @@ void AShamanUnitAIController::FollowOrders(AShamanUnitBase* U)
 		const FVector Side = FVector::CrossProduct(FShamanSpace::GetUp(this, T->GetActorLocation()), Out);
 		const FVector Wall = T->GetActorLocation() + (Out + Side * FormationOffset.X * 0.6f).GetSafeNormal() * (B->GetFootprintRadius() + 110.f);
 		MoveToward(Wall, 60.f);
+		return;
+	}
+	case EFollowerOrder::ManTower:
+	{
+		ABuildingActor* Post = Cast<ABuildingActor>(U->GetOrderTarget());
+		if (!IsValid(Post) || !Post->IsGuardTower() || Post->GetTribeId() != U->GetTribeId() || (Post->GetTowerOccupant() && Post->GetTowerOccupant()->IsShaman()))
+		{
+			U->SetOrder(EFollowerOrder::HoldPosition, Here); // gone, or the Shaman took it
+			return;
+		}
+		if (U->IsAtTower(Post)) { StopMovement(); LastMoveGoal = FVector(FLT_MAX); U->EnterTower(Post); return; } // on fire: waits here
+		MoveToward(Post->GetActorLocation() + FShamanSpace::HorizontalDirection(this, Post->GetActorLocation(), Here) * (Post->GetFootprintRadius() + 80.f), 40.f);
 		return;
 	}
 	case EFollowerOrder::Wander:

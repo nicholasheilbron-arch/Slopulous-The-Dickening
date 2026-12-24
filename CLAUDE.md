@@ -2,6 +2,8 @@
 
 Single-player, third-person fantasy god-game, mechanically inspired by Populous: The Beginning. The full design spec is [Handoffs/Original Prompt to Claude.txt](Handoffs/Original%20Prompt%20to%20Claude.txt). It is the source of truth for design intent. PM decisions recorded below and in `Handoffs/` override it where they differ.
 
+**New session: read [Handoffs/SHAMAN_Next_Session.md](Handoffs/SHAMAN_Next_Session.md) first** (current state, open questions, next slice).
+
 **Central fantasy:** "I am a powerful Shaman personally exploring a living world while building and commanding my tribe." The Shaman is the star. The tribe supports the Shaman.
 
 ## Role and working agreement
@@ -20,7 +22,7 @@ Spells, units, buildings, tribes and hazards are each one shared system with dat
 - Ported from UE 4.27 in Dec 2026 (branch `ue5/port`). `C:\Shaman 4.27` is the untouched UE4 backup.
 - C++ for all authoritative rules. Blueprints only for asset assignment, animation, VFX, sound and tuning.
 - One runtime module, `Source/Shaman`, with system boundaries kept as folders (the spec allows this).
-- Data: DataTables imported from `Content/Data/*.csv` (Spells, Units, Buildings, Resources, Monuments) plus `UShamanGameData` (DA_ShamanGameData) for tuning. Tables are found by row type, so asset names are flexible. **After changing a CSV, the DataTable must be reimported in the editor**, or the tests that read production data fail.
+- Data: DataTables imported from `Content/Data/*.csv` (Spells, Units, Buildings, Resources, Monuments) plus `UShamanGameData` (DA_ShamanGameData) for tuning. Tables are found by row type, so asset names are flexible. **After changing a CSV, reload the DataTables** (editor closed: `Tools/import_tables.py`; or reimport in the editor), or the tests that read production data fail. Quote any CSV text that contains a comma: an unquoted one silently shifts the columns.
 - Gameplay Tags in `Config/DefaultGameplayTags.ini` (Damage, Faction, Spell, State, Target, Task, Unit).
 - Git LFS covers `.uasset/.umap/.fbx/.png/.wav/.psd`. Source text files use LF.
 - Saves: the F2 save system (`Source/Shaman/Public/Save`, `Handoffs/SHAMAN_F2_Save_System.md`). Every new stateful system implements `IShamanSaveable`.
@@ -51,6 +53,8 @@ Run automation tests headless (filter `Shaman.` for everything, or narrower, e.g
 ```powershell
 & "C:\Program Files\Epic Games\UE_5.9\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "C:\Shaman UE5\Shaman.uproject" -ExecCmds="Automation RunTests Shaman.; Quit" -unattended -nopause -nosplash -nullrhi -NoSound -TestExit="Automation Test Queue Empty" "-ReportExportPath=<dir>"
 ```
+Everything in two parallel halves: `& "C:\Shaman UE5\Tools\run_tests.ps1"`.
+
 Read results from `<dir>\index.json` (`succeeded`, `failed`, per-test `entries`). `Saved/Logs/Shaman.log` may be stale, so don't trust it for a headless run.
 
 Calling `Build.bat` from Git Bash breaks on the space in the path. Use PowerShell.
@@ -66,16 +70,21 @@ Calling `Build.bat` from Git Bash breaks on the space in the path. Use PowerShel
 
 ## PM decisions that differ from the original spec
 - **Mana:** a Populous-style tribe mana economy with spell charges (`Handoffs/SHAMAN_Mana_Economy.md`, `SHAMAN_SpellPanel_Charges.md`) refines the spec's regen formula. It is still follower-driven.
-- **Controls:** there is an RTS mode (Enter toggles it) with selection, move, guard and patrol flags, alongside third-person Shaman mode (`SHAMAN_RTS_*`). Keep Shaman mode first-class.
-- **Terrain:** a runtime procedural mesh instead of Landscape (Landscape can't be generated from a seed at runtime), plus a spherical planet mode where the height field is the source of truth (`SHAMAN_Spherical_Terrain_Handoff.md`). The UE4-only voxel render backend is parked; planet maps fall back to the analytic backend.
+- **Planets are the main mode.** Flat maps were for testing and are ignored for now. Every feature must work on planets and be tested there first; never ship something flat-only.
+- **Controls:** RTS mode (mouse, third person; Enter toggles it) is the main way to play. Design input and feedback for it first, and keep direct Shaman mode working (`SHAMAN_RTS_*`).
+- **Terrain:** a runtime procedural mesh instead of Landscape (Landscape can't be generated from a seed at runtime), plus a spherical planet mode where the height field is the source of truth (`SHAMAN_Spherical_Terrain_Handoff.md`). Planets are 600 m across and drawn by `UCubeSphereTerrainBackend`; the UE4-only voxel backend is parked. Land spells go through `FShamanGround`, which works on planets and flat maps.
 - **Monuments:** Vault of Knowledge, Stone Head, Obelisk, Gargoyle (see `HANDOFF.md`). Super spells use charges from Stone Heads.
 - **Blast = TAKA.** Spell range/mana keep the 0-100 reference scale; world units = RangeRaw x RangeUnitsPerPoint (default 50).
 - **Construction (3.2):** Braves carry materials from the stockpile, paid one bundle per trip; sites stall when short; cancelling refunds deliveries. Buildings go inside the build zone (circle and finished buildings), on dry, not-too-steep ground. The PM also wants new settlements (consecrate ground by prayer, or claim an enemy circle): not built yet.
 - **Training (3.3):** Braves are sent into a training building (RMB); one trainee inside, the rest queue. Cost is training mana (the training half of tribe mana) plus stockpile resources paid on entry, refunded if training stops. Warrior, Fire Warrior (ranged fireball) and Preacher (converts enemy followers permanently, keeping their unit type).
-- **Phase 3 spells:** done one spell at a time in the spec's order; part 1 is Invisibility + Magical Shield on the shared status system (`UShamanStatusComponent`). Both affect friendly followers only, never the Shaman. Durations are the spec's: Invisibility 20 s, Magical Shield 25 s. Part 2, Land Bridge, raises the real flat-map terrain (`AShamanTerrainActor` is editable; saves store changed heights); planet maps don't support it yet. Part 3, Swarm, is an insect cloud on a reusable lingering-area system (`AShamanStatusArea`); panicked enemy followers flee, and forget their task (PM decision: panic cancels tasks, it does not pause them; standing guard, patrol and follow orders stay).
+- **Phase 3 spells:** done one spell at a time in the spec's order; part 1 is Invisibility + Magical Shield on the shared status system (`UShamanStatusComponent`). Both affect friendly followers only, never the Shaman. Durations are the spec's: Invisibility 20 s, Magical Shield 25 s. Part 2, Land Bridge, raises the real flat-map terrain (`AShamanTerrainActor` is editable; saves store changed heights), and planets since `SHAMAN_Planet_Land_Spells.md`. Part 3, Swarm, is an insect cloud on a reusable lingering-area system (`AShamanStatusArea`); panicked enemy followers flee, and forget their task (PM decision: panic cancels tasks, it does not pause them; standing guard, patrol and follow orders stay).
 - **Swarm roams and stings:** the cloud alternates 2.5 s of random movement (new direction every 0.5 s) with 2.5 s of tracking a random enemy within 5 m of its edge (random movement if there is none). It does 1 damage/s to every enemy inside, Shamans included (they don't panic). It should kill any unit kept inside long enough, but charge time should make that hard in practice. No friendly fire for Swarm; most other attack spells keep it.
 - **Health regeneration:** every unit, Shamans and Wildmen included, heals 1% of max health per second, starting 5 s after its last damage (`HealthRegen` in `UShamanGameData`). The pause is what lets Swarm kill.
 - Tribe ids: player 0, enemy 1, Wildmen -1.
 
-## Status (Dec 2026)
-Phase 1 slice, Convert, Phase 2.1 tribe simulation, 2.2 Brave AI/tasks, RTS stages A/B, guard/patrol flags, spell panel with charges, tribe mana economy, Slice 3.1 gathering/stockpile, the UE5 foundation run (F2 save system, F3 Enhanced Input, F4 Niagara + deprecations; `Handoffs/SHAMAN_UE5_Foundation_Plan.md`), 3.2 Construction (`Handoffs/SHAMAN_Slice3_M3_2_Construction.md`), 3.3 Training (`Handoffs/SHAMAN_Slice3_M3_3_Training.md`) Phase 3 spells part 1, Invisibility + Magical Shield (`Handoffs/SHAMAN_Phase3_Spells_1_Invisibility_Shield.md`) part 2, Land Bridge (`Handoffs/SHAMAN_Phase3_Spells_2_Land_Bridge.md`) and **part 3, Swarm** (`Handoffs/SHAMAN_Phase3_Spells_3_Swarm.md`) are in. F2 to F4, 3.2, 3.3 and the spells await the PM editor check (F1, including the CSV reimport). Next: Lightning. Still open: new settlements, Phase 4 enemy building and training.
+## Status (Dec 23, 2026)
+In: the Phase 1 slice, tribe simulation, tasks, RTS controls, gathering, construction, training, population growth, the enemy settlement, raids, tribe defeat, the UE5 foundation (F2 to F4), all spells in the table, planets with editable ground, and RTS casting with guard towers. Each has a handoff in `Handoffs/`.
+
+`PlanetTest` is the sandbox: all spells, 6 Braves per tribe, a passive enemy tribe. The newest milestones await the PM's check in the editor.
+
+Recommended next, not approved yet: the whole game on planets (path-finding, resources, enemy settlement and raids). Details, open questions and known gaps: `Handoffs/SHAMAN_Next_Session.md`.

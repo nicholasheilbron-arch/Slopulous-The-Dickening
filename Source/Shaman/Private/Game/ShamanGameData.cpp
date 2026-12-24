@@ -58,6 +58,7 @@ UDataTable* UShamanGameData::FindTable(const TCHAR* DefaultPath, const UScriptSt
 	if (UDataTable* T = LoadObject<UDataTable>(nullptr, DefaultPath, nullptr, LOAD_NoWarn | LOAD_Quiet)) return T;
 	FAssetRegistryModule& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 	if (Registry.Get().IsLoadingAssets()) Registry.Get().SearchAllAssets(true); // e.g. automation right after editor start
+	else Registry.Get().ScanPathsSynchronous({ TEXT("/Game/Data") }); // started as a game (-game), nothing has been searched yet
 	TArray<FAssetData> Assets;
 	Registry.Get().GetAssetsByClass(UDataTable::StaticClass()->GetClassPathName(), Assets, true);
 	for (const FAssetData& A : Assets)

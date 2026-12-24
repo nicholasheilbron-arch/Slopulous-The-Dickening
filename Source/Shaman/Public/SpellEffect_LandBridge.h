@@ -11,7 +11,7 @@ class UNiagaraSystem;
  * so it crosses water dry. It only raises ground. Reincarnation Circles and every other building keep their ground.
  * Units, resource nodes and flags on the raised ground are lifted onto it. Collision, navigation, building
  * placement (dry ground) and drowning all follow the terrain itself, so they update with it.
- * Flat worlds: AShamanTerrainActor. Planets: not yet (the height field has no path edit): nothing happens.
+ * Works on whatever FShamanGround finds: a planet or a flat map.
  */
 UCLASS(meta=(DisplayName="Land Bridge"))
 class SHAMAN_API USpellEffect_LandBridge : public USpellEffect

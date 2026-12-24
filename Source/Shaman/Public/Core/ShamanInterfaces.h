@@ -36,6 +36,8 @@ class SHAMAN_API IShamanDamageReceiver
 public:
 	virtual bool IsAlive() const = 0;
 	virtual bool IsInvulnerable() const { return false; }
+	/** In the air: only something thrown or shot reaches it. */
+	virtual bool IsFlying() const { return false; }
 	/** Scales damage that arrives through TakeDamage (Magical Shield). Kill() and hazards that kill outright ignore it. */
 	virtual float GetIncomingDamageMultiplier() const { return 1.f; }
 };

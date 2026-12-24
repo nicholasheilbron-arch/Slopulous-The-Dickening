@@ -233,6 +233,49 @@ bool UShamanTerrainSubsystem::ReplayEditLog(const TArray<FTerrainModification>& 
 	return bAll;
 }
 
+bool UShamanTerrainSubsystem::HasEditableHeights() const { return Backend && Backend->HasEditableHeights(); }
+
+void UShamanTerrainSubsystem::NotifyChanged(const FTerrainChangeEvent& Event)
+{
+	TerrainChangedNative.Broadcast(Event);
+	OnTerrainChanged.Broadcast(Event);
+}
+
+int32 UShamanTerrainSubsystem::EditHeights(const FVector& Center, float Radius, TFunctionRef<float(int32, const FVector&, float)> NewHeight, FName Source)
+{
+	if (!HasEditableHeights() || Center.ContainsNaN() || !(Radius > 0.f)) return 0;
+	const double T0 = FPlatformTime::Seconds();
+	const int32 Changed = Backend->EditHeights(Center, Radius, NewHeight);
+	if (Changed == 0) return 0;
+	++Stats.EditsApplied;
+	Stats.LastApplyMs = (float)((FPlatformTime::Seconds() - T0) * 1000.0);
+	Stats.MaxApplyMs = FMath::Max(Stats.MaxApplyMs, Stats.LastApplyMs);
+	FTerrainChangeEvent Ev;
+	Ev.Center = QueryTerrain(Center).Location;
+	Ev.Radius = Radius;
+	Ev.Source = Source;
+	NotifyChanged(Ev);
+	return Changed;
+}
+
+void UShamanTerrainSubsystem::GetEditedHeights(TArray<int32>& OutIndices, TArray<float>& OutHeights) const
+{
+	OutIndices.Reset();
+	OutHeights.Reset();
+	if (Backend) Backend->GetEditedHeights(OutIndices, OutHeights);
+}
+
+void UShamanTerrainSubsystem::SetEditedHeights(const TArray<int32>& Indices, const TArray<float>& Heights)
+{
+	if (!HasEditableHeights()) return;
+	Backend->SetEditedHeights(Indices, Heights);
+	FTerrainChangeEvent Ev; // whole planet
+	Ev.Center = Frame.Center;
+	Ev.Radius = Frame.Radius * 2.f;
+	Ev.Source = TEXT("SetEditedHeights");
+	NotifyChanged(Ev);
+}
+
 bool UShamanTerrainSubsystem::IsUpdatePending() const
 {
 	return PendingUpdates.Num() > 0 || (Backend && Backend->IsUpdatePending());

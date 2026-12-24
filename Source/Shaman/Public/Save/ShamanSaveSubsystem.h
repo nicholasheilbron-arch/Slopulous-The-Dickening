@@ -24,7 +24,7 @@ class SHAMAN_API UShamanSaveSubsystem : public UWorldSubsystem
 	GENERATED_BODY()
 public:
 	/** Version 1: first format (F2). */
-	static constexpr int32 CurrentVersion = 9; // 2: building construction state and health (3.2); 3: trainee refund (3.3); 4: terrain edits (Land Bridge); 5: Swarm movement and damage, health regen delay; 6: building fires; 7: hunger, house size, materials, births and residents; 8: raids and the AttackTarget order; 9: sacred ground, population at the Shaman's death, mana bonus
+	static constexpr int32 CurrentVersion = 11; // 2: building construction state and health (3.2); 3: trainee refund (3.3); 4: terrain edits (Land Bridge); 5: Swarm movement and damage, health regen delay; 6: building fires; 7: hunger, house size, materials, births and residents; 8: raids and the AttackTarget order; 9: sacred ground, population at the Shaman's death, mana bonus; 10: planets; 11: guard towers, the fissure of an Earthquake
 	static const TCHAR* DefaultSlot;
 
 	static UShamanSaveSubsystem* Get(const UObject* WorldContext);

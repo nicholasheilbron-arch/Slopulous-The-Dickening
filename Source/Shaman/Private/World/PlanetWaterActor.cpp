@@ -1,5 +1,6 @@
 #include "World/PlanetWaterActor.h"
 #include "ProceduralMeshComponent.h"
+#include "Core/ShamanVisuals.h"
 #include "Materials/MaterialInterface.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -71,6 +72,6 @@ void APlanetWaterActor::Build(float SeaRadius, UMaterialInterface* Material, con
 	}
 	Mesh->CreateMeshSection_LinearColor(0, Verts, F, Normals, UVs, Colors, Tangents, /*bCreateCollision*/ false);
 	UMaterialInterface* Mat = Material ? Material
-		: LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineDebugMaterials/VertexColorMaterial.VertexColorMaterial"));
+		: ShamanVisuals::GetVertexColorMaterial();
 	if (Mat) Mesh->SetMaterial(0, Mat);
 }

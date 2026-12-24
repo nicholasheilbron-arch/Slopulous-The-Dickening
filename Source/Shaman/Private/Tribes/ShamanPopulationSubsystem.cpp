@@ -1,6 +1,7 @@
 #include "Tribes/ShamanPopulationSubsystem.h"
 #include "Tribes/ShamanSettlementAISubsystem.h"
 #include "Tribes/TribeSubsystem.h"
+#include "Spells/ShamanArmageddon.h"
 #include "Tribes/TribeTaskExecution.h"
 #include "TribeComponent.h"
 #include "TribeMemberComponent.h"
@@ -45,6 +46,7 @@ UShamanPopulationSubsystem* UShamanPopulationSubsystem::Get(const UObject* World
 void UShamanPopulationSubsystem::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+	if (AShamanArmageddon::IsBattleOn(this)) return; // everybody is in the arena
 	Advance(DeltaTime);
 }
 

@@ -62,6 +62,13 @@ public:
 	virtual void GetEditLog(TArray<FTerrainModification>& OutEdits) const override;
 	virtual bool ReplayEditLog(const TArray<FTerrainModification>& Edits) override;
 
+	/** Free-form edits for the terrain spells (UShamanTerrainBackend::EditHeights), with change events. The caller leaves
+	 *  protected ground alone (FShamanGround does). */
+	bool HasEditableHeights() const;
+	int32 EditHeights(const FVector& Center, float Radius, TFunctionRef<float(int32, const FVector&, float)> NewHeight, FName Source);
+	void GetEditedHeights(TArray<int32>& OutIndices, TArray<float>& OutHeights) const;
+	void SetEditedHeights(const TArray<int32>& Indices, const TArray<float>& Heights);
+
 	const TArray<FTerrainProtectedRegion>& GetProtectedRegions() const { return ProtectedRegions; }
 	bool IsUpdatePending() const;
 
@@ -94,6 +101,7 @@ public:
 	virtual UWorld* GetTickableGameObjectWorld() const override { return GetWorld(); }
 
 private:
+	void NotifyChanged(const FTerrainChangeEvent& Event);
 	struct FPendingUpdate { FTerrainChangeEvent Event; double RequestTime = 0.0; int32 FramesWaited = 0; };
 
 	UPROPERTY() UShamanTerrainBackend* Backend = nullptr;

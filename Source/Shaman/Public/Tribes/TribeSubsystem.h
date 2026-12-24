@@ -134,6 +134,9 @@ public:
 	/** The unit row for UnitId: a test override for this world first, then DT_Units. Null if neither has it. */
 	static const FUnitRow* FindUnitRow(const UObject* WorldContext, FName UnitId);
 	/** Tests: use Row for UnitId in this world instead of DT_Units (units spawned or retrained afterwards). */
+	/** A passive tribe never fights, casts, raids or builds: it takes whatever is done to it (test maps). Not saved: the game mode sets it. */
+	void SetTribePassive(int32 TribeId, bool bPassive) { if (bPassive) PassiveTribes.Add(TribeId); else PassiveTribes.Remove(TribeId); }
+	bool IsTribePassive(int32 TribeId) const { return PassiveTribes.Contains(TribeId); }
 	void SetUnitRowOverride(FName UnitId, const FUnitRow& Row) { UnitRowOverrides.Add(UnitId, Row); }
 
 private:
@@ -145,6 +148,8 @@ private:
 	void ResolveShamanDeath(int32 TribeId);
 	void AdvanceRebirth(int32 TribeId);
 	void StopWaiting(FTribeState& T);
+	/** Followers of the tribe that fight for another one just now (Hypnotize): they come back. */
+	int32 CountHypnotizedAway(int32 TribeId) const;
 	/** Shaman dead and nobody left to bring her back. */
 	bool IsBeaten(const FTribeState& T) const;
 	/** Keeps T.Circle on a standing circle, the present one if possible. */
@@ -158,4 +163,5 @@ private:
 	bool bLevelWon = false;
 	FReincarnationConfig Rebirth;
 	TMap<FName, FUnitRow> UnitRowOverrides;
+	TSet<int32> PassiveTribes;
 };

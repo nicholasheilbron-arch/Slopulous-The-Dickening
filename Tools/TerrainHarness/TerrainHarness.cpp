@@ -29,7 +29,7 @@ int main()
 	// 1. Frame basics
 	{
 		FPlanetFrame F(S.Center, S.Radius, S.SeaLevelOffset);
-		const FVector P = S.Center + FVector(0, 0, -25000.f); // "south pole": up must point -Z
+		const FVector P = S.Center + FVector(0, 0, -(S.Radius + 5000.f)); // "south pole": up must point -Z
 		CHECK((F.GetUp(P) - FVector(0, 0, -1)).Size() < 1e-5f, "up at south pole");
 		CHECK(std::fabs(F.GetAltitude(P) - 5000.f) < 0.01f, "altitude %f", F.GetAltitude(P));
 		FVector Fw, R, U; F.GetTangentBasis(P, FVector(1, 0, 0), Fw, R, U);
@@ -39,8 +39,8 @@ int main()
 		const float D = F.GetSurfaceDistance(S.Center + FVector(1, 0, 0), S.Center + FVector(0, 1, 0));
 		CHECK(std::fabs(D - S.Radius * PI * 0.5f) < 1.f, "quarter great circle %f", D);
 		// Small angles: two points on the same radial line are 0 apart (acos lost ~7 uu here in float).
-		const FVector Q = S.Center + FVector(0.31f, -0.52f, -0.79f).GetSafeNormal() * 20000.f;
-		const FVector Q2 = S.Center + (Q - S.Center).GetSafeNormal() * 20311.7f;
+		const FVector Q = S.Center + FVector(0.31f, -0.52f, -0.79f).GetSafeNormal() * S.Radius;
+		const FVector Q2 = S.Center + (Q - S.Center).GetSafeNormal() * (S.Radius + 311.7f);
 		CHECK(F.GetSurfaceDistance(Q, Q2) < 0.01f, "radial-only surface distance %f", F.GetSurfaceDistance(Q, Q2));
 		FVector QF, QR, QU; F.GetTangentBasis(Q, FVector(1, 0, 0), QF, QR, QU);
 		const float D3 = F.GetSurfaceDistance(Q, Q + QF * 3.f);
@@ -132,7 +132,7 @@ int main()
 		CHECK(Close >= 495, "radial hits on surface (%d)", Close);
 		// Tangent ray far above the planet misses
 		FTerrainRaycastHit H;
-		CHECK(!FPlanetTerrainQueries::Raycast(A, S.Center + FVector(-40000, 0, 30000), S.Center + FVector(40000, 0, 30000), H), "high ray misses");
+		CHECK(!FPlanetTerrainQueries::Raycast(A, S.Center + FVector(-60000, 0, S.Radius + 10000), S.Center + FVector(60000, 0, S.Radius + 10000), H), "high ray misses");
 		// Oblique ray through the planet hits on the near side
 		const FVector St = S.Center + FVector(-40000, 300, 200), En = S.Center + FVector(40000, 300, 200);
 		CHECK(FPlanetTerrainQueries::Raycast(A, St, En, H) && H.Location.X - S.Center.X < 0.f, "through-ray hits near side");

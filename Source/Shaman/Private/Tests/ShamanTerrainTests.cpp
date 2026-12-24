@@ -56,7 +56,6 @@ namespace ShamanTerrainTestsPrivate
 		FPlanetSettings S;
 		S.Seed = Seed;
 		S.Center = FVector(1000.f, -2000.f, 500.f); // deliberately not the origin
-		S.Radius = 20000.f;
 		return S;
 	}
 

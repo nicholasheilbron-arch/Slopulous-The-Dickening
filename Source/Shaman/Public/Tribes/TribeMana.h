@@ -51,6 +51,11 @@ struct SHAMAN_API FTribeManaRules
 	static float RateFor(ETribeManaActivity Activity, const FTribeManaConfig& Config);
 	/** Mana per minute of one tribe member. bIsTribeShaman: the tribe's own Shaman. Dead / unavailable members make none. */
 	static float RatePerMinute(bool bIsTribeShaman, EUnitRole Role, EUnitSimState State, bool bAlive, const FTribeManaConfig& Config);
+	/** The least a tribe with a living Shaman makes: the Shaman alone. */
+	static float MinPerMinute(const FTribeManaConfig& Config) { return Config.ShamanPerMinute; }
+	/** The Shaman and MaxTribeBraves working Braves. The game itself has no upper limit. */
+	static float MaxPerMinute(const FTribeManaConfig& Config) { return Config.ShamanPerMinute + MaxTribeBraves * Config.BraveWorkingPerMinute; }
+	static constexpr int32 MaxTribeBraves = 100;
 	/** Split one step's mana between the spell and training pipelines (Populous 50/50; 100% to whichever is the only
 	 *  one active; nothing to either when neither is). */
 	static void SplitPipelines(float Generated, bool bSpellsCharging, bool bTraining, float SpellShareWhileTraining,

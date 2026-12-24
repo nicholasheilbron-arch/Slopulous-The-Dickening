@@ -10,6 +10,7 @@
 void URagdollReactionComponent::ApplyHit(float Damage, FVector Direction)
 {
 	if (!Config || bRagdolling) return;
+	Damage *= HitScale;
 	const EHitTier Tier = Config->GetTier(Damage);
 	if (Tier == EHitTier::None) return;
 	OnHitReaction.Broadcast(Tier, Damage);

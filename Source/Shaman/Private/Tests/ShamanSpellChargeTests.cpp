@@ -746,6 +746,39 @@ bool FShamanManaTribeTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// The testing command: regeneration stays at the locked rate whatever the tribe does, until it is turned off.
+SHAMAN_CHARGE_TEST(FShamanManaLockTest, "Shaman.Spells.Mana.LockCommand")
+bool FShamanManaLockTest::RunTest(const FString& Parameters)
+{
+	using namespace ShamanSpellChargeTestsPrivate;
+	using namespace ShamanTribeTestsPrivate;
+	FTribeTestWorld W;
+	AShamanCharacter* S0 = W.SpawnUnit<AShamanCharacter>(W.Data->ShamanUnitId, 0, FVector(0.f, 0.f, 100.f));
+	AShamanUnitBase* Brave = W.SpawnUnit<AShamanUnitBase>(W.Data->BraveUnitId, 0, FVector(300.f, 400.f, 100.f));
+	USpellComponent* S = S0->Spells;
+	auto PerMinute = [S] { return S->GetManaRegen() * 60.f; };
+	const float Normal = PerMinute();
+	S0->ShamanLockManaRegen(TEXT("max"));
+	const float Max = FTribeManaRules::MaxPerMinute(S->ManaConfig);
+	TestEqual(TEXT("Maximum"), PerMinute(), Max, 0.1f);
+	Brave->TribeMember->SetActivity(EUnitSimState::Working);
+	S->GrantManaBonus(2.f, 60.f);
+	TestEqual(TEXT("Neither work nor a bonus changes it"), PerMinute(), Max, 0.1f);
+	S0->ShamanLockManaRegen(TEXT("min"));
+	TestEqual(TEXT("Minimum"), PerMinute(), FTribeManaRules::MinPerMinute(S->ManaConfig), 0.01f);
+	S0->ShamanLockManaRegen(TEXT("nonsense"));
+	TestTrue(TEXT("A typo changes nothing"), S->IsManaRegenLocked());
+	S0->ShamanLockManaRegen(TEXT("0"));
+	const float Pool = S->Mana;
+	S->AdvanceChargeEconomy(10.f);
+	TestTrue(TEXT("None at all"), PerMinute() == 0.f && S->Mana == Pool);
+	S0->ShamanLockManaRegen(TEXT("off"));
+	S->AdvanceManaBonus(100.f);
+	Brave->TribeMember->SetActivity(EUnitSimState::Idle);
+	TestEqual(TEXT("Back to normal"), PerMinute(), Normal, 0.01f);
+	return true;
+}
+
 // Spells share new mana 50/50 with training while units train; training alone takes it all.
 SHAMAN_CHARGE_TEST(FShamanManaTrainingSplitTest, "Shaman.Spells.Mana.TrainingSplit")
 bool FShamanManaTrainingSplitTest::RunTest(const FString& Parameters)

@@ -142,6 +142,28 @@ public:
 	/** RMB on an enemy building: the selected followers go and destroy it (the Shaman attacks for herself). 0 = it can't be harmed. */
 	int32 CommandPray(const TArray<AShamanUnitBase*>& Units, AShamanSacredGround* Ground);
 	int32 CommandAttack(const TArray<AShamanUnitBase*>& Units, ABuildingActor* Building);
+	/** RMB on one of the player's guard towers: one unit climbs it (the Shaman if she is selected, else the nearest); the other
+	 *  Braves repair it if it is damaged, and everybody else guards it. Returns how many got an order. */
+	int32 CommandManTower(const TArray<AShamanUnitBase*>& Units, ABuildingActor* InTower);
+	/** Space: only the Shaman is selected. Again within a moment: the camera goes to her too. */
+	void SelectShaman();
+
+	// ---- Casting in RTS mode ----------------------------------------------------------------------------------------------
+	// LMB on a ready spell in the panel arms it; LMB on the ground (or a unit) then casts it from where the Shaman stands.
+	// Shift keeps it armed for another cast. Spells cast along a line: press where it starts, drag, let go. RMB, Backspace or
+	// Esc puts it away.
+	bool ArmSpell(FName SpellId);
+	void DisarmSpell();
+	bool IsCastingSpell() const { return !ArmedSpell.IsNone(); }
+	FName GetArmedSpell() const { return ArmedSpell; }
+	/** LMB down with an armed spell, at this spot. True if a spell was cast (never for a line: that happens on release). */
+	bool PressSpell(const FVector& Where, bool bKeepArmed);
+	/** LMB up while dragging a line toward this spot. */
+	bool ReleaseSpell(const FVector& Where, bool bKeepArmed);
+	/** Where an armed spell would land now: the spot, or for spells aimed at units the unit, under the cursor. */
+	bool GetCastCursor(FVector& Out) const { Out = CastCursor; return bCastCursor; }
+	/** Planets: false for points on the far side of the globe from the camera (not visible, not pickable). */
+	bool IsOnVisibleSide(const FVector& WorldLocation) const;
 	/** Everybody who lives in House comes out, is selected and waits for orders. Returns how many. */
 	int32 CommandCallOut(ABuildingActor* House);
 	/** Cancels one of the player's sites (refunds delivered materials). */
@@ -157,8 +179,6 @@ protected:
 	void ApplyControlMode(bool bFirstTime, bool bFromPossess = false);
 	/** Returns true when a new camera was spawned (it then needs PlaceCameraAtStart). */
 	bool EnsureRTSCamera();
-	/** Planets: false for points on the far side of the globe from the camera (not visible, not pickable). */
-	bool IsOnVisibleSide(const FVector& WorldLocation) const;
 	void PlaceCameraAtStart();
 	void UpdateRTSInput(float DeltaTime);
 	/** Swaps the local player's mapping contexts to match Mode. */
@@ -212,6 +232,12 @@ protected:
 	EShamanControlMode Mode = EShamanControlMode::RTS;
 	bool bModeInitialized = false;
 	TArray<const UInputMappingContext*> ActiveContexts; // owned by the rooted UShamanInputConfig
+	bool FindCastPoint(FName SpellId, const FVector2D& ScreenPos, FVector& Out) const;
+	FName ArmedSpell;
+	FVector CastCursor = FVector::ZeroVector;
+	bool bCastCursor = false;
+	double LastSelectShamanTime = -10.0;
+	TWeakObjectPtr<ABuildingActor> ShamanTowerGoal; // she is on her way up there
 	bool bSelectPressed = false;
 	bool bDragging = false;
 	bool bOrbiting = false;

@@ -20,6 +20,36 @@ const FGameplayTag& ShamanStatusTags::Swarming()
 	return Tag;
 }
 
+const FGameplayTag& ShamanStatusTags::Hypnotized()
+{
+	static const FGameplayTag Tag = FGameplayTag::RequestGameplayTag(TEXT("State.Hypnotized"), false);
+	return Tag;
+}
+
+const FGameplayTag& ShamanStatusTags::OnFire()
+{
+	static const FGameplayTag Tag = FGameplayTag::RequestGameplayTag(TEXT("State.OnFire"), false);
+	return Tag;
+}
+
+const FGameplayTag& ShamanStatusTags::Bloodlusted()
+{
+	static const FGameplayTag Tag = FGameplayTag::RequestGameplayTag(TEXT("State.Bloodlusted"), false);
+	return Tag;
+}
+
+const FGameplayTag& ShamanStatusTags::Illusion()
+{
+	static const FGameplayTag Tag = FGameplayTag::RequestGameplayTag(TEXT("State.Illusion"), false);
+	return Tag;
+}
+
+const FGameplayTag& ShamanStatusTags::Protected()
+{
+	static const FGameplayTag Tag = FGameplayTag::RequestGameplayTag(TEXT("State.Protected"), false);
+	return Tag;
+}
+
 UShamanStatusComponent::UShamanStatusComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;

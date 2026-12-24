@@ -47,8 +47,18 @@ void ShamanVisuals::ApplyMesh(UStaticMeshComponent* Comp, const TSoftObjectPtr<U
 void ShamanVisuals::SetTint(UStaticMeshComponent* Comp, const FLinearColor& Tint)
 {
 	if (!Comp || Comp->GetNumMaterials() == 0) return;
-	if (UMaterialInstanceDynamic* MID = Comp->CreateAndSetMaterialInstanceDynamic(0))
+	// UE 5.9's basic shapes come with a material that has no colour to set: give those the one that has.
+	UMaterialInterface* Base = Comp->GetMaterial(0);
+	FLinearColor Unused;
+	if (!Base || (Base->GetPathName().StartsWith(TEXT("/Engine/")) && !Base->GetVectorParameterValue(FMaterialParameterInfo(TEXT("Color")), Unused)))
+		Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+	if (UMaterialInstanceDynamic* MID = Comp->CreateDynamicMaterialInstance(0, Base))
 		MID->SetVectorParameterValue(TEXT("Color"), Tint);
+}
+
+UMaterialInterface* ShamanVisuals::GetVertexColorMaterial()
+{
+	return LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineDebugMaterials/VertexColorMaterial.VertexColorMaterial"));
 }
 
 UNiagaraComponent* ShamanVisuals::SpawnFX(const UObject* WorldContext, const TSoftObjectPtr<UNiagaraSystem>& FX, const FVector& Location)

@@ -26,6 +26,14 @@ struct SHAMAN_API FSpellEffectContext
 	UPROPERTY(BlueprintReadOnly) bool bIgnites = false;
 	UPROPERTY(BlueprintReadOnly) ESpellTargetFilter TargetFilter = ESpellTargetFilter::AllUnits;
 	UPROPERTY(BlueprintReadOnly) bool bFriendlyFire = true;
+	/** Spells cast along a line (USpellEffect::GetLineLength): the player dragged from Target toward here. */
+	UPROPERTY(BlueprintReadOnly) bool bHasToward = false;
+	UPROPERTY(BlueprintReadOnly) FVector Toward = FVector::ZeroVector;
+
+	/** Where a line of this length from Target ends: toward the drag, or straight away from the caster without one. */
+	FVector GetLineEnd(float Length) const;
+	/** Drags shorter than this don't count as a direction. */
+	static constexpr float MinDrag = 100.f;
 };
 
 USTRUCT(BlueprintType)
@@ -51,7 +59,12 @@ public:
 	/** Must match FSpellRow::EffectId (e.g. ConvertWildmen). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Effect") FName EffectId;
 
+	/** Asked before a charge or mana is spent. Anything but Success refuses the cast and costs nothing. */
+	virtual ESpellCastResult CanCast(const FSpellEffectContext& Context) const { return ESpellCastResult::Success; }
 	virtual FSpellEffectResult Execute(const FSpellEffectContext& Context) { return FSpellEffectResult(); }
+	/** Above 0: cast by dragging. The press sets where it starts, the drag which way it goes, always this far. Only the start
+	 *  has to be in range. */
+	virtual float GetLineLength(const UObject* WorldContext) const { return 0.f; }
 	/** The player aims this spell at units: the crosshair picks the unit under it, not only the ground behind it. */
 	virtual bool AimsAtUnits() const { return false; }
 };

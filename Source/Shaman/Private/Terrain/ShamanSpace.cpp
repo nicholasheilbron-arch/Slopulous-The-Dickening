@@ -46,10 +46,34 @@ FVector FShamanSpace::OffsetAlongGround(const UObject* Ctx, const FVector& Origi
 {
 	FPlanetFrame F;
 	if (!GetPlanet(Ctx, F)) return Origin + FVector(Offset.X, Offset.Y, 0.f);
-	FVector Fwd, Right, Up;
-	F.GetTangentBasis(Origin, FVector(1.f, 0.f, 0.f), Fwd, Right, Up);
-	const float R = F.GetDistanceFromCenter(Origin);
-	return F.Center + ((Origin + Fwd * Offset.X + Right * Offset.Y) - F.Center).GetSafeNormal() * R;
+	return F.Center + FTangentPlane(F, Origin).DirectionOf(Offset) * F.GetDistanceFromCenter(Origin);
+}
+
+FVector2D FShamanSpace::GroundOffset(const UObject* Ctx, const FVector& Origin, const FVector& Where)
+{
+	FPlanetFrame F;
+	return GetPlanet(Ctx, F) ? FTangentPlane(F, Origin).OffsetOf(F.GetDirection(Where)) : FVector2D(Where - Origin);
+}
+
+FShamanSpace::FTangentPlane::FTangentPlane(const FPlanetFrame& Frame, const FVector& Origin) : Radius(Frame.Radius)
+{
+	Frame.GetTangentBasis(Origin, FVector(1.f, 0.f, 0.f), Fwd, Right, Up);
+}
+
+FVector2D FShamanSpace::FTangentPlane::OffsetOf(const FVector& Direction) const
+{
+	const double X = FVector::DotProduct(Direction, Fwd), Y = FVector::DotProduct(Direction, Right);
+	const double Side = FMath::Sqrt(X * X + Y * Y);
+	const double Scale = Side > 1e-12 ? FMath::Atan2(Side, FVector::DotProduct(Direction, Up)) * Radius / Side : Radius;
+	return FVector2D(X * Scale, Y * Scale);
+}
+
+FVector FShamanSpace::FTangentPlane::DirectionOf(const FVector2D& Offset) const
+{
+	const double Length = Offset.Size();
+	if (Length < 1e-6) return Up;
+	const double Angle = Length / Radius;
+	return Up * FMath::Cos(Angle) + (Fwd * Offset.X + Right * Offset.Y) * (FMath::Sin(Angle) / Length);
 }
 
 bool FShamanSpace::ProjectToGround(const UObject* Ctx, const FVector& Location, FVector& OutGround)

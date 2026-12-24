@@ -53,7 +53,7 @@ TArray<const UInputAction*> UShamanInputConfig::GetAllActions() const
 	return { ToggleMode, ToggleDebug,
 		Move, Look, LookRate, Jump, CastSpell, Melee, Interact, NextSpell, PrevSpell, RallyFollowers,
 		RTSSelect, RTSCommand, RTSGuardShaman, RTSPlaceFlag, RTSRemoveFlag, RTSBuild, RTSCallOut, RTSOrbit, RTSZoomIn, RTSZoomOut,
-		RTSFocusSelection, RTSFocusShaman, RTSClearSelection, RTSPan, RTSRotate };
+		RTSFocusSelection, RTSFocusShaman, RTSSelectShaman, RTSClearSelection, RTSPan, RTSRotate };
 }
 
 void UShamanInputConfig::Build()
@@ -142,6 +142,8 @@ void UShamanInputConfig::Build()
 	Map(RTSContext, RTSFocusSelection, EKeys::F);
 	RTSFocusShaman = MakeAction(this, TEXT("IA_RTS_FocusShaman"));
 	Map(RTSContext, RTSFocusShaman, EKeys::Home);
+	RTSSelectShaman = MakeAction(this, TEXT("IA_RTS_SelectShaman"));
+	Map(RTSContext, RTSSelectShaman, EKeys::SpaceBar); // not a legacy binding
 	RTSClearSelection = MakeAction(this, TEXT("IA_RTS_ClearSelection"));
 	Map(RTSContext, RTSClearSelection, EKeys::Escape);
 	Map(RTSContext, RTSClearSelection, EKeys::BackSpace);

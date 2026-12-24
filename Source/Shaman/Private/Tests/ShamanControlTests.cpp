@@ -15,6 +15,7 @@
 #include "TribeMemberComponent.h"
 #include "EngineUtils.h"
 #include "SpellEffectDispatcherComponent.h"
+#include "SpellEffect.h"
 #include "SpellRow.h"
 #include "Engine/DataTable.h"
 #include "UI/ShamanSpellPanel.h"
@@ -115,7 +116,7 @@ bool FShamanCameraRigTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Zoom out clamped to MaxDistance"), R.Distance, S.MaxDistance);
 
 	// Planet: pan a long way around the globe. Focus stays on the sphere, heading stays tangent, never flips.
-	const FPlanetFrame P(FVector(1000.f, -500.f, 200.f), 20000.f);
+	const FPlanetFrame P(FVector(1000.f, -500.f, 200.f), 30000.f);
 	FShamanRTSCameraRig G;
 	G.Focus = P.GetPointAt(FVector(0.3f, 0.2f, 1.f), 0.f);
 	G.Forward = FVector(1.f, 0.f, 0.f);
@@ -127,7 +128,7 @@ bool FShamanCameraRigTest::RunTest(const FString& Parameters)
 	{
 		G.Pan(&P, 100.f, (i % 7 == 0) ? 30.f : 0.f);
 		const FVector Up = P.GetUp(G.Focus);
-		bOnSphere &= FMath::IsNearlyEqual(P.GetDistanceFromCenter(G.Focus), 20000.f, 1.f);
+		bOnSphere &= FMath::IsNearlyEqual(P.GetDistanceFromCenter(G.Focus), 30000.f, 1.f);
 		bTangent &= FMath::Abs(FVector::DotProduct(G.Forward, Up)) < 1e-3f && FMath::IsNearlyEqual(G.Forward.Size(), 1.f, 1e-3f);
 		bNoFlip &= FVector::DotProduct(PrevForward, G.Forward) > 0.99f;
 		PrevForward = G.Forward;
@@ -328,6 +329,8 @@ bool FShamanSpellPanelTest::RunTest(const FString& Parameters)
 	const FSpellRow* Blast = Spells->GetSpellRow(TEXT("Blast"));
 	if (!TestNotNull(TEXT("Blast row"), Blast)) return false;
 	const FSpellRow BlastBefore = *Blast;
+	// Every spell has an effect now: take Volcano's away to have one that isn't implemented.
+	F.S0->EffectDispatcher->Effects.RemoveAll([](const USpellEffect* E) { return E && E->EffectId == TEXT("Volcano"); });
 	const float ManaBefore = Spells->Mana;
 	const int32 NumRows = Spells->SpellTable->GetRowNames().Num();
 	// Spell panel slice: "?" now means "can be learned on this map" (was: any implemented spell). This test world has no
@@ -343,7 +346,7 @@ bool FShamanSpellPanelTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Blast shows its real name"), M.Slots[IB].DisplayName.ToString(), BlastBefore.DisplayName.ToString());
 	TestEqual(TEXT("Blast shows its real mana cost"), M.Slots[IB].ManaCost, BlastBefore.ManaCost);
 	TestTrue(TEXT("Convert is discoverable (\"?\"), not selected"), M.Slots[IC].State == EShamanSpellSlotState::Discoverable && !M.Slots[IC].bSelected);
-	TestEqual(TEXT("Unknown spells without an effect are not shown"), M.FindSlot(TEXT("Hypnotize")), (int32)INDEX_NONE);
+	TestEqual(TEXT("Unknown spells without an effect are not shown"), M.FindSlot(TEXT("Volcano")), (int32)INDEX_NONE);
 	TestEqual(TEXT("Every table row is either shown or counted as not implemented"), M.Slots.Num() + M.NumHiddenUnimplemented, NumRows);
 	int32 NumAvailable = 0;
 	for (const FShamanSpellSlot& S : M.Slots) NumAvailable += S.State == EShamanSpellSlotState::Available ? 1 : 0;
@@ -369,10 +372,10 @@ bool FShamanSpellPanelTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Selecting never casts (mana unchanged)"), Spells->Mana, ManaBefore);
 	TestEqual(TEXT("Selecting never casts (no cooldown)"), Spells->GetCooldownRemaining(TEXT("Convert")), 0.f);
 
-	Spells->LearnSpell(TEXT("Hypnotize")); // console-learned, no effect handler yet
+	Spells->LearnSpell(TEXT("Volcano")); // console-learned, no effect handler yet
 	const int32 Before = FShamanSpellPanelModel::Build(Spells, F.S0->EffectDispatcher, NAME_None).Slots.Num();
 	M = FShamanSpellPanelModel::Build(Spells, F.S0->EffectDispatcher, NAME_None);
-	const int32 IS = M.FindSlot(TEXT("Hypnotize"));
+	const int32 IS = M.FindSlot(TEXT("Volcano"));
 	TestTrue(TEXT("A known but unimplemented spell is shown as not implemented"), IS != INDEX_NONE && M.Slots[IS].State == EShamanSpellSlotState::Unimplemented && !M.Slots[IS].bSelected);
 	TestEqual(TEXT("Rebuilding never duplicates slots"), M.Slots.Num(), Before);
 

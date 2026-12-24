@@ -29,6 +29,10 @@ public:
 
 private:
 	void DrawBar(float X, float Y, float W, float H, float Fraction, const FLinearColor& Color, const FString& Label);
+	/** A line laid over the ground (or the sea), hidden where the planet curves away. True if any of it is on screen. */
+	bool DrawGroundLine(const TArray<FVector>& Points, const FLinearColor& Color, float Thickness);
+	/** Where the armed spell reaches and lands. Commander: RTS mode (the mouse aims); null: the crosshair does. */
+	void DrawSpellTarget(const class AShamanCharacter* S, const class AShamanPlayerController* Commander);
 	void DrawLine(const FString& Text, float X, float Y, const FLinearColor& Color, float Scale = 1.f, bool bCentered = false);
 	/** RTS milestone: mode banner, selection rings, drag box. */
 	void DrawControlOverlay(const AShamanPlayerController* PC, float SW, float SH, float UI);

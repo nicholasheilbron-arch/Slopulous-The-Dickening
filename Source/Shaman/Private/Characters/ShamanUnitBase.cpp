@@ -9,6 +9,8 @@
 #include "Characters/ShamanUnitProjectile.h"
 #include "Characters/UnitAbilityRules.h"
 #include "Buildings/BuildingActor.h"
+#include "Spells/ShamanSpellActor.h"
+#include "World/ShamanGround.h"
 #include "RagdollReactionComponent.h"
 #include "HitReactionConfig.h"
 #include "Game/ShamanGameData.h"
@@ -76,6 +78,7 @@ void AShamanUnitBase::LoadRow()
 	if (const FUnitRow* R = UTribeSubsystem::FindUnitRow(this, UnitId)) // test override, else DT_Units
 	{
 		Row = *R;
+		if (bIllusion) MakeRowIllusory();
 		return;
 	}
 	if (ShamanLog::FirstTime(TEXT("UnitRow:") + UnitId.ToString()))
@@ -83,6 +86,17 @@ void AShamanUnitBase::LoadRow()
 	Row = FUnitRow();
 	if (UnitId == Data->ShamanUnitId) { Row.Role = EUnitRole::Shaman; Row.bCountsAsFollower = false; }
 	else if (UnitId == Data->WildmanUnitId) { Row.Role = EUnitRole::Wildman; Row.bCountsAsFollower = false; Row.bCanFight = false; }
+	if (bIllusion) MakeRowIllusory();
+}
+
+void AShamanUnitBase::MakeRowIllusory()
+{
+	Row.MaxHealth = 1.f;
+	Row.bCountsAsFollower = false;
+	Row.PopulationCost = 0;
+	Row.PreachRadius = 0.f;
+	Row.bIgnitesBuildings = false;
+	Row.CorpseLifetime = 0.2f; // no body stays
 }
 
 void AShamanUnitBase::ApplyIdentity()
@@ -104,7 +118,7 @@ void AShamanUnitBase::ApplyRowStats()
 {
 	GetCapsuleComponent()->SetCapsuleSize(Row.CapsuleRadius, Row.CapsuleHalfHeight);
 	GetMesh()->SetRelativeLocation(FVector(0.f, 0.f, -Row.CapsuleHalfHeight));
-	GetCharacterMovement()->MaxWalkSpeed = Row.WalkSpeed;
+	GetCharacterMovement()->MaxWalkSpeed = Row.WalkSpeed * (IsBloodlusted() ? UShamanGameData::Get(this)->SpellTuning.Bloodlust.MoveSpeed : 1.f);
 }
 
 int32 AShamanUnitBase::GetTribeId() const
@@ -203,6 +217,10 @@ void AShamanUnitBase::RefreshTint()
 		if (const FTribeDefinition* T = Data->GetTribe(Tribe)) Color = T->Color;
 	}
 	if (IsShaman()) Color = FMath::Lerp(Color, FLinearColor::White, 0.35f); // Shamans stay a lighter shade of their side
+	if (IsHypnotized()) Color = FMath::Lerp(Color, FLinearColor(0.75f, 0.2f, 0.95f), 0.5f); // placeholder: a purple cast
+	if (IsBloodlusted()) Color = FMath::Lerp(Color, FLinearColor(1.f, 0.f, 0.f), 0.45f);
+	if (IsOnFire()) Color = FMath::Lerp(Color, FLinearColor(1.f, 0.45f, 0.f), 0.7f);
+	if (bIllusion && Tribe == ShamanTribe::Player) Color = FMath::Lerp(Color, FLinearColor(0.6f, 1.f, 0.9f), 0.5f); // only its own side sees the trick
 	if (IsInvisible()) Color = FMath::Lerp(Color, FLinearColor(0.85f, 0.9f, 1.f), 0.65f); // placeholder: invisible units its own side sees look ghostly
 	ShamanVisuals::SetTint(PlaceholderBody, Color);
 }
@@ -277,6 +295,98 @@ void AShamanUnitBase::SetAttackOrder(AActor* Target)
 	ResolveAttackTarget();
 }
 
+// ---- Guard towers ----
+
+void AShamanUnitBase::SetTowerOrder(ABuildingActor* InTower)
+{
+	SetOrder(EFollowerOrder::ManTower, InTower ? InTower->GetActorLocation() : GetActorLocation());
+	OrderTarget = InTower;
+}
+
+ABuildingActor* AShamanUnitBase::GetTower() const { return bOnTower ? Cast<ABuildingActor>(Tower.Get()) : nullptr; }
+
+float AShamanUnitBase::GetTowerRangeBonus() const
+{
+	const ABuildingActor* B = GetTower();
+	return B && B->IsGuardTower() ? B->GetRow().TowerRangeBonus : 0.f;
+}
+
+bool AShamanUnitBase::IsAtTower(const ABuildingActor* InTower) const
+{
+	return InTower && FShamanSpace::HorizontalDistance(this, GetActorLocation(), InTower->GetActorLocation()) <= InTower->GetFootprintRadius() + 170.f;
+}
+
+bool AShamanUnitBase::EnterTower(ABuildingActor* InTower)
+{
+	if (!IsValid(InTower) || !InTower->IsGuardTower() || InTower->IsBurning() || InTower->GetTribeId() != GetTribeId()
+		|| !IsAlive() || IsRagdolling() || IsInsideBuilding() || IsIllusion()) return false;
+	if (GetTower() && GetTower() != InTower) LeaveTower();
+	if (AShamanUnitBase* Other = InTower->GetTowerOccupant())
+		if (Other != this)
+		{
+			if (Other->IsShaman()) return false;
+			Other->LeaveTower();
+			Other->SetOrder(EFollowerOrder::HoldPosition, Other->GetActorLocation());
+		}
+	Tower = InTower;
+	bOnTower = true;
+	InTower->SetTowerOccupant(this);
+	if (AController* C = GetController()) C->StopMovement();
+	GetCharacterMovement()->StopMovementImmediately();
+	GetCharacterMovement()->DisableMovement();
+	SetActorLocation(InTower->GetRoofLocation(), false, nullptr, ETeleportType::TeleportPhysics);
+	UpdateTower();
+	return true;
+}
+
+void AShamanUnitBase::UpdateTower()
+{
+	if (!bOnTower) return;
+	ABuildingActor* B = GetTower();
+	if (!IsValid(B) || B->IsPendingKillPending() || !B->IsGuardTower()) // it fell: so does the unit
+	{
+		bOnTower = false;
+		if (IsAlive() && !IsRagdolling()) GetCharacterMovement()->SetMovementMode(MOVE_Falling);
+		return;
+	}
+	if (!IsAlive() || IsRagdolling() || GetCharacterMovement()->MovementMode != MOVE_None) { bOnTower = false; return; } // dead or thrown off
+	const FVector Roof = B->GetRoofLocation();
+	const FVector Stand = Roof + FShamanSpace::GetUp(this, Roof) * (GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 2.f);
+	const FVector Here = GetActorLocation();
+	if (FShamanSpace::HorizontalDistance(this, Here, Roof) > B->GetFootprintRadius() + 200.f)
+	{
+		bOnTower = false; // taken elsewhere (Teleport, Armageddon)
+		GetCharacterMovement()->SetMovementMode(MOVE_Falling);
+		return;
+	}
+	if (B->IsBurning() || B->GetTribeId() != GetTribeId()) { LeaveTower(); return; }
+	if (!Here.Equals(Stand, 1.f)) SetActorLocation(Stand, false, nullptr, ETeleportType::TeleportPhysics);
+}
+
+void AShamanUnitBase::LeaveTower()
+{
+	const ABuildingActor* B = GetTower();
+	bOnTower = false;
+	if (!B) return;
+	// Beside it, the way the unit faces if there is dry, safe, level ground; otherwise the next best side.
+	const FVector Foot = B->GetActorLocation();
+	const FVector2D Facing = FShamanSpace::GroundOffset(this, Foot, Foot + GetActorForwardVector() * 100.f).GetSafeNormal();
+	const float Out = B->GetFootprintRadius() + 90.f;
+	const FShamanGround Ground(this);
+	FVector Best = FShamanSpace::OffsetAlongGround(this, Foot, Facing * Out);
+	for (int32 i = 0; i < 8; ++i)
+	{
+		const FVector Spot = FShamanSpace::OffsetAlongGround(this, Foot, Facing.GetRotated(i * 45.f) * Out);
+		if (Ground.IsEditable() && (Ground.HeightAt(Spot) < 0.f || FMath::Abs(Ground.HeightAt(Spot) - Ground.HeightAt(Foot)) > 150.f)) continue;
+		if (AShamanSpellActor::IsDeadlyGround(this, Spot)) continue;
+		Best = Spot;
+		break;
+	}
+	AShamanSpellActor::GroundAt(this, Best, Best);
+	SetActorLocation(Best + FShamanSpace::GetUp(this, Best) * (GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 3.f), false, nullptr, ETeleportType::TeleportPhysics);
+	GetCharacterMovement()->SetMovementMode(MOVE_Falling);
+}
+
 AActor* AShamanUnitBase::ResolveAttackTarget()
 {
 	if (Order != EFollowerOrder::AttackTarget) return nullptr;
@@ -336,6 +446,8 @@ void AShamanUnitBase::ChangeTribe(int32 NewTribeId)
 		ApplyRowStats();
 	}
 	Status->RemoveAll(TEXT("ChangedTribe"));
+	StopPreaching();
+	ListeningTo = nullptr;
 	TribeId = NewTribeId;
 	TribeMember->SetTribeId(NewTribeId); // tribe rosters update through UTribeRegistrySubsystem
 	const FTribeDefinition* T = UShamanGameData::Get(this)->GetTribe(TribeId);
@@ -355,7 +467,7 @@ float AShamanUnitBase::GetMeleeReach(const AActor* Target) const
 
 bool AShamanUnitBase::IsMeleeReady() const
 {
-	return IsAlive() && Row.bCanFight && !IsRagdolling() && GetWorld()->GetTimeSeconds() - LastMeleeTime >= Row.MeleeCooldown;
+	return IsAlive() && Row.bCanFight && !IsRagdolling() && GetWorld()->GetTimeSeconds() - LastMeleeTime >= Row.MeleeCooldown * GetAttackCooldownMultiplier();
 }
 
 AActor* AShamanUnitBase::FindMeleeTarget() const
@@ -411,7 +523,7 @@ bool AShamanUnitBase::TryAttackBuilding(ABuildingActor* Building)
 		LastMeleeTime = GetWorld()->GetTimeSeconds();
 		SetActorRotation(FShamanSpace::UprightRotation(this, GetActorLocation(), To));
 		OnMeleeAttack.Broadcast(Building);
-		Building->ApplyBuildingDamage(Row.BuildingDamage, this);
+		Building->ApplyBuildingDamage(Row.BuildingDamage * GetOutgoingDamageMultiplier(), this);
 	}
 	Reveal(TEXT("Attacked"));
 	return true;
@@ -431,14 +543,16 @@ bool AShamanUnitBase::TryMeleeAttack(AActor* Target)
 		return false;
 	}
 	if (!Target || !FShamanTargetRules::CanTarget(this, Target, ESpellTargetFilter::EnemiesOnly, false)) return false;
+	if (const IShamanDamageReceiver* R = Cast<IShamanDamageReceiver>(Target)) if (R->IsFlying()) return false; // out of arm's reach
 	const FVector To = Target->GetActorLocation() - GetActorLocation();
 	if (FShamanSpace::HorizontalDistance(this, GetActorLocation(), Target->GetActorLocation()) > GetMeleeReach(Target)) return false;
 
 	LastMeleeTime = GetWorld()->GetTimeSeconds();
 	SetActorRotation(FShamanSpace::UprightRotation(this, GetActorLocation(), To));
-	UGameplayStatics::ApplyDamage(Target, Row.MeleeDamage, GetController(), this, UDamageType::StaticClass());
+	const float Blow = Row.MeleeDamage * GetOutgoingDamageMultiplier();
+	UGameplayStatics::ApplyDamage(Target, Blow, GetController(), this, UDamageType::StaticClass());
 	if (URagdollReactionComponent* Rag = Target->FindComponentByClass<URagdollReactionComponent>())
-		Rag->ApplyHit(Row.MeleeDamage * Row.MeleeKnockback, To);
+		Rag->ApplyHit(Blow * Row.MeleeKnockback, To);
 	OnMeleeAttack.Broadcast(Target);
 	Reveal(TEXT("Attacked"));
 	if (ShamanDebug::IsEnabled())
@@ -452,14 +566,16 @@ bool AShamanUnitBase::TryMeleeAttack(AActor* Target)
 bool AShamanUnitBase::IsRangedReady() const
 {
 	return HasRangedAttack() && IsAlive() && !IsRagdolling() && !IsInsideBuilding()
-		&& GetWorld()->GetTimeSeconds() - LastRangedTime >= Row.RangedCooldown;
+		&& GetWorld()->GetTimeSeconds() - LastRangedTime >= Row.RangedCooldown * GetAttackCooldownMultiplier();
 }
+
+float AShamanUnitBase::GetRangedReach() const { return Row.RangedRange * (1.f + GetTowerRangeBonus()); }
 
 AActor* AShamanUnitBase::FindRangedTarget() const
 {
 	TArray<FOverlapResult> Hits;
 	GetWorld()->OverlapMultiByObjectType(Hits, GetActorLocation(), FQuat::Identity, FCollisionObjectQueryParams(ECC_Pawn),
-		FCollisionShape::MakeSphere(Row.RangedRange));
+		FCollisionShape::MakeSphere(GetRangedReach() + (GetTower() ? 1000.f : 0.f))); // up a tower the ground is farther off; the check below is along the ground
 	AActor* Best = nullptr;
 	float BestD = TNumericLimits<float>::Max();
 	for (const FOverlapResult& H : Hits)
@@ -467,7 +583,7 @@ AActor* AShamanUnitBase::FindRangedTarget() const
 		AActor* A = H.GetActor();
 		if (!A || A == this || !FShamanTargetRules::CanTarget(this, A, ESpellTargetFilter::EnemiesOnly, false)) continue;
 		const float D = FShamanSpace::HorizontalDistance(this, GetActorLocation(), A->GetActorLocation());
-		if (D <= Row.RangedRange && D < BestD) { BestD = D; Best = A; }
+		if (D <= GetRangedReach() && D < BestD) { BestD = D; Best = A; }
 	}
 	return Best;
 }
@@ -477,7 +593,7 @@ bool AShamanUnitBase::TryRangedAttack(AActor* Target)
 	if (!IsRangedReady()) return false;
 	if (!Target) Target = FindRangedTarget();
 	if (!Target || Target->IsHidden() || !FShamanTargetRules::CanTarget(this, Target, ESpellTargetFilter::EnemiesOnly, false)) return false;
-	if (FShamanSpace::HorizontalDistance(this, GetActorLocation(), Target->GetActorLocation()) > Row.RangedRange) return false;
+	if (FShamanSpace::HorizontalDistance(this, GetActorLocation(), Target->GetActorLocation()) > GetRangedReach()) return false;
 
 	const FVector To = Target->GetActorLocation() - GetActorLocation();
 	SetActorRotation(FShamanSpace::UprightRotation(this, GetActorLocation(), To));
@@ -594,6 +710,34 @@ bool AShamanUnitBase::IsInvisible() const { return Status && Status->Has(ShamanS
 bool AShamanUnitBase::IsShielded() const { return Status && Status->Has(ShamanStatusTags::Shielded()); }
 bool AShamanUnitBase::IsPanicking() const { return Status && Status->Has(ShamanStatusTags::Swarming()); }
 
+bool AShamanUnitBase::IsHypnotized() const { return Status && Status->Has(ShamanStatusTags::Hypnotized()); }
+
+int32 AShamanUnitBase::GetHypnotizedFrom() const
+{
+	return IsHypnotized() ? FMath::RoundToInt(Status->GetMagnitude(ShamanStatusTags::Hypnotized(), (float)INDEX_NONE)) : INDEX_NONE;
+}
+
+bool AShamanUnitBase::Hypnotize(int32 ByTribe, float Seconds)
+{
+	const int32 From = GetTribeId();
+	if (ByTribe < 0 || From < 0 || ByTribe == From || Seconds <= 0.f || !ShamanStatusTags::Hypnotized().IsValid()) return false;
+	if (IsShaman() || !IsAlive() || IsInsideBuilding() || !TribeMember->IsFollower()) return false;
+	const int32 Home = IsHypnotized() ? GetHypnotizedFrom() : From; // taken from a hypnotizer: it still goes back to its own
+	if (Home == ByTribe) { EndHypnosis(Home); return true; }
+	ChangeTribe(ByTribe); // ends its task, its listeners' and every other status
+	SetOrder(EFollowerOrder::HoldPosition, GetActorLocation()); // fights where it stands: following would take it out of the battle
+	Status->Apply(ShamanStatusTags::Hypnotized(), Seconds, ByTribe, (float)Home);
+	UE_LOG(LogShaman, Log, TEXT("[Hypnotize] %s (%s) of tribe %d fights for tribe %d for %.0f s."), *GetName(), *UnitId.ToString(), Home, ByTribe, Seconds);
+	return true;
+}
+
+void AShamanUnitBase::EndHypnosis(int32 HomeTribe)
+{
+	ChangeTribe(HomeTribe);
+	SetOrder(Order, GetActorLocation()); // the tribe's default order, without anything the hypnotizer had it guard or attack
+	UE_LOG(LogShaman, Log, TEXT("[Hypnotize] %s is back with tribe %d."), *GetName(), HomeTribe);
+}
+
 bool AShamanUnitBase::Reveal(FName Why)
 {
 	return Status && Status->Remove(ShamanStatusTags::Invisible(), Why);
@@ -606,7 +750,41 @@ bool AShamanUnitBase::IsHiddenFromTribe(int32 ViewerTribe) const
 
 float AShamanUnitBase::GetIncomingDamageMultiplier() const
 {
-	return IsShielded() ? FStatusRules::ShieldedDamage(1.f, Status->GetMagnitude(ShamanStatusTags::Shielded(), 1.f)) : 1.f;
+	return (IsShielded() ? FStatusRules::ShieldedDamage(1.f, Status->GetMagnitude(ShamanStatusTags::Shielded(), 1.f)) : 1.f)
+		* (IsBloodlusted() ? UShamanGameData::Get(this)->SpellTuning.Bloodlust.DamageTaken : 1.f);
+}
+
+bool AShamanUnitBase::IsBloodlusted() const { return Status && Status->Has(ShamanStatusTags::Bloodlusted()); }
+bool AShamanUnitBase::IsOnFire() const { return Status && Status->Has(ShamanStatusTags::OnFire()); }
+bool AShamanUnitBase::IsInvulnerable() const { return Status && Status->Has(ShamanStatusTags::Protected()); }
+
+float AShamanUnitBase::GetOutgoingDamageMultiplier() const
+{
+	if (bIllusion) return 0.f;
+	return IsBloodlusted() ? UShamanGameData::Get(this)->SpellTuning.Bloodlust.Damage : 1.f;
+}
+
+float AShamanUnitBase::GetAttackCooldownMultiplier() const
+{
+	return IsBloodlusted() ? 1.f / FMath::Max(0.1f, UShamanGameData::Get(this)->SpellTuning.Bloodlust.AttackSpeed) : 1.f;
+}
+
+void AShamanUnitBase::SetOnFire(AActor* Source, int32 SourceTribe, float Seconds, float DamagePerSecond)
+{
+	if (!IsAlive() || IsInsideBuilding() || IsInvulnerable()) return;
+	FireSource = Source;
+	Status->Apply(ShamanStatusTags::OnFire(), Seconds, SourceTribe, DamagePerSecond);
+}
+
+void AShamanUnitBase::AdvanceBurning(float Seconds)
+{
+	if (!IsOnFire() || !IsAlive()) return;
+	const FVector Feet = GetActorLocation() - GetActorUpVector() * GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	const UShamanTerrainSubsystem* Planet = UShamanTerrainSubsystem::Get(this);
+	const bool bWet = Planet && Planet->IsPlanetActive() ? Planet->GetWaterDepthAt(Feet) > 20.f : Feet.Z < -20.f;
+	if (bWet) { Status->Remove(ShamanStatusTags::OnFire(), TEXT("Water")); return; }
+	const APawn* P = Cast<APawn>(FireSource.Get());
+	Health->ApplyDamage(Status->GetMagnitude(ShamanStatusTags::OnFire(), 0.f) * Seconds, FireSource.Get(), P ? P->GetController() : nullptr, 0.f);
 }
 
 bool AShamanUnitBase::IsImmuneToSpell(FName SpellId) const
@@ -621,6 +799,34 @@ void AShamanUnitBase::HandleStatusChanged(FGameplayTag Tag, bool bActive, FName 
 		UE_LOG(LogShaman, Log, TEXT("[Status] %s (tribe %d) %s%s"), *GetName(), GetTribeId(),
 			bActive ? TEXT("turned invisible") : TEXT("is visible again: "), bActive ? TEXT("") : *Why.ToString());
 		RefreshStatusLook();
+	}
+	else if (Tag == ShamanStatusTags::OnFire()) RefreshTint();
+	else if (Tag == ShamanStatusTags::Bloodlusted())
+	{
+		HitReaction->HitScale = bActive ? UShamanGameData::Get(this)->SpellTuning.Bloodlust.KnockbackTaken : 1.f;
+		ApplyRowStats(); // speed
+		RefreshTint();
+	}
+	else if (Tag == ShamanStatusTags::Illusion())
+	{
+		if (bActive && !bIllusion) // loaded from a save: it came back as an ordinary unit
+		{
+			bIllusion = true;
+			LoadRow();
+			ApplyRowStats();
+			if (UTribeRegistrySubsystem* Registry = UTribeRegistrySubsystem::Get(this))
+				if (UTribeComponent* Tribe = Registry->FindTribe(GetTribeId())) Tribe->UnregisterFollower(TribeMember);
+			TribeMember->UnitKind = EUnitKind::Other;
+			RefreshTint();
+		}
+		else if (!bActive && IsAlive()) Destroy(); // it fades
+	}
+	else if (Tag == ShamanStatusTags::Hypnotized())
+	{
+		const int32 Home = HypnosisHome; // the status is gone by the time its end is reported
+		HypnosisHome = GetHypnotizedFrom();
+		RefreshTint();
+		if (!bActive && Why == TEXT("Expired")) EndHypnosis(Home); // ended any other way (converted, died): it stays as it is
 	}
 }
 
@@ -781,11 +987,14 @@ void AShamanUnitBase::Reincarnate(const FVector& Location, const FRotator& Rotat
 void AShamanUnitBase::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	UpdateTower();
 	if (!IsAlive()) return;
 	FHealthRegenConfig Regen = UShamanGameData::Get(this)->HealthRegen; // all units, those inside a building too
 	if (TribeMember->IsHungry()) Regen.PercentPerSecond = 0.f; // too long without food: the pause after damage still runs down
 	Health->AdvanceRegen(DeltaSeconds, Regen);
 	if (IsInsideBuilding()) return; // hidden in a building: no water, no hazards
+	AdvanceBurning(DeltaSeconds);
+	if (!IsAlive()) return;
 	UpdateWater(DeltaSeconds);
 }
 
@@ -928,6 +1137,8 @@ void AShamanUnitBase::SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx)
 	Ar << PatrolIndex;
 	Ar << HomeLocation;
 	if (Ar.IsLoading()) bLoadedDead = bDead;
+	if (Ctx.Version >= 11) { Ar << bOnTower; Ctx.SerializeActorRef(Ar, Tower); }
+	else bOnTower = false;
 }
 
 void AShamanUnitBase::PostLoadSaveState(const FShamanSaveContext& Ctx)
@@ -937,4 +1148,5 @@ void AShamanUnitBase::PostLoadSaveState(const FShamanSaveContext& Ctx)
 		bLoadedDead = false;
 		Health->Kill(nullptr); // the normal death path; the tribe subsystem applies the saved rebirth time
 	}
+	if (bOnTower && !EnterTower(GetTower())) bOnTower = false;
 }

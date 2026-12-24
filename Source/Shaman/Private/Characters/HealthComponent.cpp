@@ -53,11 +53,11 @@ void UHealthComponent::ApplyDamage(float Damage, AActor* DamageCauser, AControll
 	if (Health <= 0.f) Die(DamageCauser, InstigatedBy);
 }
 
-void UHealthComponent::Kill(AActor* Killer)
+void UHealthComponent::Kill(AActor* Killer, float Impact)
 {
 	if (bDead) return;
 	LastDamage = Health;
-	LastImpact = LastDamage;
+	LastImpact = Impact >= 0.f ? Impact : LastDamage;
 	LastCauser = Killer;
 	Health = 0.f;
 	OnHealthChanged.Broadcast(0.f, MaxHealth, -LastDamage);

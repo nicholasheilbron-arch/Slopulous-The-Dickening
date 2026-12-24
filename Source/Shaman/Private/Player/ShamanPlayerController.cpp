@@ -23,6 +23,9 @@
 #include "UI/ShamanHUD.h"
 #include "Characters/ShamanCharacter.h"
 #include "SpellComponent.h"
+#include "SpellEffectDispatcherComponent.h"
+#include "SpellEffect.h"
+#include "EngineUtils.h"
 #include "ShamanTypes.h"
 #include "TribeComponent.h"
 #include "TribeMemberComponent.h"
@@ -60,6 +63,7 @@ static const TCHAR* OrderName(EFollowerOrder O)
 	case EFollowerOrder::GuardSpot:    return TEXT("GuardSpot");
 	case EFollowerOrder::Patrol:       return TEXT("Patrol");
 	case EFollowerOrder::AttackTarget: return TEXT("AttackTarget");
+	case EFollowerOrder::ManTower: return TEXT("ManTower");
 	default:                           return TEXT("Wander");
 	}
 }
@@ -112,6 +116,7 @@ void AShamanPlayerController::BindControllerInput(UEnhancedInputComponent* Input
 	Input->BindAction(In->RTSSelect, ETriggerEvent::Started, this, &AShamanPlayerController::OnSelectPressed);
 	Input->BindAction(In->RTSSelect, ETriggerEvent::Completed, this, &AShamanPlayerController::OnSelectReleased);
 	Input->BindAction(In->RTSCommand, ETriggerEvent::Started, this, &AShamanPlayerController::OnCommandPressed);
+	Input->BindAction(In->RTSSelectShaman, ETriggerEvent::Started, this, &AShamanPlayerController::SelectShaman);
 	Input->BindAction(In->RTSGuardShaman, ETriggerEvent::Started, this, &AShamanPlayerController::OnGuardShamanPressed);
 	Input->BindAction(In->RTSPlaceFlag, ETriggerEvent::Started, this, &AShamanPlayerController::OnPlaceFlagPressed);
 	Input->BindAction(In->RTSRemoveFlag, ETriggerEvent::Started, this, &AShamanPlayerController::OnRemoveFlagPressed);
@@ -148,6 +153,7 @@ void AShamanPlayerController::ApplyControlMode(bool bFirstTime, bool bFromPosses
 {
 	CancelSelectGesture();
 	bOrbiting = false;
+	DisarmSpell();
 	if (Mode != EShamanControlMode::RTS) CancelPlacement(); // placement is an RTS tool
 	if (!bFirstTime && !bFromPossess && PlayerInput) FlushPressedKeys(); // nothing held during a switch carries over
 	const float Blend = (bFirstTime || bFromPossess) ? 0.f : CameraSettings.ModeBlendTime;
@@ -289,6 +295,14 @@ void AShamanPlayerController::PlayerTick(float DeltaTime)
 	if (bRouteOpen && !IsInputKeyDown(EKeys::LeftControl) && !IsInputKeyDown(EKeys::RightControl)) CloseRoute();
 	if (Mode == EShamanControlMode::RTS && RTSCamera) UpdateRTSInput(DeltaTime);
 	if (IsPlacing()) UpdatePlacementPreview();
+	bCastCursor = false;
+	if (IsCastingSpell())
+	{
+		const AShamanCharacter* S = Cast<AShamanCharacter>(GetPawn());
+		float X = 0.f, Y = 0.f;
+		if (!S || !S->IsAlive() || !S->Spells->KnownSpellIds.Contains(ArmedSpell)) DisarmSpell(); // dead, or it was the last charge
+		else bCastCursor = GetMousePosition(X, Y) && FindCastPoint(ArmedSpell, FVector2D(X, Y), CastCursor);
+	}
 }
 
 void AShamanPlayerController::UpdateRTSInput(float DeltaTime)
@@ -441,7 +455,138 @@ void AShamanPlayerController::OnSelectPressed()
 		if (CommandPlaceBuilding(Ground, Selection ? Selection->GetSelectedUnits() : TArray<AShamanUnitBase*>()) && !bShift) CancelPlacement();
 		return;
 	}
+	if (IsCastingSpell())
+	{
+		FVector Where;
+		if (FindCastPoint(ArmedSpell, FVector2D(X, Y), Where)) PressSpell(Where, IsInputKeyDown(EKeys::LeftShift) || IsInputKeyDown(EKeys::RightShift));
+		return;
+	}
 	BeginSelectGesture(FVector2D(X, Y));
+}
+
+// ---- Casting in RTS mode -------------------------------------------------------------------------------------------------
+
+bool AShamanPlayerController::ArmSpell(FName SpellId)
+{
+	AShamanCharacter* S = Cast<AShamanCharacter>(GetPawn());
+	DisarmSpell();
+	if (!S || !S->IsAlive() || !S->SelectSpell(SpellId)) return false;
+	CancelPlacement();
+	CancelSelectGesture();
+	ArmedSpell = SpellId;
+	return true;
+}
+
+void AShamanPlayerController::DisarmSpell()
+{
+	ArmedSpell = NAME_None;
+	bCastCursor = false;
+	if (AShamanCharacter* S = Cast<AShamanCharacter>(GetPawn())) S->CancelLine();
+}
+
+bool AShamanPlayerController::PressSpell(const FVector& Where, bool bKeepArmed)
+{
+	AShamanCharacter* S = Cast<AShamanCharacter>(GetPawn());
+	if (!S || !IsCastingSpell()) return false;
+	S->SelectSpell(ArmedSpell);
+	if (S->GetLineLength(ArmedSpell) > 0.f) { S->PressLine(ArmedSpell, Where); return false; }
+	if (!S->PressCast(ArmedSpell, Where)) return false; // refused, or a super spell that asks first: still armed
+	if (!bKeepArmed) DisarmSpell();
+	return true;
+}
+
+bool AShamanPlayerController::ReleaseSpell(const FVector& Where, bool bKeepArmed)
+{
+	AShamanCharacter* S = Cast<AShamanCharacter>(GetPawn());
+	if (!S || !S->IsAimingLine()) return false;
+	const bool bCast = S->ReleaseLine(Where);
+	if (bCast && !bKeepArmed) DisarmSpell();
+	return bCast;
+}
+
+bool AShamanPlayerController::FindCastPoint(FName SpellId, const FVector2D& ScreenPos, FVector& Out) const
+{
+	const AShamanCharacter* S = Cast<AShamanCharacter>(GetPawn());
+	const FSpellRow* Spell = S ? S->Spells->GetSpellRow(SpellId) : nullptr;
+	if (!Spell) return false;
+	const USpellEffect* Effect = S->EffectDispatcher->FindEffect(Spell->EffectId);
+	if (Spell->Targeting == ESpellTargeting::Projectile || (Effect && Effect->AimsAtUnits()))
+	{
+		TArray<FShamanScreenCandidate> Near;
+		for (TActorIterator<AShamanUnitBase> It(GetWorld()); It; ++It)
+		{
+			AShamanUnitBase* U = *It;
+			// Invisible enemies stay unnoticed; the far side of the planet can't be picked.
+			if (!IsValid(U) || U == S || U->IsHidden() || !IsOnVisibleSide(U->GetActorLocation()) || !FShamanTargetRules::CanTarget(S, U, Spell->TargetFilter, Spell->bFriendlyFire)) continue;
+			const FVector Half = FShamanSpace::GetUp(this, U->GetActorLocation()) * U->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+			FShamanScreenCandidate C;
+			C.Unit = U;
+			C.bOnScreen = ProjectWorldLocationToScreen(U->GetActorLocation() - Half, C.Feet, false) && ProjectWorldLocationToScreen(U->GetActorLocation() + Half, C.Head, false);
+			Near.Add(C);
+		}
+		const int32 Hit = FShamanSelectionRules::PickClosest(Near, ScreenPos, SelectionSettings.PickRadiusPx);
+		if (Hit != INDEX_NONE) { Out = Near[Hit].Unit->GetActorLocation(); return true; }
+	}
+	return GetGroundUnderScreen(ScreenPos, Out);
+}
+
+void AShamanPlayerController::SelectShaman()
+{
+	RefreshPlayerTribe();
+	AShamanUnitBase* S = Cast<AShamanUnitBase>(GetPawn());
+	if (!S || !Selection || !S->IsAlive()) return;
+	Selection->SelectUnits({ S }, false);
+	const double Now = GetWorld()->GetRealTimeSeconds();
+	if (Now - LastSelectShamanTime < 0.4) FocusCameraOnShaman();
+	LastSelectShamanTime = Now;
+}
+
+int32 AShamanPlayerController::CommandManTower(const TArray<AShamanUnitBase*>& Units, ABuildingActor* InTower)
+{
+	RefreshPlayerTribe();
+	const int32 Tribe = GetPlayerTribe();
+	if (!IsValid(InTower) || !InTower->IsGuardTower() || InTower->GetTribeId() != Tribe) return 0;
+	const FVector Foot = InTower->GetActorLocation();
+	AShamanUnitBase* Climber = nullptr;
+	float Best = TNumericLimits<float>::Max();
+	for (AShamanUnitBase* U : Units)
+	{
+		if (!FShamanSelectionRules::IsSelectable(U, Tribe) || U->IsIllusion()) continue;
+		if (U->IsShaman()) { if (U != GetPawn()) continue; Climber = U; break; }
+		const float D = FShamanSpace::HorizontalDistance(this, U->GetActorLocation(), Foot);
+		if (D < Best) { Best = D; Climber = U; }
+	}
+	if (!Climber) return 0;
+	int32 Ordered = 0;
+	if (Climber->IsShaman())
+	{
+		++Ordered;
+		if (Climber->IsAtTower(InTower) && !Climber->GetTower() && Climber->EnterTower(InTower)) StopShamanMove(TEXT("at the tower"));
+		else if (Climber->GetTower() != InTower)
+		{
+			StartShamanMove(Foot + FShamanSpace::HorizontalDirection(this, Foot, Climber->GetActorLocation()) * (InTower->GetFootprintRadius() + 80.f));
+			ShamanTowerGoal = InTower;
+		}
+	}
+	else if (InTower->GetTowerOccupant() && InTower->GetTowerOccupant()->IsShaman())
+	{
+		UE_LOG(LogShaman, Log, TEXT("[Command] the Shaman is up there: the selection guards the tower"));
+		return CommandGuardTarget(Units, InTower);
+	}
+	else if (TakeBravesForOrder({ Climber }).Num() > 0) { Climber->SetTowerOrder(InTower); ++Ordered; } // its task is dropped
+	TArray<AShamanUnitBase*> Rest = Units;
+	Rest.Remove(Climber);
+	if (InTower->NeedsRepair())
+	{
+		const TArray<AShamanUnitBase*> Braves = Rest.FilterByPredicate([](const AShamanUnitBase* U) { return IsValid(U) && U->GetRow().Role == EUnitRole::Brave; });
+		if (Braves.Num() > 0) Ordered += CommandBuild(Braves, InTower);
+		Rest.RemoveAll([](const AShamanUnitBase* U) { return !IsValid(U) || U->GetRow().Role == EUnitRole::Brave; });
+	}
+	Rest.RemoveAll([](const AShamanUnitBase* U) { return !IsValid(U) || U->IsShaman(); });
+	if (Rest.Num() > 0) Ordered += CommandGuardTarget(Rest, InTower);
+	MarkCommand(Foot, true);
+	UE_LOG(LogShaman, Log, TEXT("[Command] %s climbs %s (%d unit(s) ordered)"), *Climber->GetName(), *InTower->GetName(), Ordered);
+	return Ordered;
 }
 
 bool AShamanPlayerController::HandleSpellPanelClick(const FVector2D& ScreenPos)
@@ -451,9 +596,9 @@ bool AShamanPlayerController::HandleSpellPanelClick(const FVector2D& ScreenPos)
 	FShamanSpellSlot Slot;
 	if (!HUD->HitTestSpellPanel(ScreenPos, Slot)) return true; // panel background / footer: swallow, do nothing
 	AShamanCharacter* S = Cast<AShamanCharacter>(GetPawn());
-	if (Slot.State == EShamanSpellSlotState::Available && S && S->SelectSpell(Slot.SpellId))
+	if (Slot.State == EShamanSpellSlotState::Available && S && ArmSpell(Slot.SpellId))
 	{
-		UE_LOG(LogShaman, Log, TEXT("[SpellPanel] selected %s (not cast: casting from RTS mode is not implemented yet; Enter for Shaman mode, then LMB casts)"),
+		UE_LOG(LogShaman, Log, TEXT("[SpellPanel] %s ready: LMB in the world casts it, RMB puts it away"),
 			*Slot.SpellId.ToString());
 	}
 	else
@@ -516,6 +661,15 @@ void AShamanPlayerController::ShamanSelectionDump()
 void AShamanPlayerController::OnSelectReleased()
 {
 	float X = 0.f, Y = 0.f;
+	const AShamanCharacter* S = Cast<AShamanCharacter>(GetPawn());
+	if (S && S->IsAimingLine())
+	{
+		// Let go over the sky or outside the window: the last spot on the ground counts.
+		FVector Where = CastCursor;
+		if (GetMousePosition(X, Y)) FindCastPoint(ArmedSpell, FVector2D(X, Y), Where);
+		ReleaseSpell(Where, IsInputKeyDown(EKeys::LeftShift) || IsInputKeyDown(EKeys::RightShift));
+		return;
+	}
 	const FVector2D Pos = GetMousePosition(X, Y) ? FVector2D(X, Y) : DragCurrent; // released outside the viewport: last known
 	EndSelectGesture(Pos, IsInputKeyDown(EKeys::LeftShift) || IsInputKeyDown(EKeys::RightShift));
 }
@@ -534,6 +688,7 @@ void AShamanPlayerController::OnFocusSelection() { FocusCameraOnSelection(); }
 void AShamanPlayerController::OnFocusShaman() { FocusCameraOnShaman(); }
 void AShamanPlayerController::OnClearSelection()
 {
+	if (IsCastingSpell()) { DisarmSpell(); return; }
 	if (IsPlacing()) { CancelPlacement(); return; } // Backspace / Esc first leaves placement, then clears the selection
 	CancelSelectGesture();
 	if (Selection) Selection->ClearSelection();
@@ -548,6 +703,7 @@ void AShamanPlayerController::OnCommandPressed()
 	if (!GetMousePosition(X, Y) || !Selection) return;
 	const FVector2D Mouse(X, Y);
 	if (HandleSpellPanelRightClick(Mouse)) return; // the panel takes the click (charging on/off): no world command
+	if (IsCastingSpell()) { DisarmSpell(); return; } // RMB puts the spell away
 	if (IsPlacing()) { CancelPlacement(); return; } // RMB leaves placement
 	CancelSelectGesture();
 	RefreshPlayerTribe();
@@ -594,7 +750,8 @@ void AShamanPlayerController::OnCommandPressed()
 		// 3.2: a site or a damaged building gets builders. 3.3: a training building takes the selected Braves in.
 		// Population: Braves move into a house with room. Otherwise the selection guards it, as before.
 		ABuildingActor* B = Cast<ABuildingActor>(Building);
-		if (B && (B->IsUnderConstruction() || B->NeedsRepair())) CommandBuild(Units, B);
+		if (B && B->IsGuardTower() && CommandManTower(Units, B) > 0) {}
+		else if (B && (B->IsUnderConstruction() || B->NeedsRepair())) CommandBuild(Units, B);
 		else if (B && B->IsTrainingBuilding() && CommandTrain(Units, B) > 0) {}
 		else if (B && B->IsHouse() && CommandLiveIn(Units, B) > 0) {}
 		else CommandGuardTarget(Units, Building);
@@ -736,6 +893,8 @@ void AShamanPlayerController::StartShamanMove(const FVector& Goal)
 {
 	const APawn* P = GetPawn();
 	if (!P) return;
+	if (AShamanCharacter* S = Cast<AShamanCharacter>(GetPawn())) S->LeaveTower();
+	ShamanTowerGoal = nullptr;
 	ShamanPath.Reset();
 	ShamanPathIndex = 0;
 	const FVector Start = P->GetActorLocation();
@@ -760,6 +919,7 @@ void AShamanPlayerController::StartShamanMove(const FVector& Goal)
 
 void AShamanPlayerController::StopShamanMove(const TCHAR* Why)
 {
+	ShamanTowerGoal = nullptr;
 	if (ShamanPath.Num() == 0) return;
 	ShamanPath.Reset();
 	ShamanPathIndex = 0;
@@ -774,6 +934,13 @@ void AShamanPlayerController::UpdateShamanMove()
 	const double Now = GetWorld()->GetTimeSeconds();
 	if (S->IsRagdolling()) { ShamanLastProgressTime = Now; return; } // knocked down: wait, do not count as stuck
 	const FVector Here = S->GetActorLocation();
+	if (ABuildingActor* Goal = ShamanTowerGoal.Get())
+		if (S->IsAtTower(Goal))
+		{
+			StopShamanMove(TEXT("at the tower"));
+			if (!S->EnterTower(Goal)) { UE_LOG(LogShaman, Log, TEXT("[Command] the tower can't be climbed now (on fire?)")); }
+			return;
+		}
 	const bool bLast = ShamanPathIndex >= ShamanPath.Num() - 1;
 	if (FShamanSpace::HorizontalDistance(this, Here, ShamanPath[ShamanPathIndex]) <= (bLast ? 90.f : 60.f))
 	{
@@ -1082,6 +1249,7 @@ void AShamanPlayerController::CyclePlacement()
 		return;
 	}
 	const int32 Current = Ids.IndexOfByKey(PlacingId);
+	DisarmSpell();
 	PlacingId = Ids[(Current + 1) % Ids.Num()]; // INDEX_NONE + 1 = the first one
 	CancelSelectGesture();
 	UpdatePlacementPreview();

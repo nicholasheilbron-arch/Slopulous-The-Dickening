@@ -1,6 +1,7 @@
 #include "Tribes/ShamanRaidSubsystem.h"
 #include "Tribes/ShamanSettlementAISubsystem.h"
 #include "Tribes/TribeSubsystem.h"
+#include "Spells/ShamanArmageddon.h"
 #include "TribeComponent.h"
 #include "TribeMemberComponent.h"
 #include "Buildings/BuildingActor.h"
@@ -50,6 +51,7 @@ UShamanRaidSubsystem* UShamanRaidSubsystem::Get(const UObject* WorldContext)
 void UShamanRaidSubsystem::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
+	if (AShamanArmageddon::IsBattleOn(this)) return; // everybody is in the arena
 	Advance(DeltaTime);
 }
 
@@ -62,7 +64,7 @@ const FRaidConfig* UShamanRaidSubsystem::GetConfig(int32 TribeId) const
 {
 	const UTribeSubsystem* Tribes = GetWorld() ? GetWorld()->GetSubsystem<UTribeSubsystem>() : nullptr;
 	const FTribeDefinition* Def = Tribes ? Tribes->GetDefinition(TribeId) : nullptr;
-	if (!Def || Def->bPlayerControlled) return nullptr;
+	if (!Def || Def->bPlayerControlled || Tribes->IsTribePassive(TribeId)) return nullptr;
 	const FRaidConfig* Override = Overrides.Find(TribeId);
 	const FRaidConfig* Config = Override ? Override : &Def->Raids;
 	return Config->bEnabled ? Config : nullptr;

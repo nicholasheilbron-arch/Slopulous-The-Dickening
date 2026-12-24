@@ -57,6 +57,10 @@ struct SHAMAN_API FBuildingRow : public FTableRowBase
 	/** Ground radius the building takes (other buildings keep out of it). 0 = from MeshScale. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float FootprintRadius = 0.f;
 
+	/** Above 0: a guard tower. The tribe's Shaman can climb it, and from up there her spells reach this much farther
+	 *  (0.3 = 30%), on top of what the ground it stands on gives. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float TowerRangeBonus = 0.f;
+
 	// ---- Training (Slice 3 milestone 3.3) ---------------------------------------------------------------------------
 	/** Unit row a Brave sent in here comes out as (Warrior, FireWarrior, Preacher). None = not a training building. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FName TrainsUnitId;

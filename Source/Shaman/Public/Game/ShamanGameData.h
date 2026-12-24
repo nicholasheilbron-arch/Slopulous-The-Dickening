@@ -9,6 +9,7 @@
 #include "Tribes/TribeEconomy.h"
 #include "Buildings/ConstructionRules.h"
 #include "Characters/ShamanStatusComponent.h"
+#include "Spells/SpellTuning.h"
 #include "Characters/HealthComponent.h"
 #include "Tribes/PopulationRules.h"
 #include "ShamanGameData.generated.h"
@@ -86,6 +87,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Spells") TMap<FName, TSubclassOf<ASpellProjectile>> ProjectileClasses;
 	/** Statuses spells put on units (Invisibility, Magical Shield): shared tuning. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Spells") FShamanStatusConfig Status;
+	/** How much farther spells reach from high ground. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Spells") FSpellRangeConfig SpellRange;
+	/** Everything about single spells that the spell table has no column for. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Spells") FSpellTuning SpellTuning;
 
 	// Row ids used when spawning generator markers.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Spawning") FName ShamanUnitId = TEXT("Shaman");

@@ -59,7 +59,7 @@ struct SHAMAN_API FPlanetSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Planet") int32 Seed = 1337;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Planet") FVector Center = FVector(0.f, 0.f, 0.f);
 	/** Base radius (uu). Sea level and all heights are measured from here. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Planet") float Radius = 20000.f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Planet") float Radius = 30000.f;
 	/** Sea level relative to Radius (uu). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Planet") float SeaLevelOffset = 0.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Planet") float SeabedDepth = 1400.f;
@@ -67,13 +67,15 @@ struct SHAMAN_API FPlanetSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Planet") float MountainHeight = 2200.f;
 	/** Noise cycles around the planet for continents / hills / mountains. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Planet") float ContinentFrequency = 1.6f;
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Planet") float DetailFrequency = 6.f;
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Planet") float MountainFrequency = 2.4f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Planet") float DetailFrequency = 9.f;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Planet") float MountainFrequency = 3.6f;
 	/** Shifts the land/sea balance (+ = more land). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Planet") float LandBias = 0.04f;
 	/** Water shallower than this is wadeable (no drowning). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Planet") float FordableDepth = 60.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Planet") float MaxWalkableSlopeDeg = 50.f;
+	/** Distance between the ground's height points on a planet with real ground (uu). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Planet") float GridCellSize = 200.f;
 	/** Backend resolution hint (voxel size for voxel backends). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Planet") float VoxelSize = 100.f;
 };

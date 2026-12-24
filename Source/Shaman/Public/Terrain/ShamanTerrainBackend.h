@@ -45,6 +45,14 @@ public:
 	/** True while mesh/collision is still being rebuilt after an edit (or generation). */
 	virtual bool IsUpdatePending() const { return false; }
 	virtual void GetEditLog(TArray<FTerrainModification>& OutEdits) const {}
+	/** Ground made of height points that can each be set to any height (what the terrain spells need). */
+	virtual bool HasEditableHeights() const { return false; }
+	/** Sets every height point within Radius (along the ground) of Center to NewHeight(point index, direction, height now),
+	 *  heights above the base radius. Returns how many changed; mesh and collision are up to date afterwards. */
+	virtual int32 EditHeights(const FVector& Center, float Radius, TFunctionRef<float(int32, const FVector&, float)> NewHeight) { return 0; }
+	/** Points that differ from the generated planet: save data. Setting replaces every edit made so far. */
+	virtual void GetEditedHeights(TArray<int32>& OutIndices, TArray<float>& OutHeights) const { OutIndices.Reset(); OutHeights.Reset(); }
+	virtual void SetEditedHeights(const TArray<int32>& Indices, const TArray<float>& Heights) {}
 	/** Remove every edit and rebuild. */
 	virtual bool ResetEdits() { return false; }
 

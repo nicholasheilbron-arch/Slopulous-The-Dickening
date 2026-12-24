@@ -75,7 +75,7 @@ Not covered by automation:
 
 ## Known limits
 
-- **Planet maps: not yet.** The planet height field has no path edit (`ETerrainOp::RaisePath` is still "future"). There the spell spends its charge, logs a warning and raises nothing. Adding it to `FPlanetHeightField` is a contained follow-up.
+- **Planet maps: since done, see `SHAMAN_Planet_Land_Spells.md`.** At the time of this milestone: The planet height field has no path edit (`ETerrainOp::RaisePath` is still "future"). There the spell spends its charge, logs a warning and raises nothing. Adding it to `FPlanetHeightField` is a contained follow-up.
 - **The bridge can't be targeted from water to water** in a useful way: the deck takes its ends' ground heights, lifted to 40.
 - No terrain VFX. The effect has a `RiseVFX` slot.
 - Each cast rebuilds the whole terrain mesh: 129×129 vertices, a few milliseconds. Fine for a spell; a larger map would want section updates.

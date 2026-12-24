@@ -10,6 +10,7 @@
 #include "Core/ShamanLog.h"
 #include "Core/ShamanTargetRules.h"
 #include "Characters/ShamanUnitBase.h"
+#include "Characters/ShamanCharacter.h"
 #include "Characters/ShamanStatusComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -98,6 +99,14 @@ void ABuildingActor::EndPlay(const EEndPlayReason::Type Reason)
 		if (UTribeSubsystem* Tribes = W->GetSubsystem<UTribeSubsystem>())
 			Tribes->UnregisterBuilding(this);
 	Super::EndPlay(Reason);
+}
+
+void ABuildingActor::SetTowerOccupant(AShamanUnitBase* Unit) { TowerOccupant = Unit; }
+
+AShamanUnitBase* ABuildingActor::GetTowerOccupant() const
+{
+	AShamanUnitBase* U = TowerOccupant.Get();
+	return U && U->IsAlive() && U->GetTower() == this ? U : nullptr;
 }
 
 void ABuildingActor::ApplyRow(const FBuildingRow& NewRow)
@@ -773,6 +782,9 @@ FText ABuildingActor::GetInteractionText(const AActor* Interactor) const
 			FText::FromString(FTrainingRules::StatusName(GetTrainingStatus())), FText::AsNumber(FMath::RoundToInt(GetTrainingProgress01() * 100.f)),
 			FText::AsNumber(Queue));
 	}
+	if (IsGuardTower() && bOwn)
+		return IsBurning() ? FText::Format(LOCTEXT("TowerFire", "{0}: on fire"), Row.DisplayName)
+			: FText::Format(LOCTEXT("Tower", "[E] Climb the {0}: spells reach {1}% farther"), Row.DisplayName, FText::AsNumber(FMath::RoundToInt(Row.TowerRangeBonus * 100.f)));
 	if (Row.bIsGatheringPoint && bOwn)
 		return FText::Format(LOCTEXT("Gather", "[E] {0}: call your followers here"), Row.DisplayName);
 	if (IsHouse())
@@ -792,6 +804,7 @@ FText ABuildingActor::GetInteractionText(const AActor* Interactor) const
 
 void ABuildingActor::Interact(AActor* Interactor)
 {
+	if (AShamanCharacter* S = IsGuardTower() ? Cast<AShamanCharacter>(Interactor) : nullptr) { S->EnterTower(this); return; }
 	if (!IsGatheringPoint() || FShamanTargetRules::GetTribeOf(Interactor) != TribeId) return;
 	if (UTribeSubsystem* Tribes = GetWorld()->GetSubsystem<UTribeSubsystem>())
 		for (AShamanUnitBase* F : Tribes->GetFollowers(TribeId))

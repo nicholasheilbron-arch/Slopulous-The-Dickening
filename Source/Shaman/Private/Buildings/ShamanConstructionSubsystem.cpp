@@ -104,6 +104,8 @@ FPlacementCheck UShamanConstructionSubsystem::CheckPlacement(int32 TribeId, FNam
 		{
 			FVector P;
 			if (!FShamanSpace::ProjectToGround(this, FShamanSpace::OffsetAlongGround(this, Ground, O), P)) { bFootprintGround = false; break; }
+			// All of it stands on dry land.
+			bWater |= Terrain && Terrain->IsPlanetActive() ? Terrain->GetWaterDepthAt(P) > 1.f : P.Z < -1.f;
 			MaxRise = FMath::Max(MaxRise, FMath::Abs((float)FVector::DotProduct(P - Ground, Up)));
 		}
 		Slope = FMath::RadiansToDegrees(FMath::Atan2(MaxRise, R));
@@ -181,7 +183,7 @@ int32 UShamanConstructionSubsystem::AssignBuilders(ABuildingActor* Building, con
 	return Ordered;
 }
 
-int32 UShamanConstructionSubsystem::AssignIdleBuilders(ABuildingActor* Building, int32 Count, FName Source)
+int32 UShamanConstructionSubsystem::AssignIdleBuilders(ABuildingActor* Building, int32 Count, FName Source, float Radius)
 {
 	if (!Building || Count <= 0) return 0;
 	const UTribeSubsystem* Tribes = GetWorld() ? GetWorld()->GetSubsystem<UTribeSubsystem>() : nullptr;
@@ -191,8 +193,13 @@ int32 UShamanConstructionSubsystem::AssignIdleBuilders(ABuildingActor* Building,
 	for (UTribeMemberComponent* M : Tribes->GetAvailableWorkers(Building->GetTribeId()))
 	{
 		const AShamanUnitBase* U = Cast<AShamanUnitBase>(M ? M->GetOwner() : nullptr);
-		if (!U || U->GetRow().Role != EUnitRole::Brave || M->GetSimState() != EUnitSimState::Idle) continue;
-		Candidates.Emplace(FShamanSpace::HorizontalDistance(this, U->GetActorLocation(), Building->GetActorLocation()), M);
+		if (!U || U->GetRow().Role != EUnitRole::Brave || Building->HasLeft(M)) continue;
+		// Standing where it was sent to stand is idle too, once it is there.
+		const bool bStanding = U->GetOrder() == EFollowerOrder::HoldPosition && M->GetSimState() == EUnitSimState::Guarding
+			&& FShamanSpace::HorizontalDistance(this, U->GetActorLocation(), U->GetOrderLocation()) < 500.f;
+		if (M->GetSimState() != EUnitSimState::Idle && !bStanding) continue;
+		const float Dist = FShamanSpace::HorizontalDistance(this, U->GetActorLocation(), Building->GetActorLocation());
+		if (Radius <= 0.f || Dist <= Radius) Candidates.Emplace(Dist, M);
 	}
 	Candidates.Sort([](const TPair<float, UTribeMemberComponent*>& A, const TPair<float, UTribeMemberComponent*>& B) { return A.Key < B.Key; });
 	TArray<UTribeMemberComponent*> Pick;
@@ -204,6 +211,13 @@ bool UShamanConstructionSubsystem::CancelSite(ABuildingActor* Site)
 {
 	// Builders see their target go and stop (their task fails with TargetLost and any bundle in hand is refunded).
 	return Site && Site->CancelConstruction();
+}
+
+ABuildingActor* UShamanConstructionSubsystem::FindPlannedSiteAt(const FVector& Where) const
+{
+	for (ABuildingActor* B : GetSites(-1))
+		if (!B->IsStarted() && B->GetFootprint().Contains(this, Where, 20.f)) return B;
+	return nullptr;
 }
 
 TArray<ABuildingActor*> UShamanConstructionSubsystem::GetSites(int32 TribeId) const

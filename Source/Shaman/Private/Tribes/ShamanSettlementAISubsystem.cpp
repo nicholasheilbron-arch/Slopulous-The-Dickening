@@ -227,7 +227,7 @@ void UShamanSettlementAISubsystem::CollectNodes(int32 TribeId, const FSettlement
 	for (TActorIterator<AResourceNode> It(GetWorld()); It; ++It)
 	{
 		AResourceNode* N = *It;
-		if (N->IsPendingKillPending() || N->IsDepleted() || IsAvoided(S, N)) continue;
+		if (N->IsPendingKillPending() || N->IsDepleted() || N->IsSubmerged() || IsAvoided(S, N)) continue;
 		const FVector Where = N->GetActorLocation();
 		const float D = FShamanSpace::HorizontalDistance(this, Anchor, Where);
 		if (D > Config.GatherRadius) continue;

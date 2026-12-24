@@ -1,4 +1,5 @@
 #include "Game/ShamanGameMode.h"
+#include "World/ShamanCircleFlash.h"
 #include "Tribes/ShamanSettlementAISubsystem.h"
 #include "Tribes/ShamanRaidSubsystem.h"
 #include "Tribes/ShamanPopulationSubsystem.h"
@@ -274,6 +275,7 @@ void AShamanGameMode::StartPlay()
 {
 	EnsureWorldGenerated();
 	Super::StartPlay();
+	StartAtCircles();
 
 	bool bHasNavBounds = false;
 	for (TActorIterator<ANavMeshBoundsVolume> It(GetWorld()); It; ++It) { bHasNavBounds = true; break; }
@@ -288,6 +290,20 @@ void AShamanGameMode::StartPlay()
 // --------------------------------------------------------------------------------------------------------
 // Debug / iteration
 
+void AShamanGameMode::StartAtCircles()
+{
+	const UTribeSubsystem* Tribes = GetWorld()->GetSubsystem<UTribeSubsystem>();
+	for (int32 Tribe = 0; Tribes && Tribe < Tribes->GetNumTribes(); ++Tribe)
+	{
+		ABuildingActor* Site = Tribes->GetReincarnationCircle(Tribe);
+		AShamanUnitBase* S = Tribes->GetShaman(Tribe);
+		if (!Site || !S || !S->IsAlive()) continue;
+		AShamanCircleFlash::Fire(Site, 0.8f); // seen once the first frames are through
+		S->Reincarnate(Site->GetRebirthLocation(), S->GetActorRotation());
+		if (S->GetOrder() == EFollowerOrder::HoldPosition) S->SetOrder(EFollowerOrder::HoldPosition, S->GetActorLocation());
+	}
+}
+
 void AShamanGameMode::DestroyWorld()
 {
 	for (AActor* A : SpawnedActors) if (IsValid(A)) A->Destroy();
@@ -300,6 +316,7 @@ void AShamanGameMode::ShamanRegenerate(int32 Seed)
 {
 	FullSeedOverride.Reset();
 	RegenerateWorld(Seed);
+	StartAtCircles();
 }
 
 void AShamanGameMode::RegenerateWorldFromSeeds(const FWorldSeeds& Seeds)

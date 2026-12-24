@@ -2,6 +2,9 @@
 #include "CoreMinimal.h"
 #include "GameFramework/HUD.h"
 #include "UI/ShamanSpellPanel.h"
+#include "UI/ShamanSidePanel.h"
+#include "UI/ShamanMinimap.h"
+#include <initializer_list>
 #include "ShamanHUD.generated.h"
 
 class AShamanCharacter;
@@ -9,6 +12,7 @@ class AShamanUnitBase;
 class AShamanPlayerController;
 class UTexture2D;
 struct FShamanSelectionSettings;
+struct FBuildingRow;
 
 /**
  * Phase 1 HUD drawn on the canvas (no widget assets needed): health, mana and regen, followers, selected spell
@@ -22,10 +26,19 @@ class SHAMAN_API AShamanHUD : public AHUD
 public:
 	virtual void DrawHUD() override;
 
-	/** Spell panel hit testing against the rectangles drawn last frame (screen pixels, same space as the mouse). */
-	bool IsOverSpellPanel(const FVector2D& ScreenPos) const;
-	bool HitTestSpellPanel(const FVector2D& ScreenPos, FShamanSpellSlot& OutSlot) const;
+	/** What of the side panel is at a screen position, as drawn last frame (screen pixels, same space as the mouse). */
+	FShamanPanelHit HitTestPanel(const FVector2D& ScreenPos) const;
+	bool IsOverPanel(const FVector2D& ScreenPos) const { return HitTestPanel(ScreenPos).Part != EShamanPanelPart::None; }
+	EShamanPanelTab GetPanelTab() const { return PanelTab; }
+	/** Shows a tab. bFoldIfOpen: on the open one, folds the panel up instead. */
+	void OpenTab(EShamanPanelTab Tab, bool bFoldIfOpen);
+	void ToggleHelp() { bShowHelp = !bShowHelp; }
+	const TArray<FName>& GetPanelBuildings() const { return PanelBuildings; }
 	const FShamanSpellPanelModel& GetSpellPanelModel() const { return PanelModel; }
+	/** The place under a spot on the round map, as drawn last frame. False: not on the map. */
+	bool GetMapPlace(const FVector2D& ScreenPos, FVector& Out) const;
+	/** Steps > 0: closer. */
+	void ZoomMap(int32 Steps) { MapZoom = FMath::Clamp(MapZoom - Steps, 0, FShamanMinimap::NumZooms - 1); }
 
 private:
 	void DrawBar(float X, float Y, float W, float H, float Fraction, const FLinearColor& Color, const FString& Label);
@@ -44,8 +57,18 @@ private:
 	void DrawOrderOverlay(const TArray<AShamanUnitBase*>& Units, const FShamanSelectionSettings& Sel);
 	/** 3.2: placement preview (footprint, build zone, reason), site progress and damaged-building health bars. */
 	void DrawConstructionOverlay(const AShamanPlayerController* PC, float SW, float SH, float UI, bool bRTS);
-	/** Data-driven spell panel (both modes): known spells, "?" for discoverable ones, unavailable ones marked. */
-	void DrawSpellPanel(const AShamanCharacter* S, float SW, float SH, float UI, bool bRTS);
+	/** The panel down the left side (FShamanSidePanelLayout), in both modes; only RTS mode has a mouse to click it with. */
+	void DrawSidePanel(const AShamanCharacter* S, const AShamanPlayerController* PC, float UI, bool bRTS);
+	/** A convex shape: points in units of Scale from Origin. */
+	void FillPoly(std::initializer_list<FVector2D> Points, const FVector2D& Origin, float Scale, const FLinearColor& Color);
+	/** The round map (FShamanMinimap): the ground, everybody on it, and where the view is. */
+	void DrawMap(const AShamanCharacter* S, const AShamanPlayerController* PC, float UI, bool bRTS);
+	void DrawDisc(const FVector2D& Centre, float Radius, const FLinearColor& Color);
+	void DrawTabIcon(EShamanPanelTab Tab, const FVector2D& Centre, float Radius);
+	/** A little person of that kind, Radius high either way. */
+	void DrawFigure(EUnitRole Kind, const FVector2D& Centre, float Radius, const FLinearColor& Skin, const FLinearColor& Cloth);
+	void DrawBuildingIcon(const FBuildingRow& Row, const FVector2D& Centre, float Radius);
+	void DrawPanelTip(const TArray<FString>& Lines, const FBox2D& Beside, float UI);
 	void DrawSlotText(const FString& Text, const FBox2D& Box, float Y, const FLinearColor& Color, float MaxScale);
 	/** One spell tile (state, charge dots, icon / placeholder, progress bar, selection). */
 	void DrawSpellTile(const FShamanSpellSlot& Slot, const FBox2D& B, float UI);
@@ -54,13 +77,23 @@ private:
 	void DrawBoxOutline(const FBox2D& B, const FLinearColor& Color, float Thickness);
 	/** Placeholder icon: monogram inside an ink ring (no art assets yet). */
 	void DrawPlaceholderIcon(const FString& Monogram, const FVector2D& Centre, float Radius, const FLinearColor& Ink, float UI);
-	/** Details of the hovered tile, drawn to the left of the panel (RTS mode, cursor visible). */
+	/** Details of the hovered tile, drawn beside the panel (RTS mode, cursor visible). */
 	void DrawSpellTooltip(const FShamanSpellSlot& Slot, const FBox2D& Tile, float UI, bool bRTS);
 
 	FShamanSpellPanelModel PanelModel;
 	/** Keeps spell icons loaded by the panel alive between frames (the model holds raw pointers). */
 	UPROPERTY(Transient) TArray<UTexture2D*> PanelIcons;
-	TArray<FBox2D> PanelSlotRects;
-	FBox2D PanelRect = FBox2D(ForceInit);
+	/** Buildings tab, tile by tile. */
+	TArray<FName> PanelBuildings;
+	FShamanSidePanelLayout PanelLayout;
+	EShamanPanelTab PanelTab = EShamanPanelTab::Buildings;
+	bool bPanelOpen = true;
+	bool bShowHelp = false;
 	bool bPanelDrawn = false;
+	FShamanMinimap Map;
+	int32 MapZoom = 1;
+	UPROPERTY(Transient) UTexture2D* MapPicture = nullptr;
+	/** What MapPicture shows, and when it was made. */
+	FShamanMinimap MapPictured;
+	double MapPicturedAt = -100.0;
 };

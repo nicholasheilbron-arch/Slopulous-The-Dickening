@@ -93,9 +93,19 @@ FVector AShamanFissure::PointOnLine(float Along) const
 	return Out;
 }
 
+bool AShamanFissure::PutOutLava(const FVector& Middle, float Range)
+{
+	const FVector2D P = FShamanSpace::GroundOffset(this, GetActorLocation(), Middle);
+	const float Reach = Range + Tuning().Fissure.LavaHalfWidth;
+	if (Age >= LavaEnd() || OffLine(P, Length) > Reach) return false;
+	const bool bBurned = IsLavaHot() && OffLine(P, GetOpenLength()) <= Reach;
+	Quenched.Add(FVector4(Middle, Range)); // also where it has yet to open
+	return bBurned;
+}
+
 bool AShamanFissure::IsDeadlyAt(const FVector& Where) const
 {
-	if (!IsLavaHot() || OffLine(FShamanSpace::GroundOffset(this, GetActorLocation(), Where), GetOpenLength()) > Tuning().Fissure.LavaHalfWidth) return false;
+	if (!IsLavaHot() || IsQuenched(Where) || OffLine(FShamanSpace::GroundOffset(this, GetActorLocation(), Where), GetOpenLength()) > Tuning().Fissure.LavaHalfWidth) return false;
 	return FShamanGround(this).HeightAt(Where) >= 0.f; // the sea swallows it
 }
 
@@ -178,8 +188,12 @@ void AShamanFissure::Burn(float Dt)
 		if (bScare && !U->IsShaman() && OffLine(P, GetOpenLength()) <= T.PanicReach)
 		{
 			// Runs from the nearest bit of the crack, as from a Swarm: its task is forgotten.
-			U->SetFleeFrom(PointOnLine(FMath::Min(AlongLine(P), GetOpenLength())), T.TrenchHalfWidth);
-			U->Status->Apply(ShamanStatusTags::Swarming(), T.PanicSeconds, CasterTribe, 1.f);
+			const FVector Nearest = PointOnLine(FMath::Min(AlongLine(P), GetOpenLength()));
+			if (!IsQuenched(Nearest))
+			{
+				U->SetFleeFrom(Nearest, T.TrenchHalfWidth);
+				U->Status->Apply(ShamanStatusTags::Swarming(), T.PanicSeconds, CasterTribe, 1.f);
+			}
 		}
 		if (IsDeadlyAt(U->GetActorLocation())) { SetAlight(U); HurtUnit(U, T.LavaDamagePerSecond * Dt, -1.f, GetActorLocation()); }
 	}
@@ -210,6 +224,7 @@ void AShamanFissure::SerializeSpell(FArchive& Ar, FShamanSaveContext& Ctx)
 	if (Ctx.Version < 11) { Finish(); return; } // the old kind of earthquake: over
 	Ar << Axis << Length << Sections << PanicTimer;
 	if (Ctx.Version >= 13) Ar << Obsidian;
+	if (Ctx.Version >= 16) Ar << Quenched;
 }
 
 void AShamanFissure::BuildLook()
@@ -234,7 +249,7 @@ void AShamanFissure::Animate(float DeltaSeconds)
 		const FVector Up = FShamanSpace::GetUp(this, Mid);
 		const bool bOpen = Length * (i + 0.5f) / Pieces <= GetOpenLength();
 		UStaticMeshComponent* C = Shapes[i];
-		C->SetVisibility(Ground.HeightAt(Mid) >= 0.f);
+		C->SetVisibility(Ground.HeightAt(Mid) >= 0.f && !IsQuenched(Mid));
 		C->SetWorldLocation(Mid + Up * (bOpen ? 20.f : 4.f)); // open: a pool with its surface a little over the bottom
 		C->SetWorldRotation(FRotationMatrix::MakeFromXZ(B - A, Up).Rotator());
 		C->SetWorldScale3D(FVector(FVector::Dist(A, B) / 100.f + 0.05f, bOpen ? T.LavaHalfWidth * 0.024f : 0.35f, bOpen ? 1.f : 0.1f));
@@ -405,9 +420,18 @@ bool AShamanVolcano::LavaTouches(const FVector& Where, float Range) const
 	return false;
 }
 
+bool AShamanVolcano::PutOutLava(const FVector& Middle, float Range)
+{
+	const bool bPatches = Super::PutOutLava(Middle, Range);
+	if (GetHeat() <= 0.f || GroundDistance(Middle) > LavaReach() + Range) return bPatches;
+	const bool bBurned = LavaTouches(Middle, Range);
+	Quenched.Add(FVector4(Middle, Range)); // lava still on its way won't burn there either
+	return bBurned || bPatches;
+}
+
 bool AShamanVolcano::IsDeadlyAt(const FVector& Where) const
 {
-	return GetHeat() > 0.f && LavaTouches(Where, 0.f) && FShamanGround(this).HeightAt(Where) >= 0.f; // the sea puts it out
+	return GetHeat() > 0.f && !IsQuenched(Where) && LavaTouches(Where, 0.f) && FShamanGround(this).HeightAt(Where) >= 0.f; // the sea puts it out
 }
 
 FString AShamanVolcano::GetHudText() const { return IsErupting() ? FString(TEXT("A volcano is erupting!")) : FString(); }
@@ -567,7 +591,7 @@ void AShamanVolcano::Step(float Dt)
 		const float Seconds = BurnTimer;
 		BurnTimer = 0.f;
 		const FShamanGround Ground(this);
-		auto Burns = [&](const FVector& Where, float Range) { return LavaTouches(Where, Range) && Ground.HeightAt(Where) >= 0.f; };
+		auto Burns = [&](const FVector& Where, float Range) { return LavaTouches(Where, Range) && !IsQuenched(Where) && Ground.HeightAt(Where) >= 0.f; };
 		TArray<AShamanUnitBase*> Units;
 		FindUnits(GetActorLocation(), LavaReach(), Units);
 		for (AShamanUnitBase* U : Units) if (Burns(U->GetActorLocation(), 20.f)) { SetAlight(U); HurtUnit(U, T.LavaDamagePerSecond * Heat * Seconds, -1.f, GetActorLocation()); }
@@ -589,6 +613,7 @@ void AShamanVolcano::SerializeSpell(FArchive& Ar, FShamanSaveContext& Ctx)
 	if (Ar.IsLoading()) { Flows.SetNum(FMath::Clamp(NumFlows, 0, 6)); Streams.SetNum(FMath::Clamp(NumStreams, 0, 2)); }
 	for (FFlow& F : Flows) Ar << F.Angle << F.Half << F.Delay << F.Run;
 	for (FStream& S : Streams) Ar << S.Angle << S.Wind << S.Phase << S.Delay << S.PoolAt << S.Pool;
+	if (Ctx.Version >= 16) Ar << Quenched;
 }
 
 void AShamanVolcano::BuildLook()
@@ -626,11 +651,13 @@ void AShamanVolcano::BuildLavaMesh()
 	auto AddAt = [&](const FVector& P, float Over, float Along, float Side, float Across)
 	{
 		const FVector Up = FShamanSpace::GetUp(this, P);
+		const float Hot = IsQuenched(P) ? 0.f : Heat; // put out: a black edge, and nothing further in
+		if (Hot < Heat && IsQuenched(P, 100.f)) Over = -40.f;
 		Verts.Add(ToLocal.TransformPosition(P + Up * Over));
 		Normals.Add(ToLocal.TransformVectorNoScale(Up));
 		UVs.Add(FVector2D(Along / 200.f, Side));
-		FLinearColor C = FMath::Lerp(Crust, FMath::Lerp(Core, Rim, FMath::Square(Across)), Heat);
-		C.A = Heat;
+		FLinearColor C = FMath::Lerp(Crust, FMath::Lerp(Core, Rim, FMath::Square(Across)), Hot);
+		C.A = Hot;
 		Colors.Add(C);
 	};
 	auto OnGround = [&](const FVector2D& Offset) { const FVector Flat = FShamanSpace::OffsetAlongGround(this, Origin, Offset); return Ground.IsEditable() ? Ground.PointAt(Flat) : Flat; };

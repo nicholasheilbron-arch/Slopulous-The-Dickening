@@ -2,6 +2,7 @@
 #include "Game/ShamanGameData.h"
 #include "Core/ShamanVisuals.h"
 #include "Core/ShamanLog.h"
+#include "Terrain/ShamanTerrainSubsystem.h"
 #include "Tribes/TribeEconomy.h"
 #include "TribeMemberComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -10,6 +11,8 @@
 #include "Engine/World.h"
 #include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
+#include "EngineUtils.h"
+#include "Terrain/ShamanSpace.h"
 
 #define LOCTEXT_NAMESPACE "ShamanResources"
 
@@ -59,6 +62,20 @@ void AResourceNode::ApplyRow(const FResourceRow& NewRow, bool bRefill)
 	UpdateRegrowTimer();
 }
 
+bool AResourceNode::IsSubmerged() const
+{
+	const UShamanTerrainSubsystem* T = UShamanTerrainSubsystem::Get(this);
+	return T && T->IsPlanetActive() && T->IsOffLimitsWater(GetActorLocation());
+}
+
+void AResourceNode::GetSimpleCollisionCylinder(float& CollisionRadius, float& CollisionHalfHeight) const
+{
+	const UStaticMesh* Shape = Mesh ? Mesh->GetStaticMesh() : nullptr;
+	const FVector Half = Shape ? Shape->GetBounds().BoxExtent * Row.MeshScale : FVector::ZeroVector;
+	CollisionRadius = (float)Half.Size2D();
+	CollisionHalfHeight = (float)Half.Z;
+}
+
 void AResourceNode::PruneGatherers() const
 {
 	Gatherers.RemoveAll([](const TWeakObjectPtr<UTribeMemberComponent>& G)
@@ -82,9 +99,9 @@ bool AResourceNode::HasFreeSlotFor(const UTribeMemberComponent* Member) const
 	return Gatherers.Num() < GetMaxGatherers();
 }
 
-bool AResourceNode::ReserveSlot(UTribeMemberComponent* Member)
+bool AResourceNode::ReserveSlot(UTribeMemberComponent* Member, bool bEvenIfEmpty)
 {
-	if (!Member || IsDepleted() || IsPendingKillPending() || !HasFreeSlotFor(Member)) return false;
+	if (!Member || (IsDepleted() && !bEvenIfEmpty) || IsPendingKillPending() || !HasFreeSlotFor(Member)) return false;
 	for (const TWeakObjectPtr<UTribeMemberComponent>& G : Gatherers)
 		if (G.Get() == Member) return true;
 	Gatherers.Add(Member);
@@ -110,6 +127,58 @@ int32 AResourceNode::Harvest(int32 Want)
 	}
 	UpdateRegrowTimer();
 	return Taken;
+}
+
+int32 AResourceNode::Uproot(int32 Want)
+{
+	const int32 Taken = FResourceStock::Take(Remaining, Want);
+	if (IsDepleted())
+	{
+		Gatherers.Reset();
+		Destroy();
+	}
+	else UpdateVisual();
+	return Taken;
+}
+
+FName AResourceNode::PileIdOf(EResourceType Type)
+{
+	switch (Type)
+	{
+	case EResourceType::Wood:     return TEXT("WoodPile");
+	case EResourceType::Food:     return TEXT("FoodPile");
+	case EResourceType::Stone:    return TEXT("StonePile");
+	case EResourceType::Ore:      return TEXT("OrePile");
+	case EResourceType::Obsidian: return TEXT("ObsidianPile");
+	default:                      return NAME_None;
+	}
+}
+
+void AResourceNode::DropPile(UWorld* World, EResourceType Type, int32 Amount, const FVector& Where)
+{
+	if (!World || Amount <= 0) return;
+	constexpr float Reach = 200.f;
+	for (TActorIterator<AResourceNode> It(World); It && Amount > 0; ++It)
+	{
+		AResourceNode* N = *It;
+		if (!IsValid(N) || N->IsPendingKillPending() || N->GetResourceType() != Type || !N->IsPile()
+			|| FShamanSpace::HorizontalDistance(World, N->GetActorLocation(), Where) > Reach) continue;
+		const int32 Put = FMath::Clamp(N->GetMaxAmount() - N->Remaining, 0, Amount);
+		N->Remaining += Put;
+		Amount -= Put;
+		N->UpdateVisual();
+	}
+	if (Amount <= 0) return;
+	FVector Ground = Where;
+	FShamanSpace::ProjectToGround(World, Where, Ground);
+	const FTransform Xf(FShamanSpace::UprightRotation(World, Ground, FVector::ForwardVector), Ground);
+	AResourceNode* Pile = World->SpawnActorDeferred<AResourceNode>(StaticClass(), Xf, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	if (!Pile) return;
+	Pile->ResourceId = PileIdOf(Type);
+	Pile->FinishSpawning(Xf);
+	if (!Pile->HasActorBegunPlay()) Pile->DispatchBeginPlay(); // worlds that haven't begun play (tests)
+	Pile->Remaining = FMath::Clamp(Amount, 1, FMath::Max(1, Pile->GetMaxAmount()));
+	Pile->UpdateVisual();
 }
 
 int32 AResourceNode::RegrowStep()

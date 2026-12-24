@@ -61,7 +61,10 @@ enum class EBuildPhase : uint8
 	ToSite,    // walking to the building (empty-handed)
 	AtSite,    // at the building: working, or waiting for materials
 	ToStore,   // walking to the stockpile (nearest drop-off, else the settlement anchor) to fetch a bundle
-	Carrying   // carrying a bundle to the site
+	Carrying,  // carrying a bundle to the site
+	ToNode,    // walking to a tree, rock or pile: one on the footprint to clear away, or one that has what the stockpile lacks
+	Harvesting,
+	ToPile     // carrying what was cleared off the footprint
 };
 
 /** Where a gathering unit is in its trip (Task.Gather.*). */
@@ -253,6 +256,13 @@ private:
 	void EnterBuildPhase(EBuildPhase NewPhase, double Now);
 	/** Walks toward Goal (GoalActor: its edge); true once there. bOutFailed: the walk failed (the task is finished). */
 	bool WalkLeg(AActor* GoalActor, const FVector& GoalAt, float LegAcceptance, double Now, bool& bOutFailed);
+	/** Builders fetch what the site lacks themselves: from piles beside it first, from trees and rocks when the stockpile is empty. */
+	bool SetOutForSite(bool bPilesOnly, double Now);
+	void GoToNode(AResourceNode* Node, bool bToClear, double Now);
+	/** Gives up on a tree, rock or pile and goes back to the site. */
+	void AbandonErrand(double Now);
+	/** A walk that fails ends this trip, not the task. */
+	bool IsOnErrand() const { return Kind == ETaskExecKind::LiveIn || (Kind == ETaskExecKind::Build && (BuildPhase == EBuildPhase::ToNode || BuildPhase == EBuildPhase::ToPile)); }
 	/** Undoes what the builder holds for its site: the reserved bundle is released and a bundle in hand goes back to
 	 *  the stockpile (the site was cancelled or lost, or the order changed). Also gives up its builder place. */
 	void ReleaseBuild();
@@ -311,6 +321,8 @@ private:
 	bool bMaterialReserved = false;  // one bundle of BuildFetchType reserved at the site
 	bool bCarryingForSite = false;   // the unit's carried bundle belongs to the site
 	bool bDepositFirst = false;      // carrying an unrelated load: drop it at the store first
+	bool bClearing = false;          // at a node to clear the footprint (else: for its material)
+	FVector PileSpot = FVector::ZeroVector;
 	double LastWorkTime = -1.0;
 
 	TWeakObjectPtr<ABuildingActor> Home;

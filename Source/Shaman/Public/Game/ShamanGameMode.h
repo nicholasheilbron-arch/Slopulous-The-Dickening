@@ -22,6 +22,8 @@ class SHAMAN_API AShamanGameMode : public AGameModeBase
 {
 	GENERATED_BODY()
 public:
+	/** A new game begins: every circle flashes, with its tribe's Shaman in the middle. Not when a save is loaded. */
+	void StartAtCircles();
 	AShamanGameMode();
 
 	/** Assign DA_ShamanGameData here (or leave empty to load it from DefaultGameDataPath). */

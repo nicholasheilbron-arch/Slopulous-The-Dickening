@@ -38,7 +38,7 @@ Spells, units, buildings, tribes and hazards are each one shared system with dat
 | `Terrain/` | Terrain backend interface, spherical planet height field (the source of truth for planet terrain), queries, `FShamanSpace` |
 | `Characters/` | Shaman, unit base, movement, health, AI controller, guard rules |
 | `Tribes/` | Tribe definitions, `UTribeSubsystem`, tribe mana, tasks and task execution, economy |
-| `Buildings/`, `Spells/`, `Game/` (GameModes, GameData), `Player/` (controller, RTS camera, selection), `Navigation/`, `UI/` (canvas HUD, spell panel) | |
+| `Buildings/`, `Spells/`, `Game/` (GameModes, GameData), `Player/` (controller, RTS camera, selection), `Navigation/`, `UI/` (canvas HUD, side panel) | |
 | `Save/` | Save system: `IShamanSaveable` (one serialize function for save and load), `UShamanSaveSubsystem`, `UShamanSaveGame`. New stateful systems implement `IShamanSaveable`; see the F2 handoff checklist |
 | `Private/Tests/` | Automation tests (`Shaman.*`) |
 
@@ -82,6 +82,11 @@ Calling `Build.bat` from Git Bash breaks on the space in the path. Use PowerShel
 - **Path-finding** on planets is `FShamanSurfaceNavigation::FindPath` (A* on the height grid). Move everything through it.
 - **Monuments:** Vault of Knowledge, Stone Head, Obelisk, Gargoyle (see `HANDOFF.md`). Super spells use charges from Stone Heads.
 - **Blast = TAKA.** Spell range/mana keep the 0-100 reference scale; world units = RangeRaw x RangeUnitsPerPoint (default 50).
+- **Placing and constructing:** a white footprint on the ground (red where it can't go) that stays until the first material is worked in. Then: Braves level the ground, carry trees and rocks on it to piles beside it, build. Idle Braves nearby come by themselves (`SHAMAN_Building_Placement_And_Side_Panel.md`).
+- **HUD:** minimal, one panel on the left as in Populous: a round map (`FShamanMinimap`), tabs for buildings, spells and people/mana, the Shaman with a white health bar, clickable unit counts, a mana bar (`FShamanSidePanelLayout`).
+- **Spell tiles:** a bar only while the spell charges; off with charges looks normal; off and empty greys out the drawing, never the box. Charges a monument gave are red, in a grey box, on top of the spell's own. Progress is kept while off.
+- **God-tier spells** (Armageddon, Teleport, Bloodlust, Ghost Army; `bGodTier`) are not normally playable and stay hidden. Testing: `ShamanGodSpells 1`.
+- **Reincarnation Circle:** Shamans start and are reborn in its middle with a flash (`AShamanCircleFlash`) that levels the ground, lifts it out of the sea, puts out lava there, makes enemy followers within 3 m flee (Warriors for less time than Braves) and converts Wildmen. Land spells move the circle; no spell damages it (`SHAMAN_Circle_Flash_Minimap_Spell_Tiles.md`). Having to Land Bridge off a circle that came back as an island is intended.
 - **Construction (3.2):** Braves carry materials from the stockpile, paid one bundle per trip; sites stall when short; cancelling refunds deliveries. Buildings go inside the build zone (circle and finished buildings), on dry, not-too-steep ground. The PM also wants new settlements (consecrate ground by prayer, or claim an enemy circle): not built yet.
 - **Training (3.3):** Braves are sent into a training building (RMB); one trainee inside, the rest queue. Cost is training mana (the training half of tribe mana) plus stockpile resources paid on entry, refunded if training stops. Warrior, Fire Warrior (ranged fireball) and Preacher (converts enemy followers permanently, keeping their unit type).
 - **Phase 3 spells:** done one spell at a time in the spec's order; part 1 is Invisibility + Magical Shield on the shared status system (`UShamanStatusComponent`). Both affect friendly followers only, never the Shaman. Durations are the spec's: Invisibility 20 s, Magical Shield 25 s. Part 2, Land Bridge, raises the real flat-map terrain (`AShamanTerrainActor` is editable; saves store changed heights), and planets since `SHAMAN_Planet_Land_Spells.md`. Part 3, Swarm, is an insect cloud on a reusable lingering-area system (`AShamanStatusArea`); panicked enemy followers flee, and forget their task (PM decision: panic cancels tasks, it does not pause them; standing guard, patrol and follow orders stay).
@@ -94,4 +99,4 @@ In: the Phase 1 slice, tribe simulation, tasks, RTS controls, gathering, constru
 
 `PlanetTest` is the sandbox: all spells, 6 Braves per tribe, a passive enemy tribe. The newest milestones await the PM's check in the editor.
 
-Path-finding on planets is in. Recommended next, not approved yet: resource nodes on planets, then the enemy settlement and raids there. Details, open questions and known gaps: `Handoffs/SHAMAN_Next_Session.md`.
+Path-finding and resource nodes on planets are in (`FPlanetResources` lays them out from the seed). Recommended next, not approved yet: the enemy settlement and raids there. Details, open questions and known gaps: `Handoffs/SHAMAN_Next_Session.md`.

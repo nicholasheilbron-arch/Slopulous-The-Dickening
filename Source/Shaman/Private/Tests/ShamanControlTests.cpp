@@ -19,6 +19,8 @@
 #include "SpellRow.h"
 #include "Engine/DataTable.h"
 #include "UI/ShamanSpellPanel.h"
+#include "UI/ShamanSidePanel.h"
+#include "Tribes/TribeMana.h"
 #include "Tribes/TribeTaskTypes.h"
 #include "GameplayTagContainer.h"
 #include "Characters/ShamanGuardRules.h"
@@ -389,12 +391,87 @@ bool FShamanSpellPanelTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("No spell data: empty panel flagged, not fake slots"), !M.bHasSpellData && M.Slots.Num() == 0);
 	Spells->SpellTable = Table;
 
-	TArray<FBox2D> Rects; FBox2D Panel(ForceInit);
-	FShamanSpellPanelLayout::ComputeSlotRects(5, 1920.f, 1080.f, 1.f, Rects, Panel);
-	TestEqual(TEXT("One rectangle per slot"), Rects.Num(), 5);
-	TestTrue(TEXT("Panel fits on screen"), Panel.Min.X >= 0.f && Panel.Max.X <= 1920.f && Panel.Min.Y >= 0.f && Panel.Max.Y <= 1080.f);
-	TestEqual(TEXT("Hit test finds the slot under the cursor"), FShamanSpellPanelLayout::HitTest(Rects, Rects[4].GetCenter()), 4);
-	TestEqual(TEXT("Hit test misses outside the slots"), FShamanSpellPanelLayout::HitTest(Rects, FVector2D(10.f, 10.f)), (int32)INDEX_NONE);
+	return true;
+}
+
+SHAMAN_CONTROL_TEST(FShamanSelectRoleTest, "Shaman.UI.PanelSelectsAndPlaces")
+bool FShamanSelectRoleTest::RunTest(const FString& Parameters)
+{
+	FControlFixture F(3);
+	AShamanPlayerController* PC = F.W.World->SpawnActor<AShamanPlayerController>();
+	PC->Possess(F.S0);
+	AShamanUnitBase* Warrior = F.W.SpawnUnit<AShamanUnitBase>(FName(TEXT("Warrior")), 0, FVector(0.f, 900.f, 100.f));
+	if (!TestNotNull(TEXT("Warrior"), Warrior)) return false;
+	TestEqual(TEXT("All three Braves, not the enemy's"), PC->SelectRole(EUnitRole::Brave, false), 3);
+	TestTrue(TEXT("...selected, and only they"), PC->Selection->Num() == 3 && !PC->Selection->IsSelected(Warrior));
+	PC->SelectRole(EUnitRole::Warrior, true);
+	TestEqual(TEXT("Shift adds the Warrior"), PC->Selection->Num(), 4);
+	PC->SelectRole(EUnitRole::Warrior, false);
+	TestTrue(TEXT("Without it, he is all there is"), PC->Selection->Num() == 1 && PC->Selection->IsSelected(Warrior));
+	PC->BeginPlacement(FName(TEXT("House")));
+	TestEqual(TEXT("Picked a House to place"), PC->GetPlacingId(), FName(TEXT("House")));
+	PC->BeginPlacement(FName(TEXT("Campfire")));
+	TestEqual(TEXT("Another one instead"), PC->GetPlacingId(), FName(TEXT("Campfire")));
+	PC->BeginPlacement(FName(TEXT("Campfire")));
+	TestFalse(TEXT("The same one again puts it away"), PC->IsPlacing());
+	return true;
+}
+
+SHAMAN_CONTROL_TEST(FShamanSpellPlacesTest, "Shaman.UI.SpellPlaces")
+bool FShamanSpellPlacesTest::RunTest(const FString& Parameters)
+{
+	using L = FShamanSidePanelLayout;
+	const UDataTable* Table = LoadObject<UDataTable>(nullptr, TEXT("/Game/Data/Spells.Spells"));
+	if (!TestNotNull(TEXT("Spells table"), Table)) return false;
+	TArray<FVector2D> Cells;
+	TMap<FName, FVector2D> At;
+	for (const FName& Id : Table->GetRowNames())
+	{
+		const FSpellRow* Row = Table->FindRow<FSpellRow>(Id, TEXT("places"));
+		TestNotNull(FString::Printf(TEXT("%s has a picture"), *Id.ToString()), Row->Icon.LoadSynchronous());
+		TestTrue(FString::Printf(TEXT("%s has a place"), *Id.ToString()), Row->PanelRow >= 0);
+		Cells.Add(At.Add(Id, FVector2D(Row->PanelColumn, Row->PanelRow)));
+	}
+	const L A = L::Compute(true, Cells, 18.f, 1.f);
+	for (int32 i = 0; i < Cells.Num(); ++i)
+	{
+		const FShamanPanelHit Hit = A.HitTest(A.Tiles[i].GetCenter());
+		TestTrue(TEXT("Every tile gets its own clicks: none overlap"), Hit.Part == EShamanPanelPart::Tile && Hit.Index == i);
+	}
+	TestTrue(TEXT("Angel of Death and Volcano on top, in the middle"), At[TEXT("AngelOfDeath")] == FVector2D(0.5f, 0.f) && At[TEXT("Volcano")] == FVector2D(1.5f, 0.f));
+	TestTrue(TEXT("Blast and Convert at the bottom right of the ordinary ones"), At[TEXT("Blast")] == FVector2D(1.f, 5.f) && At[TEXT("Convert")] == FVector2D(2.f, 5.f));
+	const L B = L::Compute(true, { FVector2D(0.f, -1.f), FVector2D(1.f, 0.f) }, 0.f, 1.f);
+	TestTrue(TEXT("One without a place goes below the rest"), B.Tiles[0].Min.Y > B.Tiles[1].Max.Y);
+	return true;
+}
+
+SHAMAN_CONTROL_TEST(FShamanSidePanelTest, "Shaman.UI.SidePanel")
+bool FShamanSidePanelTest::RunTest(const FString& Parameters)
+{
+	using L = FShamanSidePanelLayout;
+	auto Is0 = [](const FShamanPanelHit& H, EShamanPanelPart Part) { return H.Part == Part; };
+	const L A = L::Compute(true, L::GridCells(20), 18.f, 1.25f); // the HUD draws it a quarter bigger than the rest
+	TestEqual(TEXT("One tile each"), A.Tiles.Num(), 20);
+	TestTrue(TEXT("Fits at 1080p"), A.Panel.Min.X >= 0.f && A.Panel.Max.X <= 320.f && A.Panel.Max.Y <= 1080.f);
+	const float Small = L::FitScale(0.75f * 1.25f, L::GridCells(20), 18.f, 720.f);
+	TestTrue(TEXT("Fits at 720p, a little smaller"), Small > 0.8f && L::Compute(true, L::GridCells(20), 18.f, Small).Panel.Max.Y <= 720.5f);
+	TestTrue(TEXT("No smaller than it has to be"), L::FitScale(1.25f, L::GridCells(20), 18.f, 1080.f) == 1.25f);
+	TestTrue(TEXT("Map: the round part only"), Is0(A.HitTest(A.Map.GetCenter()), EShamanPanelPart::Map) && Is0(A.HitTest(A.Map.Min + FVector2D(3.f, 3.f)), EShamanPanelPart::Background));
+	auto Is = [](const FShamanPanelHit& H, EShamanPanelPart Part, int32 Index) { return H.Part == Part && H.Index == Index; };
+	for (int32 i = 0; i < 20; ++i) TestTrue(TEXT("Tile"), Is(A.HitTest(A.Tiles[i].GetCenter()), EShamanPanelPart::Tile, i));
+	for (int32 i = 0; i < L::NumTabs; ++i) TestTrue(TEXT("Tab"), Is(A.HitTest(A.Tabs[i].GetCenter()), EShamanPanelPart::Tab, i));
+	for (int32 i = 0; i < L::NumRoles; ++i) TestTrue(TEXT("Unit count"), Is(A.HitTest(A.Units[i].GetCenter()), EShamanPanelPart::Units, i));
+	TestTrue(TEXT("Shaman, help"), Is(A.HitTest(A.Shaman.GetCenter()), EShamanPanelPart::Shaman, 0) && Is(A.HitTest(A.Help.GetCenter()), EShamanPanelPart::Help, 0));
+	TestTrue(TEXT("Between things: the panel's, not the world's"), A.HitTest(FVector2D(1.f, 1.f)).Part == EShamanPanelPart::Background);
+	TestTrue(TEXT("Beside it: the world's"), A.HitTest(FVector2D(A.Panel.Max.X + 5.f, 100.f)).Part == EShamanPanelPart::None);
+	const L Folded = L::Compute(false, L::GridCells(20), 18.f, 1.25f);
+	TestTrue(TEXT("Folded up: no tiles, shorter"), Folded.Tiles.Num() == 0 && Folded.Panel.Max.Y < A.Panel.Max.Y - 200.f);
+	FTribeManaConfig C;
+	FTribeManaBreakdown Busy, Idle;
+	Busy.Working = Idle.Idle = 5;
+	Busy.PerMinute = C.ShamanPerMinute + 5 * C.BraveWorkingPerMinute;
+	Idle.PerMinute = C.ShamanPerMinute + 5 * C.IdlePerMinute;
+	TestTrue(TEXT("Everybody at work fills the mana bar, idlers don't"), L::ManaShare(Busy, C) > 0.99f && L::ManaShare(Idle, C) < 0.6f);
 	return true;
 }
 

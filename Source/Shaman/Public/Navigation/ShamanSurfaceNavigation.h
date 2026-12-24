@@ -39,10 +39,10 @@ public:
 };
 
 /**
- * Finds a way round water, cliffs and buildings, but not lava or swamps (PM decision). A straight line is tried first and is nearly always enough;
+ * Finds a way round water, cliffs, buildings, trees and rocks, but not lava or swamps (PM decision). A straight line is tried first and is nearly always enough;
  * otherwise A* over the planet's height grid (about 200 uu between points), straightened afterwards. The goal can't be
  * reached: a partial path to the nearest spot on the same land. Which land is connected to which is worked out once and
- * again when the ground changes, so hopeless goals cost no more than others. Buildings only make a way dear:
+ * again when the ground changes, so hopeless goals cost no more than others. Buildings, trees and rocks only make a way dear:
  * without another one, it still leads through. Game thread only.
  */
 class SHAMAN_API FPlanetGridPathfinder : public IShamanSurfacePathfinder
@@ -54,7 +54,7 @@ public:
 	FPlanetGridPathfinder(const FPlanetGridPathfinder&) = delete;
 	FPlanetGridPathfinder& operator=(const FPlanetGridPathfinder&) = delete;
 	float SampleSpacing = 80.f;
-	/** A step through a building counts as this many. */
+	/** A step through a building or a tree counts as this many. */
 	float WallCost = 25.f;
 	virtual FName GetPathfinderName() const override { return TEXT("PlanetGrid"); }
 	virtual FShamanSurfacePath FindPath(const UShamanTerrainSubsystem& Terrain, const FVector& Start, const FVector& Goal) const override;

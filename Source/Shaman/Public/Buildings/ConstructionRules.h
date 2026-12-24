@@ -41,7 +41,9 @@ enum class EBuilderStep : uint8
 	Fetch,    // fetch one bundle of the returned type from the stockpile
 	Stalled,  // materials are missing and the stockpile has none of them: wait at the site
 	Wait,     // every missing bundle is already on its way (other builders): wait at the site
-	Done      // everything delivered and all work done
+	Done,     // everything delivered and all work done
+	Level,    // the ground isn't level yet: dig and fill
+	Clear     // trees, rocks or piles stand on the footprint: carry what they hold off it
 };
 
 /** A site's progress. Delivered and WorkDone are saved; InFlight (bundles reserved by builders) is not. */
@@ -53,6 +55,11 @@ struct SHAMAN_API FConstructionState
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Construction") FResourceCost Delivered;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Construction") FResourceCost InFlight;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Construction") float WorkDone = 0.f;
+	/** Levelling, before anything else: the height the footprint goes to (over the sea) and Brave-seconds of it. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Construction") float LevelTarget = 0.f;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Construction") float LevelWork = 0.f;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Construction") float LevelDone = 0.f;
+	bool IsLevelled() const { return LevelDone >= LevelWork - KINDA_SMALL_NUMBER; }
 };
 
 /** Construction tuning (DA_ShamanGameData > Construction). Costs and work per building live in DT_Buildings. */
@@ -66,8 +73,15 @@ struct SHAMAN_API FConstructionConfig
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Construction", meta=(ClampMin="0")) float BuildingSpacing = 100.f;
 	/** Work one Brave does per second (a row's BuildWork is in Brave-seconds at rate 1). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Construction", meta=(ClampMin="0.01")) float WorkPerSecond = 1.f;
-	/** Placed with no Braves selected: this many idle Braves (nearest first) are sent to build. 0 = none. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Construction", meta=(ClampMin="0")) int32 AutoBuildersPerSite = 2;
+	/** Idle Braves within JoinRadius of one of the player's sites join in by themselves (nearest first) until this many work there, or its MaxBuilders. 0 = none. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Construction", meta=(ClampMin="0")) int32 AutoBuildersPerSite = 4;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Construction", meta=(ClampMin="0")) float JoinRadius = 3000.f;
+	/** Brave-seconds to level a footprint, per metre between its middle height and its highest or lowest point. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Construction", meta=(ClampMin="0")) float LevelSecondsPerMetre = 8.f;
+	/** Ground this close to level (uu) is left as it is. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Construction", meta=(ClampMin="0")) float LevelTolerance = 5.f;
+	/** Slope of the bank between levelled ground and the land around it. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Construction", meta=(ClampMin="5", ClampMax="40")) float BankSlopeDegrees = 25.f;
 	/** Health a new site starts with, as a fraction of MaxHealth; work raises it to full. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Construction", meta=(ClampMin="0.01", ClampMax="1")) float SiteStartHealthFraction = 0.1f;
 	/** Repair: fraction of MaxHealth one Brave restores per second. Repair is free (no materials). */

@@ -18,6 +18,13 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "UObject/ConstructorHelpers.h"
+#include "EngineUtils.h"
+#include "ProceduralMeshComponent.h"
+#include "Terrain/ShamanSpace.h"
+#include "Terrain/ShamanTerrainSubsystem.h"
+#include "TimerManager.h"
+#include "World/ResourceNode.h"
+#include "World/ShamanGround.h"
 
 #define LOCTEXT_NAMESPACE "ShamanBuildings"
 
@@ -71,6 +78,11 @@ void ABuildingActor::BeginPlay()
 	{
 		Mesh->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
 		Mesh->SetCanEverAffectNavigation(false);
+	}
+	if (bStartAsSite)
+	{
+		PrepareGround();
+		GetWorldTimerManager().SetTimer(SiteTimer, this, &ABuildingActor::CallNearbyBraves, 1.f, true);
 	}
 	RefreshVisuals();
 
@@ -137,6 +149,7 @@ void ABuildingActor::RefreshVisuals()
 		Tint = FMath::Lerp(Tint, FLinearColor(0.75f, 0.7f, 0.6f), 0.55f);
 	}
 	ShamanVisuals::ApplyMesh(Mesh, Row.Mesh, FallbackMesh, Scale, Tint);
+	RefreshSiteLook();
 }
 
 bool ABuildingActor::IsInvulnerable() const
@@ -152,8 +165,7 @@ bool ABuildingActor::IsInvulnerable() const
 
 FVector ABuildingActor::GetRebirthLocation() const
 {
-	const float Offset = FMath::Max(Row.MeshScale.X, Row.MeshScale.Y) * 50.f + 120.f;
-	return GetActorLocation() + GetActorForwardVector() * Offset + FVector(0.f, 0.f, 100.f);
+	return GetActorLocation() + FShamanSpace::GetUp(this, GetActorLocation()) * 100.f;
 }
 
 // ---- Construction ----------------------------------------------------------------------------------------------------
@@ -166,6 +178,16 @@ float ABuildingActor::GetBuildProgress01() const
 EBuilderStep ABuildingActor::GetNextBuilderStep(const FTribeStockpile& Stock, EResourceType& OutType) const
 {
 	if (IsComplete()) return EBuilderStep::Done;
+	if (!IsStarted())
+	{
+		if (!IsGroundLevelled()) return EBuilderStep::Level;
+		if (GetNodesToClear().Num() > 0) return EBuilderStep::Clear;
+	}
+	return GetMaterialStep(Stock, OutType);
+}
+
+EBuilderStep ABuildingActor::GetMaterialStep(const FTribeStockpile& Stock, EResourceType& OutType) const
+{
 	return FConstructionRules::NextStep(Row.Cost, Row.BuildWork, Construction, Stock, OutType);
 }
 
@@ -196,16 +218,18 @@ bool ABuildingActor::DeliverMaterial(EResourceType Type)
 
 float ABuildingActor::AddWork(float Amount)
 {
-	if (!IsUnderConstruction() || Amount <= 0.f) return 0.f;
+	if (!IsUnderConstruction() || Amount <= 0.f || !IsGroundReady()) return 0.f;
 	const float Cap = FConstructionRules::WorkCap(Row.Cost, Construction.Delivered, Row.BuildWork);
 	const float Added = FMath::Clamp(Cap - Construction.WorkDone, 0.f, Amount);
 	if (Added <= 0.f) return 0.f;
+	const bool bFirst = !IsStarted();
 	const float Before = SiteVisualStep(GetBuildProgress01());
 	Construction.WorkDone += Added;
+	if (bFirst) MoveUnitsOffFootprint();
 	// Work raises a site's health from its start fraction toward full.
 	if (Row.BuildWork > 0.f)
 		Health = FMath::Min(GetMaxHealth(), Health + GetMaxHealth() * (1.f - UShamanGameData::Get(this)->Construction.SiteStartHealthFraction) * Added / Row.BuildWork);
-	if (SiteVisualStep(GetBuildProgress01()) != Before) RefreshVisuals();
+	if (bFirst || SiteVisualStep(GetBuildProgress01()) != Before) RefreshVisuals();
 	TryComplete();
 	return Added;
 }
@@ -222,6 +246,8 @@ void ABuildingActor::Finish()
 	Construction.bUnderConstruction = false;
 	Construction.InFlight = FResourceCost();
 	Health = GetMaxHealth();
+	GetWorldTimerManager().ClearTimer(SiteTimer);
+	LeftTheJob.Reset();
 	RefreshVisuals();
 	UE_LOG(LogShaman, Log, TEXT("[Build] %s finished: %s for tribe %d."), *GetName(), *Row.DisplayName.ToString(), TribeId);
 	if (UTribeSubsystem* Tribes = GetWorld() ? GetWorld()->GetSubsystem<UTribeSubsystem>() : nullptr)
@@ -247,11 +273,13 @@ bool ABuildingActor::AddBuilder(UTribeMemberComponent* Member)
 	if (Builders.Contains(Member)) return true;
 	if (Builders.Num() >= FMath::Max(1, Row.MaxBuilders)) return false;
 	Builders.Add(Member);
+	LeftTheJob.Remove(FObjectKey(Member));
 	return true;
 }
 
 void ABuildingActor::RemoveBuilder(UTribeMemberComponent* Member)
 {
+	if (Member && IsUnderConstruction() && !IsPendingKillPending() && Builders.Contains(Member)) LeftTheJob.Add(FObjectKey(Member));
 	Builders.RemoveAll([Member](const TWeakObjectPtr<UTribeMemberComponent>& B) { return !B.IsValid() || B.Get() == Member; });
 }
 
@@ -272,6 +300,201 @@ int32 ABuildingActor::GetBuilderCount() const
 	int32 Live = 0;
 	for (const TWeakObjectPtr<UTribeMemberComponent>& B : Builders) if (B.IsValid()) ++Live;
 	return Live;
+}
+
+// ---- Preparing the ground ------------------------------------------------------------------------------------------------
+
+namespace
+{
+	/** Level ground reaches this far past the footprint: a grid cell, so the whole footprint lies flat. */
+	constexpr float LevelMargin = 200.f;
+	constexpr float BankReach = 600.f;
+}
+
+void ABuildingActor::PrepareGround()
+{
+	Construction.LevelWork = Construction.LevelDone = 0.f;
+	const FShamanGround Ground(this);
+	if (!Ground.IsEditable()) return;
+	const FConstructionConfig& C = UShamanGameData::Get(this)->Construction;
+	const FBuildingFootprint F = GetFootprint();
+	float Sum = 0.f, Low = TNumericLimits<float>::Max(), High = -TNumericLimits<float>::Max();
+	constexpr int32 N = 7;
+	for (int32 i = 0; i < N; ++i)
+		for (int32 j = 0; j < N; ++j)
+		{
+			const float H = Ground.HeightAt(F.PointAt(this, FVector2D(2.f * i / (N - 1) - 1.f, 2.f * j / (N - 1) - 1.f)));
+			Sum += H; Low = FMath::Min(Low, H); High = FMath::Max(High, H);
+		}
+	Construction.LevelTarget = FMath::Max(Sum / (N * N), 20.f); // never down into the sea
+	const float Off = FMath::Max(High - Construction.LevelTarget, Construction.LevelTarget - Low);
+	if (Off > C.LevelTolerance) Construction.LevelWork = Off / 100.f * C.LevelSecondsPerMetre;
+}
+
+void ABuildingActor::AddLevelWork(float Amount)
+{
+	if (IsStarted() || IsGroundLevelled() || Amount <= 0.f) return;
+	const float LeftBefore = Construction.LevelWork - Construction.LevelDone + LevelPending;
+	Construction.LevelDone = FMath::Min(Construction.LevelWork, Construction.LevelDone + Amount);
+	LevelPending += Amount;
+	const bool bLast = IsGroundLevelled();
+	if (!bLast && LevelPending < 0.75f) return;
+	const float Share = bLast ? 1.f : FMath::Clamp(LevelPending / FMath::Max(LeftBefore, LevelPending), 0.f, 1.f);
+	LevelPending = 0.f;
+	const float Flat = GetFootprint().GetReach() + LevelMargin;
+	const float Rise = FMath::Tan(FMath::DegreesToRadians(UShamanGameData::Get(this)->Construction.BankSlopeDegrees));
+	const float Target = Construction.LevelTarget;
+	// Flat out to the margin, then a bank up or down to the land as it is. The sea bed stays: this makes no new land.
+	FShamanGround(this).Edit(GetActorLocation(), Flat + BankReach, [&](int32, const FVector2D& P, float H) -> float
+	{
+		if (H <= 0.f) return H;
+		const float Bank = FMath::Max(0.f, (float)P.Size() - Flat) * Rise;
+		return H + (FMath::Clamp(H, FMath::Max(1.f, Target - Bank), Target + Bank) - H) * Share;
+	}, true, 0.f, this);
+	RefreshSiteLook();
+	if (bLast) { UE_LOG(LogShaman, Log, TEXT("[Build] %s: ground levelled, %d thing(s) to clear off it."), *GetName(), GetNodesToClear().Num()); }
+}
+
+TArray<AResourceNode*> ABuildingActor::GetNodesToClear() const
+{
+	TArray<AResourceNode*> Out;
+	if (IsStarted() || !GetWorld()) return Out;
+	const FBuildingFootprint F = GetFootprint();
+	for (TActorIterator<AResourceNode> It(GetWorld()); It; ++It)
+		if (IsValid(*It) && !It->IsPendingKillPending() && !It->IsSubmerged()
+			&& F.Contains(this, It->GetActorLocation(), It->GetSimpleCollisionRadius() * 0.7f)) Out.Add(*It);
+	return Out;
+}
+
+AResourceNode* ABuildingActor::FindNodeToClear(const UTribeMemberComponent* Member, const AResourceNode* Avoid) const
+{
+	AResourceNode* Best = nullptr;
+	float BestDist = TNumericLimits<float>::Max();
+	const FVector Here = Member && Member->GetOwner() ? Member->GetOwner()->GetActorLocation() : GetActorLocation();
+	for (AResourceNode* N : GetNodesToClear())
+	{
+		const float D = FShamanSpace::HorizontalDistance(this, Here, N->GetActorLocation());
+		if (N != Avoid && D < BestDist && N->HasFreeSlotFor(Member)) { Best = N; BestDist = D; }
+	}
+	return Best;
+}
+
+FVector ABuildingActor::GetPileSpot(const FVector& From) const
+{
+	const FVector Middle = GetActorLocation();
+	FVector2D Out = FShamanSpace::GroundOffset(this, Middle, From).GetSafeNormal();
+	if (Out.IsNearlyZero()) Out = FVector2D(1.f, 0.f);
+	const float Reach = GetFootprint().GetReach() + 170.f;
+	const UShamanTerrainSubsystem* Terrain = UShamanTerrainSubsystem::Get(this);
+	const bool bPlanet = Terrain && Terrain->IsPlanetActive();
+	FVector First = Middle;
+	for (int32 i = 0; i < 12; ++i)
+	{
+		const float Turn = 30.f * ((i + 1) / 2) * (i % 2 ? 1.f : -1.f); // nearest side first, then round both ways
+		FVector Spot;
+		if (!FShamanSpace::ProjectToGround(this, FShamanSpace::OffsetAlongGround(this, Middle, Out.GetRotated(Turn) * Reach), Spot)) continue;
+		if (i == 0) First = Spot;
+		if (bPlanet ? !Terrain->IsWalkable(Spot) || Terrain->IsOffLimitsWater(Spot) : Spot.Z < 0.f - 1.f) continue;
+		bool bTaken = false;
+		for (TActorIterator<ABuildingActor> It(GetWorld()); It && !bTaken; ++It)
+			bTaken = *It != this && IsValid(*It) && It->GetFootprint().Contains(this, Spot, 80.f);
+		if (!bTaken) return Spot;
+	}
+	return First;
+}
+
+void ABuildingActor::GetSimpleCollisionCylinder(float& CollisionRadius, float& CollisionHalfHeight) const
+{
+	const UStaticMesh* Shape = Mesh ? Mesh->GetStaticMesh() : nullptr;
+	const FVector Half = Shape ? Shape->GetBounds().BoxExtent * GetSizedScale() : FVector::ZeroVector;
+	CollisionRadius = (float)Half.Size2D();
+	CollisionHalfHeight = (float)Half.Z;
+}
+
+void ABuildingActor::MoveUnitsOffFootprint()
+{
+	if (!Row.bBlocksMovement || !GetWorld()) return;
+	const FBuildingFootprint F = GetFootprint();
+	for (TActorIterator<AShamanUnitBase> It(GetWorld()); It; ++It)
+	{
+		const FVector At = It->GetActorLocation();
+		if (!IsValid(*It) || !F.Contains(this, At, 40.f)) continue;
+		FVector2D Out = FShamanSpace::GroundOffset(this, F.Centre, At).GetSafeNormal();
+		if (Out.IsNearlyZero()) Out = FVector2D(1.f, 0.f);
+		const FVector To = FShamanSpace::OffsetAlongGround(this, F.Centre, Out * (F.GetReach() + 60.f));
+		FVector GroundHere, GroundThere;
+		if (!FShamanSpace::ProjectToGround(this, At, GroundHere) || !FShamanSpace::ProjectToGround(this, To, GroundThere)) continue;
+		const float Height = (float)FVector::DotProduct(At - GroundHere, FShamanSpace::GetUp(this, At));
+		It->SetActorLocation(GroundThere + FShamanSpace::GetUp(this, GroundThere) * (Height + 5.f), false, nullptr, ETeleportType::TeleportPhysics);
+	}
+}
+
+void ABuildingActor::RefreshSiteLook()
+{
+	const bool bStarted = IsStarted();
+	Mesh->SetVisibility(bStarted);
+	Mesh->SetCollisionEnabled(bStarted ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
+	if (!bStarted)
+	{
+		if (!Marker)
+		{
+			Marker = NewObject<UProceduralMeshComponent>(this);
+			Marker->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Marker->SetCanEverAffectNavigation(false);
+			Marker->SetCastShadow(false);
+			Marker->SetupAttachment(Root);
+			Marker->RegisterComponent();
+		}
+		GetFootprint().Drape(Marker, FLinearColor(1.f, 1.f, 1.f, 0.8f));
+	}
+	else if (Marker) { Marker->DestroyComponent(); Marker = nullptr; }
+
+	const bool bFrame = bStarted && IsUnderConstruction();
+	if (!bFrame)
+	{
+		for (UStaticMeshComponent* C : Frame) if (C) C->DestroyComponent();
+		Frame.Reset();
+	}
+	else if (Frame.Num() == 0)
+	{
+		// The timber frame: posts at full height with beams between their tops. The walls rise inside it.
+		const FBuildingFootprint F = GetFootprint();
+		const UStaticMesh* Shape = Mesh->GetStaticMesh();
+		const float Height = Shape ? (float)(Shape->GetBounds().BoxExtent.Z * 2.0 * GetSizedScale().Z) : 200.f;
+		TArray<FVector2D> Posts;
+		if (F.bRound) for (int32 i = 0; i < 8; ++i) Posts.Add(FVector2D(1.f, 0.f).GetRotated(45.f * i) * F.Half.X);
+		else Posts = { F.Half, FVector2D(-F.Half.X, F.Half.Y), -F.Half, FVector2D(F.Half.X, -F.Half.Y) };
+		auto Timber = [&](const FVector& At, const FRotator& Turn, const FVector& Size)
+		{
+			UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
+			C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			C->SetCanEverAffectNavigation(false);
+			C->SetupAttachment(Root);
+			C->SetStaticMesh(FallbackMesh);
+			C->SetRelativeLocationAndRotation(At, Turn);
+			C->SetRelativeScale3D(Size / 100.f);
+			C->RegisterComponent();
+			ShamanVisuals::SetTint(C, FLinearColor(0.42f, 0.27f, 0.13f));
+			Frame.Add(C);
+		};
+		for (int32 i = 0; i < Posts.Num(); ++i)
+		{
+			const FVector2D A = Posts[i], B = Posts[(i + 1) % Posts.Num()];
+			Timber(FVector(A, Height * 0.5f), FRotator::ZeroRotator, FVector(16.f, 16.f, Height));
+			Timber(FVector((A + B) * 0.5f, Height), FRotator(0.f, FMath::RadiansToDegrees(FMath::Atan2(B.Y - A.Y, B.X - A.X)), 0.f), FVector((B - A).Size(), 14.f, 14.f));
+		}
+	}
+}
+
+bool ABuildingActor::HasLeft(const UTribeMemberComponent* Member) const { return LeftTheJob.Contains(FObjectKey(Member)); }
+
+void ABuildingActor::CallNearbyBraves()
+{
+	if (!IsUnderConstruction() || TribeId != ShamanTribe::Player) return; // other tribes' chiefs hand out their work
+	const FConstructionConfig& C = UShamanGameData::Get(this)->Construction;
+	const int32 Room = FMath::Min(C.AutoBuildersPerSite, FMath::Max(1, Row.MaxBuilders)) - GetBuilderCount();
+	UShamanConstructionSubsystem* Sites = UShamanConstructionSubsystem::Get(this);
+	if (Room > 0 && Sites) Sites->AssignIdleBuilders(this, Room, TEXT("AutoBuild"), C.JoinRadius);
 }
 
 // ---- Health ----------------------------------------------------------------------------------------------------------
@@ -735,12 +958,17 @@ void ABuildingActor::SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx)
 			if (Ar.IsLoading()) LoadedResidents.Add(Who);
 		}
 	}
+	if (Ctx.Version >= 15) Ar << Construction.LevelTarget << Construction.LevelWork << Construction.LevelDone;
+	else if (Ar.IsLoading()) Construction.LevelDone = Construction.LevelWork; // was placed on the ground as it lay
 	if (Ar.IsLoading())
 	{
 		Renovation.InFlight = FResourceCost();
 		Construction.bUnderConstruction = bSite;
 		bStartAsSite = bSite;
 		Construction.InFlight = FResourceCost(); // builders' tasks are not saved
+		LevelPending = 0.f;
+		if (!bSite) GetWorldTimerManager().ClearTimer(SiteTimer);
+		else if (!GetWorldTimerManager().TimerExists(SiteTimer)) GetWorldTimerManager().SetTimer(SiteTimer, this, &ABuildingActor::CallNearbyBraves, 1.f, true);
 	}
 }
 
@@ -760,6 +988,8 @@ FText ABuildingActor::GetInteractionText(const AActor* Interactor) const
 {
 	const UTribeSubsystem* Tribes = GetWorld()->GetSubsystem<UTribeSubsystem>();
 	const bool bOwn = FShamanTargetRules::GetTribeOf(Interactor) == TribeId;
+	if (IsUnderConstruction() && !IsGroundReady())
+		return FText::Format(LOCTEXT("SitePrep", "{0} (planned): {1}"), Row.DisplayName, FText::FromString(FConstructionRules::StepName(IsGroundLevelled() ? EBuilderStep::Clear : EBuilderStep::Level)));
 	if (IsUnderConstruction())
 		return FText::Format(LOCTEXT("Site", "{0} (being built): {1}%, materials {2} of {3}"), Row.DisplayName,
 			FText::AsNumber(FMath::RoundToInt(GetBuildProgress01() * 100.f)), FText::FromString(Construction.Delivered.ToString()),

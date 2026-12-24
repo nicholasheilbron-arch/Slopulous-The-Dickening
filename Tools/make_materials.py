@@ -1,5 +1,7 @@
-# Makes the generated ground's and the lava's materials (Content/Materials/M_Terrain, M_Lava), replacing them. Run (PowerShell):
+# Makes the generated ground's and the lava's materials (Content/Materials/M_Terrain, M_Lava, M_Footprint, M_Glow), replacing them.
+# Only some of them: set SHAMAN_MATERIALS=M_Glow first. Run (PowerShell):
 # & "C:\Program Files\Epic Games\UE_5.9\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "C:\Shaman UE5\Shaman.uproject" -EnablePlugins=PythonScriptPlugin -run=pythonscript "-script=C:/Shaman UE5/Tools/make_materials.py" -unattended -AllowCommandletRendering -nosplash
+import os
 import unreal
 
 lib = unreal.MaterialEditingLibrary
@@ -31,7 +33,11 @@ def custom(m, x, y, out, code, *inputs):
         assert lib.connect_material_expressions(source, output, n, name), name
     return n
 
+ONLY = [n for n in os.environ.get("SHAMAN_MATERIALS", "").split(",") if n]
+
 def finish(m, name):
+    if ONLY and name not in ONLY:
+        return
     lib.recompile_material(m)
     ok = unreal.EditorAssetLibrary.save_loaded_asset(m, only_if_is_dirty=False)
     unreal.log_warning("MATERIAL %s saved %s" % (name, ok))
@@ -93,3 +99,24 @@ return lerp(Cold, Hot, saturate(Heat)) * lerp(4.0, 1.9, saturate(Heat));
 """, ("Color", color, ""), ("Heat", color, "A"), ("UV", uv, ""), ("T", time, ""))
 lib.connect_material_property(lava, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
 finish(m, "M_Lava")
+
+# Footprint: a flat glow in the vertices' colour, as see-through as their alpha.
+m = fresh("M_Footprint")
+m.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+m.set_editor_property("two_sided", True)
+color = node(m, unreal.MaterialExpressionVertexColor, -600, 0)
+glow = custom(m, -300, 0, unreal.CustomMaterialOutputType.CMOT_FLOAT3, "return Color * 1.6;", ("Color", color, ""))
+lib.connect_material_property(glow, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+lib.connect_material_property(color, "A", unreal.MaterialProperty.MP_OPACITY)
+finish(m, "M_Footprint")
+
+# Glow: light in the vertices' colour, added to what is behind it; alpha is how bright.
+m = fresh("M_Glow")
+m.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_ADDITIVE)
+m.set_editor_property("two_sided", True)
+color = node(m, unreal.MaterialExpressionVertexColor, -600, 0)
+glow = custom(m, -300, 0, unreal.CustomMaterialOutputType.CMOT_FLOAT3, "return Color * A * A * 14.0;", ("Color", color, ""), ("A", color, "A"))
+lib.connect_material_property(glow, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+finish(m, "M_Glow")

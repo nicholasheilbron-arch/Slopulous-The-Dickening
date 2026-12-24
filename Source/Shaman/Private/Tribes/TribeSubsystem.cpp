@@ -1,4 +1,5 @@
 #include "Tribes/TribeSubsystem.h"
+#include "World/ShamanCircleFlash.h"
 #include "Save/ShamanSaveGame.h"
 #include "Characters/ShamanUnitBase.h"
 #include "Buildings/BuildingActor.h"
@@ -369,9 +370,10 @@ void UTribeSubsystem::DoRebirth(int32 TribeId)
 	FTribeState* T = Find(TribeId);
 	if (!T) return;
 	AShamanUnitBase* S = T->Shaman.Get();
-	const ABuildingActor* C = T->Circle.Get();
+	ABuildingActor* C = T->Circle.Get();
 	if (!S || !C) return;
 	StopWaiting(*T);
+	AShamanCircleFlash::Fire(C); // first: it makes the ground she stands on
 	S->Reincarnate(C->GetRebirthLocation(), C->GetActorRotation());
 	OnShamanReborn.Broadcast(TribeId, S);
 }

@@ -20,6 +20,10 @@ namespace ShamanVisuals
 	SHAMAN_API UMaterialInterface* GetTerrainMaterial();
 	/** Glowing, flowing lava coloured by the vertices (Tools/make_materials.py). */
 	SHAMAN_API UMaterialInterface* GetLavaMaterial();
+	/** See-through glow in the vertices' colour and alpha: a planned building's footprint (Tools/make_materials.py). */
+	SHAMAN_API UMaterialInterface* GetFootprintMaterial();
+	/** Bright light in the vertices' colour, as strong as their alpha: magic (Tools/make_materials.py). */
+	SHAMAN_API UMaterialInterface* GetGlowMaterial();
 	/** Stand-in material for generated ground and sea: lit, coloured by the vertices. */
 	SHAMAN_API UMaterialInterface* GetVertexColorMaterial();
 

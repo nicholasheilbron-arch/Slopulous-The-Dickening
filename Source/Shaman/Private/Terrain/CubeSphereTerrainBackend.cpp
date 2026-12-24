@@ -22,7 +22,7 @@ void AShamanPlanetGround::Build(const FPlanetHeightField& Field, const TArray<in
 	for (int32 P : Patches) BuildPatch(Field, P);
 }
 
-static FLinearColor PlanetGroundColor(float HeightOverSea, float UpDot)
+FLinearColor AShamanPlanetGround::GroundColor(float HeightOverSea, float UpDot)
 {
 	const FLinearColor Sand(0.76f, 0.70f, 0.50f), Grass(0.15f, 0.40f, 0.10f), Heath(0.42f, 0.42f, 0.14f), Rock(0.30f, 0.26f, 0.23f), Snow(0.92f, 0.93f, 0.95f), Seabed(0.35f, 0.32f, 0.22f);
 	FLinearColor C = FMath::Lerp(Seabed, Sand, FMath::Clamp((HeightOverSea + 60.f) / 60.f, 0.f, 1.f));
@@ -99,7 +99,7 @@ void AShamanPlanetGround::BuildPatch(const FPlanetHeightField& Field, int32 Inde
 			Normals.Add(Normal);
 			const float OverSea = Frame.Radius + H - Frame.SeaLevelRadius;
 			UVs.Add(FVector2D(OverSea / 100.f, 0.f)); // the material draws contour lines from it
-			FLinearColor Color = PlanetGroundColor(OverSea, FVector::DotProduct(Normal, Dir)) * PlanetRelief(Field, Dir, H);
+			FLinearColor Color = GroundColor(OverSea, FVector::DotProduct(Normal, Dir)) * PlanetRelief(Field, Dir, H);
 			Color.A = 1.f;
 			Colors.Add(Color);
 			Tangents.Add(FProcMeshTangent(FVector::CrossProduct(Normal, FMath::Abs(Normal.Z) < 0.9f ? FVector::UpVector : FVector::ForwardVector).GetSafeNormal(), false));

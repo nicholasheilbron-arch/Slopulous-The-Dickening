@@ -57,6 +57,13 @@ struct SHAMAN_API FSpellRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bChargingByDefault = false;
 	/** Panel icon. Empty = a placeholder monogram drawn by the HUD. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) TSoftObjectPtr<UTexture2D> Icon;
+	/** Where its tile is on the spells tab, as in Populous: rows from the top, 3 columns (halves allowed). -1 = after the rest. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 PanelRow = -1;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) float PanelColumn = 0.f;
+
+	/** God-tier: not part of the normal game. Not listed, unlocked or cycled to unless the Shaman really holds it (a Stone Head
+	 *  gave it) or the god spells are switched on for testing (ShamanGodSpells 1). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bGodTier = false;
 
 	/** Super spells with the full range of 100 reach the whole map (Teleport, Armageddon). */
 	bool IsGlobal() const { return bSuperSpell && RangeRaw >= 100.f; }

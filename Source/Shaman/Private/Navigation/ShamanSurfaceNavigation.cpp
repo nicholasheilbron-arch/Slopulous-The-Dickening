@@ -3,6 +3,7 @@
 #include "Terrain/ShamanTerrainBackend.h"
 #include "Terrain/PlanetHeightField.h"
 #include "Buildings/BuildingActor.h"
+#include "World/ResourceNode.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Algo/Reverse.h"
@@ -249,27 +250,38 @@ struct FPlanetGridPathfinder::FNavGrid
 
 namespace ShamanSurfaceNavPrivate
 {
-	/** Buildings are walked round. Lava and swamps are not: keeping out of them is the player's job (PM decision). */
+	/** Buildings, trees and rocks are walked round. Lava and swamps are not: keeping out of them is the player's job (PM decision). */
 	struct FObstacles
 	{
 		struct FDisc { FVector Where; float RadiusSq; };
 		TArray<FDisc> Walls;
+		/** Which walls reach into a cube of space: there are hundreds of trees, and A* asks at every step. */
+		TMap<FIntVector, TArray<int32, TInlineAllocator<4>>> Cells;
+		static constexpr double CellSize = 500.0;
+		static int32 CellOf(double X) { return FMath::FloorToInt32(X / CellSize); }
 
 		FObstacles(const UWorld* World, const FVector& Start, const FVector& Goal)
 		{
 			if (!World) return;
-			for (TActorIterator<ABuildingActor> It(World); It; ++It)
+			auto Add = [&](const FVector& At, float Radius)
 			{
-				if (!IsValid(*It) || !It->GetRow().bBlocksMovement || It->GetFootprintRadius() <= 0.f) continue;
-				const FVector At = It->GetActorLocation();
-				const float Sq = FMath::Square(It->GetFootprintRadius() + 20.f);
+				const float R = Radius + 20.f, Sq = FMath::Square(R);
 				// The one the unit is at, or going to, is not in its way.
-				if (FVector::DistSquared(At, Start) > Sq && FVector::DistSquared(At, Goal) > Sq) Walls.Add({ At, Sq });
-			}
+				if (FVector::DistSquared(At, Start) <= Sq || FVector::DistSquared(At, Goal) <= Sq) return;
+				const int32 Index = Walls.Add({ At, Sq });
+				for (int32 X = CellOf(At.X - R); X <= CellOf(At.X + R); ++X)
+					for (int32 Y = CellOf(At.Y - R); Y <= CellOf(At.Y + R); ++Y)
+						for (int32 Z = CellOf(At.Z - R); Z <= CellOf(At.Z + R); ++Z) Cells.FindOrAdd(FIntVector(X, Y, Z)).Add(Index);
+			};
+			for (TActorIterator<ABuildingActor> It(World); It; ++It)
+				if (IsValid(*It) && It->GetRow().bBlocksMovement && It->IsStarted() && It->GetFootprintRadius() > 0.f) Add(It->GetActorLocation(), It->GetFootprintRadius());
+			for (TActorIterator<AResourceNode> It(World); It; ++It)
+				if (IsValid(*It) && It->GetRow().bBlocksMovement) Add(It->GetActorLocation(), It->GetSimpleCollisionRadius());
 		}
 		bool InWall(const FVector& P) const
 		{
-			for (const FDisc& D : Walls) if (FVector::DistSquared(D.Where, P) < D.RadiusSq) return true;
+			if (const auto* Here = Cells.Find(FIntVector(CellOf(P.X), CellOf(P.Y), CellOf(P.Z))))
+				for (const int32 i : *Here) if (FVector::DistSquared(Walls[i].Where, P) < Walls[i].RadiusSq) return true;
 			return false;
 		}
 	};

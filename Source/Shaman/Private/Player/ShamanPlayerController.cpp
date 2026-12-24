@@ -42,6 +42,7 @@
 #include "Game/ShamanGameData.h"
 #include "World/ResourceNode.h"
 #include "World/ShamanSacredGround.h"
+#include "ProceduralMeshComponent.h"
 #include "Tribes/TribeEconomy.h"
 
 static TAutoConsoleVariable<int32> CVarShamanDebugSelection(
@@ -445,7 +446,7 @@ void AShamanPlayerController::OnSelectPressed()
 	const bool bMouse = GetMousePosition(X, Y);
 	if (SelectionDiagnostics()) { UE_LOG(LogShaman, Log, TEXT("[SelectDiag] LMB pressed: mouse %s (%.0f,%.0f)"), bMouse ? TEXT("ok") : TEXT("UNAVAILABLE"), X, Y); }
 	if (!bMouse) return;
-	if (HandleSpellPanelClick(FVector2D(X, Y))) return; // the panel takes the click: no selection gesture
+	if (HandlePanelClick(FVector2D(X, Y))) return; // the panel takes the click: no selection gesture
 	if (IsPlacing())
 	{
 		// 3.2: LMB places the building (Shift keeps placing for another one).
@@ -589,12 +590,47 @@ int32 AShamanPlayerController::CommandManTower(const TArray<AShamanUnitBase*>& U
 	return Ordered;
 }
 
-bool AShamanPlayerController::HandleSpellPanelClick(const FVector2D& ScreenPos)
+int32 AShamanPlayerController::SelectRole(EUnitRole Kind, bool bAdditive)
 {
-	const AShamanHUD* HUD = Cast<AShamanHUD>(GetHUD());
-	if (!HUD || !HUD->IsOverSpellPanel(ScreenPos)) return false;
-	FShamanSpellSlot Slot;
-	if (!HUD->HitTestSpellPanel(ScreenPos, Slot)) return true; // panel background / footer: swallow, do nothing
+	RefreshPlayerTribe();
+	const UTribeSubsystem* Tribes = GetWorld() ? GetWorld()->GetSubsystem<UTribeSubsystem>() : nullptr;
+	if (!Tribes || !Selection) return 0;
+	TArray<AShamanUnitBase*> Units;
+	for (AShamanUnitBase* U : Tribes->GetFollowers(GetPlayerTribe()))
+		if (U->GetRow().Role == Kind && FShamanSelectionRules::IsSelectable(U, GetPlayerTribe())) Units.Add(U);
+	Selection->SelectUnits(Units, bAdditive);
+	return Units.Num();
+}
+
+bool AShamanPlayerController::HandlePanelClick(const FVector2D& ScreenPos)
+{
+	AShamanHUD* HUD = Cast<AShamanHUD>(GetHUD());
+	const FShamanPanelHit Hit = HUD ? HUD->HitTestPanel(ScreenPos) : FShamanPanelHit();
+	switch (Hit.Part)
+	{
+	case EShamanPanelPart::None: return false;
+	case EShamanPanelPart::Tab: HUD->OpenTab((EShamanPanelTab)Hit.Index, true); return true;
+	case EShamanPanelPart::Help: HUD->ToggleHelp(); return true;
+	case EShamanPanelPart::Map:
+	{
+		FVector Place;
+		if (RTSCamera && HUD->GetMapPlace(ScreenPos, Place)) RTSCamera->FocusOn(Place);
+		return true;
+	}
+	case EShamanPanelPart::Shaman: SelectShaman(); return true;
+	case EShamanPanelPart::Units:
+		SelectRole(FShamanSidePanelLayout::Roles[Hit.Index], IsInputKeyDown(EKeys::LeftShift) || IsInputKeyDown(EKeys::RightShift));
+		return true;
+	case EShamanPanelPart::Tile: break;
+	default: return true; // the panel itself: takes the click, does nothing
+	}
+	if (HUD->GetPanelTab() == EShamanPanelTab::Buildings)
+	{
+		if (HUD->GetPanelBuildings().IsValidIndex(Hit.Index)) BeginPlacement(HUD->GetPanelBuildings()[Hit.Index]);
+		return true;
+	}
+	if (!HUD->GetSpellPanelModel().Slots.IsValidIndex(Hit.Index)) return true;
+	const FShamanSpellSlot Slot = HUD->GetSpellPanelModel().Slots[Hit.Index];
 	AShamanCharacter* S = Cast<AShamanCharacter>(GetPawn());
 	if (Slot.State == EShamanSpellSlotState::Available && S && ArmSpell(Slot.SpellId))
 	{
@@ -612,12 +648,17 @@ bool AShamanPlayerController::HandleSpellPanelClick(const FVector2D& ScreenPos)
 	return true;
 }
 
-bool AShamanPlayerController::HandleSpellPanelRightClick(const FVector2D& ScreenPos)
+bool AShamanPlayerController::HandlePanelRightClick(const FVector2D& ScreenPos)
 {
 	const AShamanHUD* HUD = Cast<AShamanHUD>(GetHUD());
-	if (!HUD || !HUD->IsOverSpellPanel(ScreenPos)) return false;
-	FShamanSpellSlot Slot;
-	if (!HUD->HitTestSpellPanel(ScreenPos, Slot)) return true; // panel background: swallow (no world command)
+	const FShamanPanelHit Hit = HUD ? HUD->HitTestPanel(ScreenPos) : FShamanPanelHit();
+	if (Hit.Part == EShamanPanelPart::None) return false;
+	if (Hit.Part != EShamanPanelPart::Tile || HUD->GetPanelTab() != EShamanPanelTab::Spells || !HUD->GetSpellPanelModel().Slots.IsValidIndex(Hit.Index))
+	{
+		if (IsPlacing()) CancelPlacement(); // as a right click anywhere else
+		return true;
+	}
+	const FShamanSpellSlot Slot = HUD->GetSpellPanelModel().Slots[Hit.Index];
 	AShamanCharacter* S = Cast<AShamanCharacter>(GetPawn());
 	if (S && S->Spells && Slot.State == EShamanSpellSlotState::Available && S->Spells->ToggleSpellCharging(Slot.SpellId))
 	{
@@ -682,8 +723,16 @@ void AShamanPlayerController::OnOrbitPressed()
 }
 
 void AShamanPlayerController::OnOrbitReleased() { bOrbiting = false; }
-void AShamanPlayerController::OnZoomIn() { ZoomCamera(1.f); }
-void AShamanPlayerController::OnZoomOut() { ZoomCamera(-1.f); }
+void AShamanPlayerController::OnZoomIn() { ZoomMapOrCamera(1); }
+void AShamanPlayerController::OnZoomOut() { ZoomMapOrCamera(-1); }
+
+void AShamanPlayerController::ZoomMapOrCamera(int32 Steps)
+{
+	float X = 0.f, Y = 0.f;
+	AShamanHUD* HUD = Cast<AShamanHUD>(GetHUD());
+	if (HUD && GetMousePosition(X, Y) && HUD->HitTestPanel(FVector2D(X, Y)).Part == EShamanPanelPart::Map) HUD->ZoomMap(Steps);
+	else ZoomCamera((float)Steps);
+}
 void AShamanPlayerController::OnFocusSelection() { FocusCameraOnSelection(); }
 void AShamanPlayerController::OnFocusShaman() { FocusCameraOnShaman(); }
 void AShamanPlayerController::OnClearSelection()
@@ -702,7 +751,7 @@ void AShamanPlayerController::OnCommandPressed()
 	float X = 0.f, Y = 0.f;
 	if (!GetMousePosition(X, Y) || !Selection) return;
 	const FVector2D Mouse(X, Y);
-	if (HandleSpellPanelRightClick(Mouse)) return; // the panel takes the click (charging on/off): no world command
+	if (HandlePanelRightClick(Mouse)) return; // the panel takes the click (charging on/off): no world command
 	if (IsCastingSpell()) { DisarmSpell(); return; } // RMB puts the spell away
 	if (IsPlacing()) { CancelPlacement(); return; } // RMB leaves placement
 	CancelSelectGesture();
@@ -1218,7 +1267,11 @@ ABuildingActor* AShamanPlayerController::PickBuilding(const FVector2D& ScreenPos
 	FHitResult Hit;
 	FCollisionQueryParams Params(TEXT("ShamanRTSPickBuilding"), true, GetPawn());
 	if (!GetWorld()->LineTraceSingleByChannel(Hit, Origin, Origin + Dir * 500000.f, ECC_Visibility, Params)) return nullptr;
-	return Cast<ABuildingActor>(Hit.GetActor());
+	if (ABuildingActor* B = Cast<ABuildingActor>(Hit.GetActor())) return B;
+	if (Hit.GetActor() && Hit.GetActor()->IsA<AResourceNode>()) return nullptr;
+	// Nothing of a planned building stands yet: its footprint on the ground is what one points at.
+	const UShamanConstructionSubsystem* Construction = UShamanConstructionSubsystem::Get(this);
+	return Construction ? Construction->FindPlannedSiteAt(Hit.ImpactPoint) : nullptr;
 }
 
 void AShamanPlayerController::OnGuardShamanPressed()
@@ -1237,7 +1290,7 @@ void AShamanPlayerController::OnPlaceFlagPressed()
 	if (!GetMousePosition(X, Y)) return;
 	const FVector2D Mouse(X, Y);
 	if (const AShamanHUD* HUD = Cast<AShamanHUD>(GetHUD()))
-		if (HUD->IsOverSpellPanel(Mouse)) return;
+		if (HUD->IsOverPanel(Mouse)) return;
 	FVector Ground;
 	if (!GetGroundUnderScreen(Mouse, Ground)) { UE_LOG(LogShaman, Log, TEXT("[Flag] no ground under the cursor")); return; }
 	PlaceGuardFlag(Ground);
@@ -1271,9 +1324,15 @@ void AShamanPlayerController::CyclePlacement()
 		CancelPlacement();
 		return;
 	}
-	const int32 Current = Ids.IndexOfByKey(PlacingId);
+	BeginPlacement(Ids[(Ids.IndexOfByKey(PlacingId) + 1) % Ids.Num()]); // INDEX_NONE + 1 = the first one
+}
+
+void AShamanPlayerController::BeginPlacement(FName BuildingId)
+{
+	if (BuildingId == PlacingId) { CancelPlacement(); return; }
 	DisarmSpell();
-	PlacingId = Ids[(Current + 1) % Ids.Num()]; // INDEX_NONE + 1 = the first one
+	PlacingId = BuildingId;
+	if (AShamanHUD* HUD = Cast<AShamanHUD>(GetHUD())) HUD->OpenTab(EShamanPanelTab::Buildings, false);
 	CancelSelectGesture();
 	UpdatePlacementPreview();
 	const FBuildingRow* Row = UShamanConstructionSubsystem::FindBuildingRow(this, PlacingId);
@@ -1285,6 +1344,7 @@ void AShamanPlayerController::CancelPlacement()
 {
 	PlacingId = NAME_None;
 	PlacementPreview = FPlacementCheck();
+	ShowPlacementMarker(false);
 }
 
 void AShamanPlayerController::UpdatePlacementPreview()
@@ -1292,12 +1352,50 @@ void AShamanPlayerController::UpdatePlacementPreview()
 	const UShamanConstructionSubsystem* Construction = UShamanConstructionSubsystem::Get(this);
 	float X = 0.f, Y = 0.f;
 	FVector Ground;
-	if (!Construction || !GetMousePosition(X, Y) || !GetGroundUnderScreen(FVector2D(X, Y), Ground))
+	const AShamanHUD* HUD = Cast<AShamanHUD>(GetHUD());
+	if (!Construction || !GetMousePosition(X, Y) || (HUD && HUD->IsOverPanel(FVector2D(X, Y))) || !GetGroundUnderScreen(FVector2D(X, Y), Ground))
 	{
 		PlacementPreview = FPlacementCheck();
+		ShowPlacementMarker(false);
 		return;
 	}
 	PlacementPreview = Construction->CheckPlacement(GetPlayerTribe(), PlacingId, Ground);
+	ShowPlacementMarker(true);
+}
+
+float AShamanPlayerController::GetPlacementYaw() const
+{
+	// Face the camera's view direction (flat worlds: yaw only), so the long side of a house faces the player.
+	return PlayerCameraManager ? PlayerCameraManager->GetCameraRotation().Yaw : 0.f;
+}
+
+void AShamanPlayerController::ShowPlacementMarker(bool bShow)
+{
+	const FBuildingRow* Row = bShow ? UShamanConstructionSubsystem::FindBuildingRow(this, PlacingId) : nullptr;
+	if (!Row || PlacementPreview.Result == EPlacementResult::NoGround)
+	{
+		if (PlacementMarker) PlacementMarker->SetActorHiddenInGame(true);
+		return;
+	}
+	UProceduralMeshComponent* Shape = PlacementMarker ? Cast<UProceduralMeshComponent>(PlacementMarker->GetRootComponent()) : nullptr;
+	if (!Shape)
+	{
+		FActorSpawnParameters P;
+		P.ObjectFlags |= RF_Transient;
+		PlacementMarker = GetWorld()->SpawnActor<AActor>(P);
+		if (!PlacementMarker) return;
+		Shape = NewObject<UProceduralMeshComponent>(PlacementMarker);
+		Shape->SetMobility(EComponentMobility::Movable);
+		Shape->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Shape->SetCanEverAffectNavigation(false);
+		Shape->SetCastShadow(false);
+		PlacementMarker->SetRootComponent(Shape);
+		Shape->RegisterComponent();
+	}
+	PlacementMarker->SetActorHiddenInGame(false);
+	PlacementMarker->SetActorLocation(PlacementPreview.Ground);
+	const FVector Forward = FShamanSpace::UprightRotation(this, PlacementPreview.Ground, FRotator(0.f, GetPlacementYaw(), 0.f).Vector()).Vector();
+	FBuildingFootprint::Of(*Row, PlacementPreview.Ground, Forward).Drape(Shape, PlacementPreview.IsOk() ? FLinearColor(1.f, 1.f, 1.f, 0.8f) : FLinearColor(1.f, 0.06f, 0.03f, 0.8f));
 }
 
 ABuildingActor* AShamanPlayerController::CommandPlaceBuilding(const FVector& Ground, const TArray<AShamanUnitBase*>& Units)
@@ -1305,16 +1403,13 @@ ABuildingActor* AShamanPlayerController::CommandPlaceBuilding(const FVector& Gro
 	UShamanConstructionSubsystem* Construction = UShamanConstructionSubsystem::Get(this);
 	if (!Construction || PlacingId.IsNone()) return nullptr;
 	RefreshPlayerTribe();
-	// Face the camera's view direction (flat worlds: yaw only), so the long side of a house faces the player.
-	const float Yaw = PlayerCameraManager ? PlayerCameraManager->GetCameraRotation().Yaw : 0.f;
+	const float Yaw = GetPlacementYaw();
 	FPlacementCheck Check;
 	ABuildingActor* Site = Construction->PlaceSite(GetPlayerTribe(), PlacingId, Ground, Yaw, Check);
 	PlacementPreview = Check;
 	if (!Site) return nullptr;
 	MarkCommand(Check.Ground, false);
-	const int32 N = CommandBuild(Units, Site);
-	if (N == 0)
-		Construction->AssignIdleBuilders(Site, UShamanGameData::Get(this)->Construction.AutoBuildersPerSite, TEXT("AutoBuild"));
+	CommandBuild(Units, Site); // idle Braves nearby join by themselves (ABuildingActor::CallNearbyBraves)
 	return Site;
 }
 

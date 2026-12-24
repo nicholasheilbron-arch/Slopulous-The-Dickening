@@ -9,6 +9,7 @@
 #include "Buildings/BuildingActor.h"
 #include "World/SurfaceProbeActor.h"
 #include "World/PlanetWaterActor.h"
+#include "World/ResourceNode.h"
 #include "Tribes/TribeSubsystem.h"
 #include "TribeComponent.h"
 #include "SpellComponent.h"
@@ -32,6 +33,12 @@
 #include "HAL/PlatformMemory.h"
 #include "HAL/PlatformTime.h"
 #include "DrawDebugHelpers.h"
+
+namespace
+{
+	/** The Wildmen's camp, from the start site. */
+	const FVector2D WildmenAt(-1600.f, 0.f);
+}
 
 AShamanPlanetGameMode::AShamanPlanetGameMode()
 {
@@ -149,7 +156,7 @@ void AShamanPlanetGameMode::EnsureWorldGenerated()
 
 ABuildingActor* AShamanPlanetGameMode::SpawnCircle(int32 Tribe, const FVector2D& Offset)
 {
-	// Upright, inside a protected terrain region.
+	// Upright. Its ground is not protected: land spells move the circle.
 	const FVector G = GroundAt(Offset);
 	const FTransform T(FShamanSpace::UprightRotation(this, G, FVector(1.f, 0.f, 0.f)), G);
 	ABuildingActor* B = GetWorld()->SpawnActorDeferred<ABuildingActor>(ABuildingActor::StaticClass(), T, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
@@ -158,8 +165,7 @@ ABuildingActor* AShamanPlanetGameMode::SpawnCircle(int32 Tribe, const FVector2D&
 	B->TribeId = Tribe;
 	B->FinishSpawning(T);
 	SpawnedActors.Add(B);
-	const int32 Region = UShamanTerrainSubsystem::Get(this)->RegisterProtectedRegion(G, CircleProtectRadius, TEXT("ReincarnationCircle"));
-	if (Tribe == 0) CircleRegionId = Region;
+	Settlements.Add(G);
 	return B;
 }
 
@@ -191,7 +197,7 @@ void AShamanPlanetGameMode::SpawnEnemyTribe()
 	Tribes->SetTribePassive(1, bEnemyPassive);
 	if (!FindEnemySite(Site)) { UE_LOG(LogShaman, Warning, TEXT("Planet: no land for the enemy tribe near the start.")); return; }
 	SpawnCircle(1, Site);
-	SpawnUnit(ShamanClass, ActiveData->ShamanUnitId, 1, UnitSpawnAt(Site + FVector2D(500.f, 0.f), 100.f));
+	SpawnUnit(ShamanClass, ActiveData->ShamanUnitId, 1, UnitSpawnAt(Site, 100.f)); // on their circle
 	for (int32 i = 0; i < NumBraves; ++i)
 	{
 		const float A = 2.f * PI * (i + 0.5f) / FMath::Max(1, NumBraves);
@@ -200,13 +206,32 @@ void AShamanPlanetGameMode::SpawnEnemyTribe()
 	UE_LOG(LogShaman, Log, TEXT("Planet: enemy tribe %.0f m from the start, %s"), Site.Size() / 100.f, bEnemyPassive ? TEXT("passive") : TEXT("active"));
 }
 
+void AShamanPlanetGameMode::SpawnResources()
+{
+	const double T0 = FPlatformTime::Seconds();
+	const TArray<FPlanetResources::FKeepFree> KeepFree = { { GroundAt(FVector2D(900.f, 0.f)), 550.f }, { GroundAt(WildmenAt), 500.f } };
+	const TArray<FPlanetResourceSpot> Spots = FPlanetResources::Generate(*UShamanTerrainSubsystem::Get(this), Settlements, KeepFree, Planet.Seed, Resources);
+	const double T1 = FPlatformTime::Seconds();
+	for (const FPlanetResourceSpot& S : Spots)
+	{
+		const FQuat Upright = FShamanSpace::UprightRotation(this, S.Location, FVector(1.f, 0.f, 0.f)).Quaternion();
+		const FTransform T(Upright * FQuat(FVector::UpVector, FMath::DegreesToRadians(S.Yaw)), S.Location);
+		AResourceNode* R = GetWorld()->SpawnActorDeferred<AResourceNode>(AResourceNode::StaticClass(), T, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+		if (!R) continue;
+		R->ResourceId = ResourceIdFor(S.Type);
+		R->FinishSpawning(T);
+		SpawnedActors.Add(R);
+	}
+	UE_LOG(LogShaman, Log, TEXT("Planet: %d resource nodes laid out in %.1f ms, spawned in %.1f ms"), Spots.Num(), (T1 - T0) * 1000.0, (FPlatformTime::Seconds() - T1) * 1000.0);
+}
+
 void AShamanPlanetGameMode::SetUpTribes()
 {
 	for (AActor* A : SpawnedActors)
 	{
 		AShamanUnitBase* U = Cast<AShamanUnitBase>(A);
 		if (!IsValid(U) || U->GetTribeId() < 0) continue;
-		// Braves stroll about their settlement: idle, so the player's build whatever is placed (one holding a position wouldn't).
+		// Braves stroll about their settlement: idle, so the player's build whatever is placed.
 		U->SetOrder(U->IsShaman() ? EFollowerOrder::HoldPosition : EFollowerOrder::Wander, U->GetActorLocation());
 	}
 	UTribeSubsystem* Tribes = GetWorld()->GetSubsystem<UTribeSubsystem>();
@@ -226,7 +251,8 @@ void AShamanPlanetGameMode::GiveAllSpells(AShamanCharacter* S) const
 	if (!S || !S->Spells || !S->Spells->SpellTable) return;
 	S->ShamanUnlockAllSpells();
 	for (const FName& Id : S->Spells->SpellTable->GetRowNames())
-		if (S->Spells->IsSpellImplemented(Id) && !S->Spells->IsPermanentSpell(Id)) S->Spells->AddCharges(Id, SuperSpellCharges);
+		if (S->Spells->IsSpellImplemented(Id) && !S->Spells->IsPermanentSpell(Id) && (AShamanCharacter::AreGodSpellsOn() || !S->Spells->GetSpellRow(Id)->bGodTier))
+			S->Spells->AddCharges(Id, SuperSpellCharges);
 }
 
 void AShamanPlanetGameMode::SpawnPlanetContent()
@@ -245,21 +271,22 @@ void AShamanPlanetGameMode::SpawnPlanetContent()
 
 	Circle = SpawnCircle(0, FVector2D::ZeroVector);
 
-	PlayerSpawn = UnitSpawnAt(FVector2D(900.f, 0.f), 100.f);
+	PlayerSpawn = UnitSpawnAt(FVector2D::ZeroVector, 100.f); // in the middle of the circle
 
-	// The player's Braves, around the Shaman.
+	// The player's Braves, together beside it.
 	for (int32 i = 0; i < NumBraves; ++i)
 	{
 		const float A = 2.f * PI * i / FMath::Max(1, NumBraves);
 		SpawnUnit(UnitClass, ActiveData->BraveUnitId, 0, UnitSpawnAt(FVector2D(900.f + 320.f * FMath::Cos(A), 320.f * FMath::Sin(A)), 95.f));
 	}
 	if (bEnemyTribe) SpawnEnemyTribe();
+	SpawnResources();
 
 	// Wildmen for the Convert test.
 	for (int32 i = 0; i < NumWildmen; ++i)
 	{
 		const float A = 2.f * PI * i / FMath::Max(1, NumWildmen);
-		SpawnUnit(UnitClass, ActiveData->WildmanUnitId, -1, UnitSpawnAt(FVector2D(-1600.f + 250.f * FMath::Cos(A), 250.f * FMath::Sin(A)), 95.f));
+		SpawnUnit(UnitClass, ActiveData->WildmanUnitId, -1, UnitSpawnAt(WildmenAt + FVector2D(FMath::Cos(A), FMath::Sin(A)) * 250.f, 95.f));
 	}
 
 	// Surface object aligned to the terrain normal.
@@ -332,6 +359,7 @@ void AShamanPlanetGameMode::StartPlay()
 	EnsureWorldGenerated();
 	AGameModeBase::StartPlay(); // skip the flat-world navmesh warning in AShamanGameMode::StartPlay
 	FpsWindowStart = FPlatformTime::Seconds();
+	StartAtCircles();
 	SetUpTribes();
 	if (bAllSpells)
 		if (const APlayerController* PC = GetWorld()->GetFirstPlayerController()) GiveAllSpells(Cast<AShamanCharacter>(PC->GetPawn()));
@@ -358,7 +386,8 @@ void AShamanPlanetGameMode::RegenerateWorld(int32 Seed)
 {
 	DestroyWorld();
 	if (UShamanTerrainSubsystem* T = UShamanTerrainSubsystem::Get(this)) T->ShutdownTerrain();
-	Circle = nullptr; Probe = nullptr; Sea = nullptr; Sun = nullptr; FillLight = nullptr; CircleRegionId = -1;
+	Circle = nullptr; Probe = nullptr; Sea = nullptr; Sun = nullptr; FillLight = nullptr;
+	Settlements.Reset();
 	Planet.Seed = Seed;
 	EnsureWorldGenerated();
 	SetUpTribes(); // a save being loaded replaces all of it
@@ -481,6 +510,8 @@ void AShamanPlanetGameMode::ShamanTerrainProtectedTest()
 	TArray<FTerrainModification> Before; T->GetEditLog(Before);
 	const float H0 = T->GetTerrainHeight(Circle->GetActorLocation());
 
+	const int32 Region = T->RegisterProtectedRegion(Circle->GetActorLocation(), CircleProtectRadius, TEXT("ProtectedTest"));
+
 	FTerrainModification M;
 	M.Op = ETerrainOp::Raise; M.Center = Circle->GetActorLocation(); M.Radius = 400.f; M.Strength = 300.f; M.Source = TEXT("ProtectedTest");
 	const FTerrainModificationResult R1 = T->ModifyTerrain(M);
@@ -488,9 +519,10 @@ void AShamanPlanetGameMode::ShamanTerrainProtectedTest()
 	M.Center = GroundAt(FVector2D(CircleProtectRadius + 300.f, 0.f));
 	const FTerrainModificationResult R2 = T->ModifyTerrain(M);
 	TArray<FTerrainModification> After; T->GetEditLog(After);
-	const bool bPass = R1.Status == ETerrainModifyStatus::RejectedProtected && R1.BlockingRegionId == CircleRegionId
+	const bool bPass = R1.Status == ETerrainModifyStatus::RejectedProtected && R1.BlockingRegionId == Region
 		&& R2.Status == ETerrainModifyStatus::RejectedProtected && After.Num() == Before.Num()
 		&& T->GetTerrainHeight(Circle->GetActorLocation()) == H0;
+	T->UnregisterProtectedRegion(Region);
 	const FString Msg = FString::Printf(TEXT("ProtectedTest: %s (centre: %s, edge: %s, edits %d->%d)"), bPass ? TEXT("PASS") : TEXT("FAIL"),
 		*UEnum::GetValueAsString(R1.Status), *UEnum::GetValueAsString(R2.Status), Before.Num(), After.Num());
 	UE_LOG(LogShaman, Log, TEXT("%s"), *Msg);

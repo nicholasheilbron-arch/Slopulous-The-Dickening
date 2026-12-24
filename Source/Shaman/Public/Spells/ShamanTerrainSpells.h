@@ -37,6 +37,7 @@ public:
 	virtual FVector GetSpawnLocation(const FSpellEffectContext& Ctx) const override;
 	virtual FString GetHudText() const override;
 	virtual bool IsDeadlyAt(const FVector& Where) const override;
+	virtual bool PutOutLava(const FVector& Middle, float Range) override;
 	/** How much of the line has torn open. */
 	float GetOpenLength() const;
 	bool IsLavaHot() const;
@@ -78,6 +79,7 @@ public:
 	virtual FString GetHudText() const override;
 	virtual float GetBlockedGroundRadius() const override { return Radius; }
 	virtual bool IsDeadlyAt(const FVector& Where) const override;
+	virtual bool PutOutLava(const FVector& Middle, float Range) override;
 	/** 1 while erupting, fading to 0 as the lava cools. */
 	float GetHeat() const;
 	bool IsErupting() const { return GetAge() < Duration; }

@@ -48,6 +48,7 @@ FShamanSpellPanelModel FShamanSpellPanelModel::Build(const USpellComponent* Spel
 		if (Row)
 		{
 			S.bSuperSpell = Row->bSuperSpell;
+			S.Cell = FVector2D(Row->PanelColumn, Row->PanelRow);
 			S.ManaCost = (Row->bSuperSpell && !M.bChargeEconomy) ? 0.f : Row->ManaCost;
 			S.ChargeCost = FSpellChargeRules::GetChargeCost(*Row);
 			S.CooldownTotal = Row->Cooldown;
@@ -86,7 +87,7 @@ FShamanSpellPanelModel FShamanSpellPanelModel::Build(const USpellComponent* Spel
 		const bool bImplemented = IsSpellImplemented(*Row, Spells, Effects);
 		if (bKnown) AddSlot(Id, Row, bImplemented ? EShamanSpellSlotState::Available : EShamanSpellSlotState::Unimplemented);
 		else if (Spells->IsSpellAvailableOnMap(Id)) AddSlot(Id, Row, EShamanSpellSlotState::Discoverable);
-		else if (bImplemented && FSpellChargeRules::IsChargeable(*Row)) AddSlot(Id, Row, EShamanSpellSlotState::Locked);
+		else if (bImplemented && !Row->bGodTier && FSpellChargeRules::IsChargeable(*Row)) AddSlot(Id, Row, EShamanSpellSlotState::Locked);
 		else ++M.NumHiddenUnimplemented; // future spells: never listed just because a row exists
 	}
 	// Known ids with no table row cannot be cast (CastSpell needs the row): show them as unavailable, never hide them.
@@ -98,29 +99,4 @@ FShamanSpellPanelModel FShamanSpellPanelModel::Build(const USpellComponent* Spel
 int32 FShamanSpellPanelModel::FindSlot(FName SpellId) const
 {
 	return Slots.IndexOfByPredicate([SpellId](const FShamanSpellSlot& S) { return S.SpellId == SpellId; });
-}
-
-void FShamanSpellPanelLayout::ComputeSlotRects(int32 NumSlots, float ScreenW, float ScreenH, float UIScale, TArray<FBox2D>& OutRects, FBox2D& OutPanel)
-{
-	OutRects.Reset();
-	const float Tile = 64.f * UIScale, Gap = 5.f * UIScale, Pad = 7.f * UIScale, Margin = 16.f * UIScale, Title = 20.f * UIScale;
-	const int32 Rows = FMath::Max(1, FMath::DivideAndRoundUp(FMath::Max(NumSlots, 1), Columns));
-	const float PanelW = Columns * Tile + (Columns - 1) * Gap + 2.f * Pad;
-	const float PanelH = Title + Rows * Tile + (Rows - 1) * Gap + 2.f * Pad + FooterHeight(UIScale);
-	const float X0 = ScreenW - Margin - PanelW;
-	// Right edge, vertically centred, below the mode banner / help line and clear of the bottom-left bars.
-	const float Y0 = FMath::Clamp(ScreenH * 0.5f - PanelH * 0.5f, 90.f * UIScale, FMath::Max(90.f * UIScale, ScreenH - PanelH - 16.f * UIScale));
-	OutPanel = FBox2D(FVector2D(X0, Y0), FVector2D(X0 + PanelW, Y0 + PanelH));
-	for (int32 i = 0; i < NumSlots; ++i)
-	{
-		const float X = X0 + Pad + (i % Columns) * (Tile + Gap);
-		const float Y = Y0 + Pad + Title + (i / Columns) * (Tile + Gap);
-		OutRects.Add(FBox2D(FVector2D(X, Y), FVector2D(X + Tile, Y + Tile)));
-	}
-}
-
-int32 FShamanSpellPanelLayout::HitTest(const TArray<FBox2D>& Rects, const FVector2D& Point)
-{
-	for (int32 i = 0; i < Rects.Num(); ++i) if (Rects[i].IsInside(Point)) return i;
-	return INDEX_NONE;
 }

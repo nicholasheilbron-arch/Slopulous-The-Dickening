@@ -220,6 +220,14 @@ void USpellComponent::LearnSpell(FName SpellId)
 	NotifySpellbookChanged(SpellId);
 }
 
+void USpellComponent::ForgetSpell(FName SpellId)
+{
+	const bool bKnew = KnownSpellIds.Remove(SpellId) > 0;
+	SpellCharges.Remove(SpellId);
+	ChargeStates.Remove(SpellId);
+	if (bKnew) NotifySpellbookChanged(SpellId);
+}
+
 void USpellComponent::AddCharges(FName SpellId, int32 Charges)
 {
 	if (Charges <= 0) return;

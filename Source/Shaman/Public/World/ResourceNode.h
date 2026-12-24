@@ -37,6 +37,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Resource") float GetHarvestSeconds() const { return FMath::Max(0.f, Row.HarvestSeconds); }
 	UFUNCTION(BlueprintCallable, Category="Resource") int32 GetBundlesPerTrip() const { return FMath::Max(1, Row.BundlesPerTrip); }
 	UFUNCTION(BlueprintCallable, Category="Resource") int32 GetMaxGatherers() const { return FMath::Max(1, Row.MaxGatherers); }
+	/** A spell sank the ground under it: nobody can get there (until the ground comes up again). */
+	bool IsSubmerged() const;
+	/** Half its width when full, upright. The actor's bounds are no use on a planet: a tree there may lie on its side. */
+	virtual void GetSimpleCollisionCylinder(float& CollisionRadius, float& CollisionHalfHeight) const override;
 	UFUNCTION(BlueprintCallable, Category="Resource") bool CanRegrow() const { return Row.RegrowSeconds > 0.f && Row.RegrowAmount > 0; }
 
 	/** Units holding a slot right now (dead / destroyed holders are dropped first). */
@@ -44,11 +48,18 @@ public:
 	/** Member could take a slot: one is free, or Member already holds one. */
 	bool HasFreeSlotFor(const UTribeMemberComponent* Member) const;
 	/** Takes a slot for Member (idempotent). False when the node is full or depleted. */
-	bool ReserveSlot(UTribeMemberComponent* Member);
+	bool ReserveSlot(UTribeMemberComponent* Member, bool bEvenIfEmpty = false);
 	void ReleaseSlot(const UTribeMemberComponent* Member);
 
 	/** Takes up to Want bundles. Starts regrowth, or removes the node once empty when it never regrows. */
 	int32 Harvest(int32 Want);
+	/** Builders clearing the ground: takes up to Want bundles; once empty it is gone for good, even one that regrows. */
+	int32 Uproot(int32 Want);
+	/** Bundles laid down on the ground (rows WoodPile, StonePile...). Anybody can fetch them like from any other node. */
+	bool IsPile() const { return ResourceId == PileIdOf(Row.Type); }
+	static FName PileIdOf(EResourceType Type);
+	/** Lays Amount bundles down at Where: on a pile of the same kind close by if there is one with room, else on a new one. */
+	static void DropPile(UWorld* World, EResourceType Type, int32 Amount, const FVector& Where);
 	/** One regrowth step (the timer calls it; tests call it directly). Returns bundles added. */
 	int32 RegrowStep();
 

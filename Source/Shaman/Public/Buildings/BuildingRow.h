@@ -56,6 +56,8 @@ struct SHAMAN_API FBuildingRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float BuildZoneRadius = 0.f;
 	/** Ground radius the building takes (other buildings keep out of it). 0 = from MeshScale. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float FootprintRadius = 0.f;
+	/** The ground it takes is a circle, not a rectangle (round huts, cones). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bRoundFootprint = false;
 
 	/** Above 0: a guard tower. The tribe's Shaman can climb it, and from up there her spells reach this much farther
 	 *  (0.3 = 30%), on top of what the ground it stands on gives. */

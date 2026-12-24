@@ -3,6 +3,7 @@
 #include "Game/ShamanGameMode.h"
 #include "Terrain/TerrainTypes.h"
 #include "Tribes/TribeEconomy.h"
+#include "World/PlanetResources.h"
 #include "ShamanPlanetGameMode.generated.h"
 
 class UShamanTerrainBackend;
@@ -32,6 +33,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, Config, Category="Planet") FPlanetSettings Planet;
 	/** Backend class. Falls back to the analytic backend (no visible ground, no terrain spells). */
 	UPROPERTY(EditDefaultsOnly, Config, Category="Planet") FSoftClassPath TerrainBackendClass;
+	/** The region the console command ShamanTerrainProtectedTest tries out. */
 	UPROPERTY(EditDefaultsOnly, Category="Planet") float CircleProtectRadius = 700.f;
 	UPROPERTY(EditDefaultsOnly, Category="Planet") int32 NumWildmen = 4;
 	/** Braves each tribe starts with. */
@@ -44,8 +46,10 @@ public:
 	/** The player starts with every working spell, fully charged. */
 	UPROPERTY(EditDefaultsOnly, Category="Sandbox") bool bAllSpells = true;
 	UPROPERTY(EditDefaultsOnly, Category="Sandbox") int32 SuperSpellCharges = 3;
-	/** Added to the player's stockpile: this map has nothing to gather. */
-	UPROPERTY(EditDefaultsOnly, Category="Sandbox") FResourceCost StartingResources = FResourceCost(60, 40, 20, 60);
+	/** Trees, berries, stone and ore: laid out from the planet's seed. */
+	UPROPERTY(EditDefaultsOnly, Category="Planet") FPlanetResourceConfig Resources;
+	/** Added to the player's stockpile. Nothing: Braves gather it (console: ShamanGiveResources). */
+	UPROPERTY(EditDefaultsOnly, Category="Sandbox") FResourceCost StartingResources;
 	/** Spawn a directional + sky light when the level has no lights (empty test maps). */
 	UPROPERTY(EditDefaultsOnly, Category="Planet") bool bSpawnLightsIfMissing = true;
 
@@ -86,6 +90,7 @@ protected:
 	/** Land around it, as near to EnemyDistance as it gets. */
 	bool FindEnemySite(FVector2D& OutOffset) const;
 	void SpawnEnemyTribe();
+	void SpawnResources();
 	/** Orders and resources. After the units and tribes have begun play: that sets their defaults. */
 	void SetUpTribes();
 	void SpawnLightsIfMissing();
@@ -97,6 +102,8 @@ protected:
 	FVector StartDir = FVector::UpVector;
 	FTransform PlayerSpawn;
 	UPROPERTY(Transient) ABuildingActor* Circle = nullptr;
+	/** Where the tribes' circles stand. */
+	TArray<FVector> Settlements;
 	UPROPERTY(Transient) ASurfaceProbeActor* Probe = nullptr;
 	UPROPERTY(Transient) APlanetWaterActor* Sea = nullptr;
 	/** Turns the sun with the place looked at (Up there), so it always stands at SunElevation. */
@@ -106,7 +113,6 @@ protected:
 	FVector SunSide = FVector::ForwardVector;
 	UPROPERTY(Transient) ADirectionalLight* Sun = nullptr;
 	UPROPERTY(Transient) ADirectionalLight* FillLight = nullptr;
-	int32 CircleRegionId = -1;
 	FString BackendOption;
 
 	// Rolling performance log

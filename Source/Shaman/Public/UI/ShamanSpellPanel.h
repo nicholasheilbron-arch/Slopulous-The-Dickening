@@ -42,22 +42,28 @@ struct SHAMAN_API FShamanSpellSlot
 	bool bCharging = false;      // charging switched on
 	bool bCanToggleCharging = false;
 	bool bFull = false;
+	FVector2D Cell = FVector2D(0.f, -1.f); // column, row on the panel; row -1 = no place of its own
 	UTexture2D* Icon = nullptr;  // row icon (loaded), null = placeholder monogram
 	FString Monogram;            // placeholder glyph text
 
-	/** Switched off: drawn dimmed, also with every charge ready (a charge that is used won't come back). */
 	bool IsChargingOff() const { return bCanToggleCharging && !bCharging; }
+	/** As in Populous: only a spell that is charging has a bar under its picture. */
+	bool HasBar() const { return bChargeEconomy && bPermanent && MaxCharges > 0 && bCharging; }
+	/** Not charging and nothing left to cast: the picture is greyed out. With a charge left it looks as usual. */
+	bool IsGreyedOut() const { return IsChargingOff() && GetAvailableCharges() <= 0; }
+	/** Holds charges a monument gave, over and above its own: a grey box with a red charge for each. */
+	bool IsGift() const { return TemporaryCharges > 0; }
 	bool IsTemporaryOnly() const { return !bPermanent && TemporaryCharges > 0; }
 	int32 GetAvailableCharges() const { return StoredCharges + TemporaryCharges; }
 };
 
 /**
  * Data model of the spell panel. Built every frame from the caster's USpellComponent (the only spell state) and its
- * USpellEffectDispatcherComponent, in DataTable row order. One slot per spell that is relevant here:
+ * USpellEffectDispatcherComponent, in DataTable row order (each slot knows its place on the panel). One slot per spell that is relevant here:
  *   - known (permanent or temporary charges): Available, or Unimplemented when its effect has no handler;
  *   - available to discover on this map (USpellComponent::IsSpellAvailableOnMap) and not learned: Discoverable ("?");
- *   - otherwise a working permanent spell: Locked (blank tile);
- *   - everything else (future spells without an effect, super spells without charges) is not shown at all; it is
+ *   - otherwise a working permanent spell that is not god-tier: Locked (blank tile);
+ *   - everything else (future spells without an effect, super and god-tier spells the Shaman doesn't hold) is not shown at all; it is
  *     only counted in NumHiddenUnimplemented for tests and logs.
  */
 struct SHAMAN_API FShamanSpellPanelModel
@@ -78,15 +84,4 @@ struct SHAMAN_API FShamanSpellPanelModel
 	int32 FindSlot(FName SpellId) const;
 	/** Two-letter placeholder glyph from a display name ("Blast (Taka)" -> "Bl", "Magical Shield" -> "MS"). */
 	static FString MakeMonogram(const FString& DisplayName);
-};
-
-/** Screen layout of the panel (3 columns, parchment tiles, right edge, footer for the mana line and hints). Shared by
- *  the HUD (drawing) and the controller (click hit test) so both always agree. */
-struct SHAMAN_API FShamanSpellPanelLayout
-{
-	static constexpr int32 Columns = 3;
-	static void ComputeSlotRects(int32 NumSlots, float ScreenW, float ScreenH, float UIScale, TArray<FBox2D>& OutRects, FBox2D& OutPanel);
-	static int32 HitTest(const TArray<FBox2D>& Rects, const FVector2D& Point);
-	/** Footer strip (inside OutPanel, below the tiles). */
-	static float FooterHeight(float UIScale) { return 46.f * UIScale; }
 };

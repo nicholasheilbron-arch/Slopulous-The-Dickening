@@ -15,6 +15,8 @@ class SHAMAN_API AShamanPlanetGround : public AActor
 public:
 	AShamanPlanetGround();
 	void Build(const FPlanetHeightField& Field, const TArray<int32>& Patches);
+	/** The colour of bare ground this high, this level (1 = flat). The map shows the same. */
+	static FLinearColor GroundColor(float HeightOverSea, float UpDot);
 	UPROPERTY() UMaterialInterface* Material = nullptr;
 	UPROPERTY() TArray<UProceduralMeshComponent*> Meshes; // by patch
 private:

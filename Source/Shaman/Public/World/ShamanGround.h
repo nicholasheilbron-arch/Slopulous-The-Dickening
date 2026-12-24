@@ -23,12 +23,14 @@ public:
 	FVector PointAt(const FVector& Where) const;
 
 	/**
-	 * One edit: NewHeight(grid point, offset from Center, height now) for every grid point within Radius. Reincarnation
-	 * Circles, sacred ground and terrain-locked buildings keep their ground, or all buildings with bKeepAllBuildings.
+	 * One edit: NewHeight(grid point, offset from Center, height now) for every grid point within Radius. Sacred
+	 * ground and terrain-locked buildings keep their ground, or all buildings with bKeepAllBuildings. Spells always
+	 * move the ground under a Reincarnation Circle, and the circle with it.
+	 * Except: not a spell but work on this building: its own ground does change, and circles keep theirs.
 	 * Whatever stands there follows the ground. Returns the number of changed grid points.
 	 */
 	int32 Edit(const FVector& Center, float Radius, TFunctionRef<float(int32, const FVector2D&, float)> NewHeight,
-		bool bKeepAllBuildings = false, float KeepMargin = 100.f) const;
+		bool bKeepAllBuildings = false, float KeepMargin = 100.f, const AActor* Except = nullptr) const;
 
 	/** 1 inside CoreShare of the radius, fading smoothly to 0 at the edge. */
 	static float Weight(float Distance, float Radius, float CoreShare);

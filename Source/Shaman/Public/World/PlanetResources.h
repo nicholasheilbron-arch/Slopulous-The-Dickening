@@ -1,0 +1,53 @@
+#pragma once
+#include "CoreMinimal.h"
+#include "World/WorldGenTypes.h"
+#include "PlanetResources.generated.h"
+
+class UShamanTerrainSubsystem;
+
+/** What a planet has to gather. Around the settlements the same for every tribe; the rest is spread over the land. */
+USTRUCT(BlueprintType)
+struct SHAMAN_API FPlanetResourceConfig
+{
+	GENERATED_BODY()
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlements") int32 Trees = 24;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlements") int32 Food = 6;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlements") int32 Stone = 4;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlements") int32 Ore = 2;
+	/** Kept free around a settlement's middle (uu). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlements") float ClearRadius = 900.f;
+	/** A settlement's own resources lie within this; the ones of the wide world don't. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlements") float AreaRadius = 4000.f;
+	/** Where there is too little land, look as far as this. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlements") float MaxAreaRadius = 7000.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="World") int32 Forests = 22;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="World") int32 TreesPerForest = 10;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="World") int32 WorldFood = 24;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="World") int32 WorldStone = 16;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="World") int32 WorldOre = 10;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Placement") float ForestRadius = 900.f;
+	/** Between any two of them: units fit through a forest. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Placement") float Spacing = 330.f;
+	/** Over the sea: out of the reach of the waterline. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Placement") float MinHeight = 50.f;
+};
+
+struct SHAMAN_API FPlanetResourceSpot
+{
+	EWorldMarkerType Type = EWorldMarkerType::Tree;
+	FVector Location = FVector::ZeroVector;
+	/** Degrees round the local up. */
+	float Yaw = 0.f;
+	/** Index of the settlement it was laid out for; INDEX_NONE in the wide world. */
+	int32 Settlement = INDEX_NONE;
+};
+
+/** Where the resource nodes of a planet go. Same planet, same seed, same places: only dry, walkable ground. */
+struct SHAMAN_API FPlanetResources
+{
+	struct FKeepFree { FVector Center; float Radius; };
+	static TArray<FPlanetResourceSpot> Generate(const UShamanTerrainSubsystem& Terrain, const TArray<FVector>& Settlements,
+		const TArray<FKeepFree>& KeepFree, int32 Seed, const FPlanetResourceConfig& Config);
+};

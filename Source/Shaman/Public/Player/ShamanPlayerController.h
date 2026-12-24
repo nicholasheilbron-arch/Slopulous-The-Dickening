@@ -125,6 +125,10 @@ public:
 	// placing), RMB or Backspace stops placing. RMB on one of your sites / damaged buildings: the selected Braves build /
 	// repair it. Delete over one of your sites cancels it (its delivered materials go back to the stockpile).
 	void CyclePlacement();
+	/** Starts placing this building (the panel). Again with the same one: stops. */
+	void BeginPlacement(FName BuildingId);
+	/** Selects every unit of that kind (or adds them). Returns how many. */
+	int32 SelectRole(EUnitRole Kind, bool bAdditive);
 	void CancelPlacement();
 	bool IsPlacing() const { return !PlacingId.IsNone(); }
 	FName GetPlacingId() const { return PlacingId; }
@@ -187,11 +191,11 @@ protected:
 	// Input handlers
 	void OnToggleModePressed();
 	void OnSelectPressed();
-	/** RTS: LMB over the spell panel selects a spell (never casts). Returns true when the panel took the click. */
-	bool HandleSpellPanelClick(const FVector2D& ScreenPos);
-	/** RTS: RMB over the spell panel toggles charging of an eligible permanent spell (never selects, never commands).
-	 *  Returns true when the panel took the click. */
-	bool HandleSpellPanelRightClick(const FVector2D& ScreenPos);
+	/** RTS: LMB on the side panel: its tabs, the Shaman, a kind of unit, a building to place or a spell to cast. True when
+	 *  the panel took the click. */
+	bool HandlePanelClick(const FVector2D& ScreenPos);
+	/** RTS: RMB on a spell in the side panel switches its charging on or off. True when the panel took the click. */
+	bool HandlePanelRightClick(const FVector2D& ScreenPos);
 	void OnSelectReleased();
 	void OnCommandPressed();
 	void OnGuardShamanPressed();
@@ -222,6 +226,8 @@ protected:
 	void OnOrbitReleased();
 	void OnZoomIn();
 	void OnZoomOut();
+	/** The wheel: over the round map it zooms that. */
+	void ZoomMapOrCamera(int32 Steps);
 	void OnFocusSelection();
 	void OnFocusShaman();
 	void OnClearSelection();
@@ -268,4 +274,9 @@ protected:
 	// Building placement (3.2)
 	FName PlacingId;
 	FPlacementCheck PlacementPreview;
+	/** The white (red: not here) footprint under the cursor while placing. */
+	UPROPERTY(Transient) TObjectPtr<AActor> PlacementMarker;
+	void ShowPlacementMarker(bool bShow);
+	/** Which way a building placed now would face. */
+	float GetPlacementYaw() const;
 };

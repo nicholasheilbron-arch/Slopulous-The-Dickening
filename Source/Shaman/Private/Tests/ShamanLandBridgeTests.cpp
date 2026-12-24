@@ -22,7 +22,7 @@
  *  - Crossing: on a small generated-style terrain (land | water channel | land), the cast raises a dry path across
  *    the water: the grid, the collision mesh (traces) and the ground units and placement use all agree; the sides
  *    and the rest of the map stay; a unit in the water is lifted onto the deck; casting again changes nothing.
- *  - Keep: a Reincarnation Circle's ground is never raised.
+ *  - Keep: a building's ground is never raised; a Reincarnation Circle rides up with its own.
  *  - SaveHeights: only edited heights are saved; loading restores them, and a save without edits undoes them.
  *  - NoTerrain: a world without flat terrain (or a planet) raises nothing and doesn't fail.
  */
@@ -150,11 +150,12 @@ bool FShamanLandBridgeKeepTest::RunTest(const FString& Parameters)
 	FTribeTestWorld W;
 	AShamanTerrainActor* T = SpawnTerrain(W.World);
 	AShamanCharacter* S = W.SpawnUnit<AShamanCharacter>(W.Data->ShamanUnitId, 0, FVector(-1200.f, 1200.f, LandZ + 100.f));
-	ABuildingActor* Circle = W.SpawnCircle(1, FVector(0.f, 1200.f, SeaZ));
-	if (!TestNotNull(TEXT("Terrain"), T) || !TestNotNull(TEXT("Circle"), Circle) || !TestNotNull(TEXT("Shaman"), S)) return false;
+	ABuildingActor* Hut = W.SpawnBuilding(TEXT("House"), 1, FVector(0.f, 1200.f, SeaZ));
+	ABuildingActor* Circle = W.SpawnCircle(1, FVector(0.f, -1200.f, SeaZ));
+	if (!TestNotNull(TEXT("Terrain"), T) || !TestNotNull(TEXT("House"), Hut) || !TestNotNull(TEXT("Circle"), Circle) || !TestNotNull(TEXT("Shaman"), S)) return false;
 	CastBridge(S, FVector(1200.f, 1200.f, LandZ));
-	TestTrue(TEXT("The Reincarnation Circle's ground is untouched"), FMath::IsNearlyEqual(T->GetHeightAt(FVector2D(0.f, 1200.f)), SeaZ));
-	const float KeepRadius = Circle->GetFootprintRadius() + 100.f; // USpellEffect_LandBridge::BuildingMargin
+	TestTrue(TEXT("The house's ground is untouched"), FMath::IsNearlyEqual(T->GetHeightAt(FVector2D(0.f, 1200.f)), SeaZ));
+	const float KeepRadius = Hut->GetFootprintRadius() + 100.f; // USpellEffect_LandBridge::BuildingMargin
 	int32 Raised = 0, Checked = 0;
 	for (const float X : { -400.f, -200.f, 200.f, 400.f }) // water points on the path
 	{
@@ -162,7 +163,11 @@ bool FShamanLandBridgeKeepTest::RunTest(const FString& Parameters)
 		++Checked;
 		if (FMath::IsNearlyEqual(T->GetHeightAt(FVector2D(X, 1200.f)), LandZ, 0.5f)) ++Raised;
 	}
-	TestEqual(TEXT("Water on the path outside the circle's ground is raised"), Raised, Checked);
+	TestEqual(TEXT("Water on the path outside the house's ground is raised"), Raised, Checked);
+
+	S->SetActorLocation(FVector(-1200.f, -1200.f, LandZ + 100.f));
+	CastBridge(S, FVector(1200.f, -1200.f, LandZ));
+	TestTrue(TEXT("A Reincarnation Circle rides up with its ground"), FMath::IsNearlyEqual(T->GetHeightAt(FVector2D(0.f, -1200.f)), LandZ, 1.f) && FMath::IsNearlyEqual((float)Circle->GetActorLocation().Z, LandZ, 2.f));
 	return true;
 }
 

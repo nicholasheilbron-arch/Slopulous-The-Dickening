@@ -56,10 +56,14 @@ public:
 	 *  Returns how many got the task. */
 	int32 AssignBuilders(ABuildingActor* Building, const TArray<UTribeMemberComponent*>& Members, FName Source);
 	/** Sends up to Count idle (not following, guarding or fighting) available workers of the building's tribe, nearest
-	 *  first. Returns how many. */
-	int32 AssignIdleBuilders(ABuildingActor* Building, int32 Count, FName Source);
+	 *  first, within Radius when it is above 0. A Brave that has arrived where it was told to stand counts as idle; one that
+	 *  was taken off this very site does not. Returns how many. */
+	int32 AssignIdleBuilders(ABuildingActor* Building, int32 Count, FName Source, float Radius = 0.f);
 	/** Cancels a site: builders stop, delivered materials go back to the stockpile. */
 	bool CancelSite(ABuildingActor* Site);
+
+	/** The site not yet begun (nothing of it stands) whose footprint Where is on; null if none. */
+	ABuildingActor* FindPlannedSiteAt(const FVector& Where) const;
 
 	/** Construction sites of a tribe (TribeId < 0: every tribe). */
 	TArray<ABuildingActor*> GetSites(int32 TribeId) const;

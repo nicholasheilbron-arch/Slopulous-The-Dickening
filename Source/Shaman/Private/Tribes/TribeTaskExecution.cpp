@@ -510,7 +510,7 @@ bool FUnitTaskExecutor::IssueMove(double Now)
 		|| Kind == ETaskExecKind::Train || Kind == ETaskExecKind::LiveIn;
 	AActor* GoalActor = (Kind == ETaskExecKind::MoveToActor && T) ? T->TargetActor.Get() : (bLegs ? GatherGoalActor.Get() : nullptr);
 	const ETaskMoveRequest Answer = Mover->RequestTaskMove(Goal, GoalActor, Acceptance * 0.75f);
-	if (Kind == ETaskExecKind::LiveIn && Answer != ETaskMoveRequest::Accepted) // UpdateLiveIn decides what that means
+	if (IsOnErrand() && Answer != ETaskMoveRequest::Accepted) // the caller decides what that means
 	{
 		LastResult = Answer == ETaskMoveRequest::Failed ? ETaskMoveResult::RequestFailed : ETaskMoveResult::Unreachable;
 		LastReason = Answer == ETaskMoveRequest::Failed ? FName(TEXT("NoPath")) : FName(TEXT("Unreachable"));
@@ -544,6 +544,7 @@ void FUnitTaskExecutor::Disrupt(double Now)
 	case ETaskExecKind::Build:
 	case ETaskExecKind::Repair:
 		if (BuildPhase == EBuildPhase::AtSite) EnterBuildPhase(EBuildPhase::ToSite, Now); // no work done from afar
+		else if (BuildPhase == EBuildPhase::Harvesting) { ReleaseNodeSlot(); EnterBuildPhase(EBuildPhase::ToNode, Now); }
 		break;
 	case ETaskExecKind::Train:
 		if (bInTrainingQueue)
@@ -633,9 +634,9 @@ FString FUnitTaskExecutor::Describe() const
 	}
 	if (HasControl() && (Kind == ETaskExecKind::Build || Kind == ETaskExecKind::Repair))
 	{
-		static const TCHAR* PhaseNames[] = { TEXT("to site"), TEXT("at site"), TEXT("to store"), TEXT("carrying") };
+		static const TCHAR* PhaseNames[] = { TEXT("to site"), TEXT("at site"), TEXT("to store"), TEXT("carrying"), TEXT("to node"), TEXT("harvesting"), TEXT("to pile") };
 		return FString::Printf(TEXT("exec %s #%d: %s, %s%s"), FTribeTaskExecutionRules::KindName(Kind), TaskId,
-			PhaseNames[FMath::Clamp((int32)BuildPhase, 0, 3)], FConstructionRules::StepName(BuildStep),
+			PhaseNames[FMath::Clamp((int32)BuildPhase, 0, 6)], FConstructionRules::StepName(BuildStep),
 			bCarryingForSite ? *FString::Printf(TEXT(" (1 %s)"), FGatherRules::ResourceName(BuildFetchType)) : TEXT(""));
 	}
 	if (HasControl() && Kind == ETaskExecKind::Train)
@@ -669,7 +670,7 @@ void FUnitTaskExecutor::EnterGatherPhase(EGatherPhase NewPhase, double Now)
 
 bool FUnitTaskExecutor::IsUsableNode(const AResourceNode* Node) const
 {
-	return Node && !Node->IsPendingKillPending() && !Node->IsDepleted() && Node->GetResourceType() == GatherType
+	return Node && !Node->IsPendingKillPending() && !Node->IsDepleted() && !Node->IsSubmerged() && Node->GetResourceType() == GatherType
 		&& Node->HasFreeSlotFor(Member.Get());
 }
 
@@ -685,7 +686,7 @@ AResourceNode* FUnitTaskExecutor::FindNextNode(float Radius) const
 	for (TActorIterator<AResourceNode> It(W); It; ++It)
 	{
 		AResourceNode* N = *It;
-		if (!N || N->IsPendingKillPending() || (Kind == ETaskExecKind::LiveIn && N == AvoidNode.Get())) continue;
+		if (!N || N->IsPendingKillPending() || N->IsSubmerged() || ((Kind == ETaskExecKind::LiveIn || Kind == ETaskExecKind::Build) && N == AvoidNode.Get())) continue;
 		FGatherNodeCandidate C;
 		C.DistanceFromUnit = FShamanSpace::HorizontalDistance(M, Here, N->GetActorLocation());
 		C.DistanceFromOrigin = FShamanSpace::HorizontalDistance(M, GatherOrigin, N->GetActorLocation());
@@ -898,6 +899,8 @@ void FUnitTaskExecutor::BeginBuild(const FTribeTask& Task, double Now)
 	bMaterialReserved = false;
 	bCarryingForSite = false;
 	bDepositFirst = false;
+	bClearing = false;
+	AvoidNode = nullptr;
 	BuildStep = EBuilderStep::Wait;
 	const FString Unit = GetNameSafe(M ? M->GetOwner() : nullptr);
 	if (!Site || Site->IsPendingKillPending() || Site->GetTribeId() != M->TribeId)
@@ -938,7 +941,7 @@ void FUnitTaskExecutor::ReleaseBuild()
 {
 	UTribeMemberComponent* M = Member.Get();
 	ABuildingActor* Site = BuildSite.Get();
-	if (bCarryingForSite && M && M->IsCarrying())
+	if ((bCarryingForSite || bClearing) && M && M->IsCarrying())
 	{
 		// The bundle never reached the site: it goes back where it came from.
 		if (UTribeComponent* Tribe = TaskTribe.Get())
@@ -950,8 +953,58 @@ void FUnitTaskExecutor::ReleaseBuild()
 	bMaterialReserved = false;
 	bCarryingForSite = false;
 	bDepositFirst = false;
+	bClearing = false;
 	BuildSite = nullptr;
 	LastWorkTime = -1.0;
+}
+
+void FUnitTaskExecutor::GoToNode(AResourceNode* Node, bool bToClear, double Now)
+{
+	GatherNode = Node;
+	GatherType = Node->GetResourceType();
+	bClearing = bToClear;
+	EnterBuildPhase(EBuildPhase::ToNode, Now);
+	ContinueBuild(Now);
+}
+
+void FUnitTaskExecutor::AbandonErrand(double Now)
+{
+	ReleaseNodeSlot();
+	ABuildingActor* Site = BuildSite.Get();
+	if (bMaterialReserved && Site) Site->ReleaseMaterial(BuildFetchType);
+	bMaterialReserved = false;
+	bClearing = false;
+	GatherNode = nullptr;
+	EnterBuildPhase(EBuildPhase::ToSite, Now);
+}
+
+bool FUnitTaskExecutor::SetOutForSite(bool bPilesOnly, double Now)
+{
+	ABuildingActor* Site = BuildSite.Get();
+	if (!Site) return false;
+	const FVector SiteAt = Site->GetActorLocation();
+	const float PileReach = Site->GetFootprint().GetReach() + 500.f;
+	for (const bool bPiles : { true, false })
+	{
+		if (!bPiles && bPilesOnly) break;
+		for (const EResourceType Type : GShamanResources)
+		{
+			if (FConstructionRules::Unclaimed(Site->GetRow().Cost, Site->GetConstructionState(), Type) <= 0) continue;
+			GatherType = Type;
+			GatherOrigin = SiteAt;
+			AResourceNode* Node = nullptr;
+			if (!bPiles) Node = FindNextNode();
+			else
+				for (TActorIterator<AResourceNode> It(Site->GetWorld()); It && !Node; ++It)
+					if (It->IsPile() && *It != AvoidNode.Get() && IsUsableNode(*It) && FShamanSpace::HorizontalDistance(Site, SiteAt, It->GetActorLocation()) <= PileReach) Node = *It;
+			if (!Node || !Site->ReserveMaterial(Type)) continue;
+			BuildFetchType = Type;
+			bMaterialReserved = true;
+			GoToNode(Node, false, Now);
+			return true;
+		}
+	}
+	return false;
 }
 
 bool FUnitTaskExecutor::WalkLeg(AActor* GoalActor, const FVector& GoalAt, float LegAcceptance, double Now, bool& bOutFailed)
@@ -971,7 +1024,7 @@ bool FUnitTaskExecutor::WalkLeg(AActor* GoalActor, const FVector& GoalAt, float 
 		LastResult = ETaskMoveResult::Arrived;
 		return true;
 	}
-	if (S.Action == ETaskStepAction::Fail && Kind == ETaskExecKind::LiveIn) { bOutFailed = true; LastReason = S.Reason; LastResult = S.Result; return false; }
+	if (S.Action == ETaskStepAction::Fail && IsOnErrand()) { bOutFailed = true; LastReason = S.Reason; LastResult = S.Result; return false; }
 	if (S.Action == ETaskStepAction::Fail) { bOutFailed = true; Finish(ETribeTaskState::Failed, S.Reason, S.Result); return false; }
 	if (!IssueMove(Now)) bOutFailed = true; // IssueMove finished the task (except a resident's)
 	return false;
@@ -1075,6 +1128,51 @@ void FUnitTaskExecutor::UpdateBuild(double Now)
 		ContinueBuild(Now);
 		return;
 	}
+	case EBuildPhase::ToNode:
+	{
+		AResourceNode* Node = GatherNode.Get();
+		if (!Node || Node->IsPendingKillPending() || (bClearing ? !Node->HasFreeSlotFor(M) : !IsUsableNode(Node))) { AbandonErrand(Now); return; }
+		const float NodeAcceptance = C.ActorArrivalRadius + FMath::Clamp(Node->GetSimpleCollisionRadius(), 0.f, 2000.f);
+		if (!WalkLeg(Node, Node->GetActorLocation(), NodeAcceptance, Now, bFailed))
+		{
+			if (bFailed) { AvoidNode = Node; AbandonErrand(Now); }
+			return;
+		}
+		if (!Node->ReserveSlot(M, bClearing)) { AbandonErrand(Now); return; }
+		bHoldingSlot = true;
+		EnterBuildPhase(EBuildPhase::Harvesting, Now);
+		HarvestEndsAt = Now + Node->GetHarvestSeconds();
+		return;
+	}
+	case EBuildPhase::Harvesting:
+	{
+		AResourceNode* Node = GatherNode.Get();
+		Progress.LastProgressTime = Now;
+		if (!Node || Node->IsPendingKillPending()) { AbandonErrand(Now); return; }
+		if (Now < HarvestEndsAt) return;
+		ReleaseNodeSlot(); // before the last bundle removes the node
+		const FVector NodeAt = Node->GetActorLocation();
+		const EResourceType Type = Node->GetResourceType();
+		const int32 Got = bClearing ? Node->Uproot(Node->GetBundlesPerTrip()) : Node->Harvest(1);
+		if (Got <= 0) { AbandonErrand(Now); return; }
+		M->SetCarried(Type, Got);
+		if (bClearing) PileSpot = Site->GetPileSpot(NodeAt);
+		else bCarryingForSite = true;
+		EnterBuildPhase(bClearing ? EBuildPhase::ToPile : EBuildPhase::Carrying, Now);
+		ContinueBuild(Now);
+		return;
+	}
+	case EBuildPhase::ToPile:
+	{
+		if (!WalkLeg(nullptr, PileSpot, 90.f, Now, bFailed) && !bFailed) return;
+		const EResourceType Type = M->GetCarriedType();
+		const int32 Amount = M->GetCarriedAmount();
+		M->ClearCarried();
+		AResourceNode::DropPile(M->GetWorld(), Type, Amount, PileSpot);
+		AbandonErrand(Now); // done: back for the next one
+		ContinueBuild(Now);
+		return;
+	}
 	case EBuildPhase::ToSite:
 	case EBuildPhase::AtSite:
 	default:
@@ -1087,6 +1185,14 @@ void FUnitTaskExecutor::UpdateBuild(double Now)
 			Finish(ETribeTaskState::Completed, NAME_None, ETaskMoveResult::Arrived);
 			return;
 		}
+		if (BuildStep == EBuilderStep::Clear)
+		{
+			if (AResourceNode* Node = Site->FindNodeToClear(M, AvoidNode.Get())) { GoToNode(Node, true, Now); return; }
+			// Enough hands on that: see to the materials meanwhile. Nothing is built before the ground is clear.
+			BuildStep = Tribe ? Site->GetMaterialStep(Tribe->GetStockpile(), FetchType) : EBuilderStep::Stalled;
+			if (BuildStep == EBuilderStep::Work) BuildStep = EBuilderStep::Wait;
+		}
+		if ((BuildStep == EBuilderStep::Fetch || BuildStep == EBuilderStep::Stalled) && SetOutForSite(BuildStep == EBuilderStep::Fetch, Now)) return;
 		if (BuildStep == EBuilderStep::Fetch && Site->ReserveMaterial(FetchType))
 		{
 			BuildFetchType = FetchType;
@@ -1104,6 +1210,7 @@ void FUnitTaskExecutor::UpdateBuild(double Now)
 		Progress.LastProgressTime = Now; // working or waiting in place is not being stuck
 		const float Dt = (float)FMath::Max(0.0, Now - LastWorkTime);
 		LastWorkTime = Now;
+		if (BuildStep == EBuilderStep::Level) Site->AddLevelWork(Dt * BC.WorkPerSecond);
 		if (BuildStep == EBuilderStep::Work) Site->AddWork(Dt * BC.WorkPerSecond);
 		if (Site->IsComplete()) Finish(ETribeTaskState::Completed, NAME_None, ETaskMoveResult::Arrived);
 		return;

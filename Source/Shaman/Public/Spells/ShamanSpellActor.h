@@ -58,6 +58,9 @@ public:
 	/** The ground, or the sea's surface where that is higher. */
 	static FVector SurfaceAt(const UObject* WorldContext, const FVector& Near);
 
+	/** Puts out this spell's lava and burning ground within Range of a spot, for good. True if any burned there. */
+	virtual bool PutOutLava(const FVector& Middle, float Range) { return false; }
+
 	// IShamanSaveable
 	virtual void SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx) override;
 	virtual void PostLoadSaveState(const FShamanSaveContext& Ctx) override { RebuildLook(); }
@@ -95,6 +98,9 @@ protected:
 	void MakeObsidian(const FVector& Where);
 	/** Where it did (for the subclass's SerializeSpell). */
 	TArray<FVector> Obsidian;
+	/** Where lava was put out (middle, and range in W), and whether a spot lies in such a place, at least Inside from its edge. */
+	TArray<FVector4> Quenched;
+	bool IsQuenched(const FVector& Where, float Inside = 0.f) const;
 
 	enum class EShape : uint8 { Sphere, Cylinder, Cone, Cube };
 	UStaticMeshComponent* AddShape(EShape Shape, const FVector& RelativeLocation, const FVector& Scale, const FLinearColor& Tint);
@@ -137,6 +143,7 @@ public:
 	int32 GetRocksInFlight() const { return Rocks.Num(); }
 	int32 GetBurningPatches() const { return Patches.Num(); }
 	int32 GetRocksLanded() const { return Landed; }
+	virtual bool PutOutLava(const FVector& Middle, float Range) override;
 protected:
 	void DropRock(const FVector& Where, float InDamage, float InBuildingDamage);
 	/** The same, but it flies here from From in a high arc, for this long. */

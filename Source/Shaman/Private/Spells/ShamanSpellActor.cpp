@@ -154,7 +154,7 @@ void AShamanSpellActor::HurtBuilding(ABuildingActor* Building, float Share) cons
 
 void AShamanSpellActor::HurtBuildingBy(ABuildingActor* Building, float Amount) const
 {
-	if (!IsValid(Building) || Building->IsPendingKillPending()) return;
+	if (!IsValid(Building) || Building->IsPendingKillPending() || Building->IsSpellProof()) return;
 	const FVector Where = Building->GetActorLocation();
 	Building->ApplyBuildingDamage(Amount, Caster.Get());
 	if (!IsValid(Building) || Building->IsPendingKillPending())
@@ -254,6 +254,12 @@ UStaticMeshComponent* AShamanSpellActor::AddGroundShape(EShape Shape, const FVec
 	return C;
 }
 
+bool AShamanSpellActor::IsQuenched(const FVector& Where, float Inside) const
+{
+	for (const FVector4& Q : Quenched) if (FShamanSpace::HorizontalDistance(this, FVector(Q), Where) <= Q.W - Inside) return true;
+	return false;
+}
+
 FVector2D AShamanSpellActor::DiscPoint(int32 Index, int32 Count, float Range)
 {
 	const float R = Range * FMath::Sqrt((Index + 0.5f) / FMath::Max(1, Count));
@@ -298,6 +304,11 @@ void AShamanFireSpell::AddBurningPatch(const FVector& Where, float Blast)
 	P.Where = Where;
 	P.TimeLeft = Tuning().Fire.PatchSeconds;
 	P.Blast = Blast;
+}
+
+bool AShamanFireSpell::PutOutLava(const FVector& Middle, float Range)
+{
+	return Patches.RemoveAll([&](const FPatch& P) { return FShamanSpace::HorizontalDistance(this, Middle, P.Where) <= Range + Tuning().Fire.PatchRadius; }) > 0;
 }
 
 void AShamanFireSpell::AdvanceRocks(float Dt)

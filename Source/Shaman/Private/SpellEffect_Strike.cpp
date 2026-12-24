@@ -71,7 +71,7 @@ FSpellEffectResult USpellEffect_Strike::Execute(const FSpellEffectContext& Ctx)
 	// Buildings, by distance to their walls.
 	TArray<ABuildingActor*> Buildings;
 	for (TActorIterator<ABuildingActor> It(World); It; ++It)
-		if (FShamanTargetRules::CanAffect(Ctx.Caster, *It, Ctx.TargetFilter, Ctx.bFriendlyFire) && !It->IsInvulnerable()) Buildings.Add(*It);
+		if (FShamanTargetRules::CanAffect(Ctx.Caster, *It, Ctx.TargetFilter, Ctx.bFriendlyFire) && !It->IsInvulnerable() && !It->IsSpellProof()) Buildings.Add(*It);
 	for (ABuildingActor* B : Buildings)
 	{
 		if (!IsValid(B) || B->IsPendingKillPending()) continue;

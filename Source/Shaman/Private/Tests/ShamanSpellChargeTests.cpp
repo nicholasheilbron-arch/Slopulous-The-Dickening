@@ -515,7 +515,7 @@ bool FShamanChargeInitialStateTest::RunTest(const FString& Parameters)
 	for (const FName& Id : S->SpellTable->GetRowNames())
 	{
 		const FSpellRow* Row = S->GetSpellRow(Id);
-		if (!Row || !FSpellChargeRules::IsChargeable(*Row)) continue;
+		if (!Row || Row->bGodTier || !FSpellChargeRules::IsChargeable(*Row)) continue;
 		++NumChargeable;
 		bAllFull &= S->IsPermanentSpell(Id) && S->GetStoredCharges(Id) == FSpellChargeRules::GetMaxCharges(*Row);
 	}
@@ -620,6 +620,14 @@ bool FShamanChargeModeSwitchTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Select the temporary Convert"), S0->SelectSpell(Convert) && S0->GetSelectedSpellId() == Convert);
 	TestTrue(TEXT("Cast it (uses the temporary charge)"), S0->TryCastSpell(Convert, S0->GetActorLocation() + FVector(1000.f, 0.f, 0.f)));
 	TestTrue(TEXT("Convert gone, selection falls back to Blast"), !S->KnownSpellIds.Contains(Convert) && S0->GetSelectedSpellId() == Blast);
+
+	// A given charge comes on top of a full set, and is used first.
+	const int32 Most = S->GetMaxCharges(Blast);
+	S->SetStoredChargesForTest(Blast, Most);
+	S->AddCharges(Blast, 1);
+	TestEqual(TEXT("One more than it can charge"), S->GetAvailableCharges(Blast), Most + 1);
+	TestTrue(TEXT("Cast it"), S0->TryCastSpell(Blast, S0->GetActorLocation() + FVector(1000.f, 0.f, 0.f)));
+	TestTrue(TEXT("The given one is gone, its own are all there"), S->GetTemporaryCharges(Blast) == 0 && S->GetStoredCharges(Blast) == Most);
 
 	S->LearnSpell(Convert);
 	S->SetSpellCharging(Convert, true);
@@ -800,6 +808,60 @@ bool FShamanManaTrainingSplitTest::RunTest(const FString& Parameters)
 	S->SetSpellCharging(Blast, true);
 	S->AdvanceChargeEconomy(0.25f);
 	TestEqual(TEXT("No training: spells get 100% again"), S->GetChargeDrawPerSecond(), 4.f, 1e-3f);
+	return true;
+}
+
+SHAMAN_CHARGE_TEST(FShamanChargeKeptTest, "Shaman.Spells.Charges.KeptWhileOff")
+bool FShamanChargeKeptTest::RunTest(const FString& Parameters)
+{
+	using namespace ShamanSpellChargeTestsPrivate;
+	FChargeTestWorld W;
+	const FChargeCaster C = SpawnChargeCaster(W.World, MakeChargeTable());
+	const FName One(TEXT("One"));
+	C.Spells->LearnSpell(Heavy);
+	C.Spells->LearnSpell(One);
+	C.Spells->SetSpellCharging(Heavy, true);
+	C.Spells->AdvanceChargeEconomy(1.f); // 4 of its 10
+	const float Paid = ProgressMana(C.Spells, Heavy);
+	TestTrue(TEXT("Part of a charge is paid"), Paid > 3.f && Paid < 5.f);
+	C.Spells->SetSpellCharging(Heavy, false);
+	C.Spells->SetSpellCharging(One, true);
+	C.Spells->AdvanceChargeEconomy(20.f);
+	TestEqual(TEXT("Switched off: kept, however long"), ProgressMana(C.Spells, Heavy), Paid);
+	TestTrue(TEXT("The panel shows no bar for it"), !FShamanSpellPanelModel::Build(C.Spells, C.Dispatcher, One).Slots.FindByPredicate([&](const FShamanSpellSlot& S) { return S.SpellId == Heavy; })->HasBar());
+	C.Spells->Mana = 0.f;
+	C.Spells->SetSpellCharging(Heavy, true);
+	C.Spells->AdvanceChargeEconomy(0.25f);
+	TestEqual(TEXT("Switched on again: goes on from there"), ProgressMana(C.Spells, Heavy), Paid + 1.f, 0.01f);
+	return true;
+}
+
+SHAMAN_CHARGE_TEST(FShamanGodSpellsTest, "Shaman.Spells.GodTier")
+bool FShamanGodSpellsTest::RunTest(const FString& Parameters)
+{
+	ShamanTribeTestsPrivate::FTribeTestWorld W;
+	AShamanCharacter* S = W.SpawnUnit<AShamanCharacter>(W.Data->ShamanUnitId, 0, FVector(0.f, 0.f, 100.f));
+	const FName Gods[] = { TEXT("Armageddon"), TEXT("Teleport"), TEXT("Bloodlust"), TEXT("GhostArmy") };
+	auto Shown = [&]
+	{
+		int32 N = 0;
+		const FShamanSpellPanelModel M = FShamanSpellPanelModel::Build(S->Spells, S->EffectDispatcher, NAME_None);
+		for (const FName& Id : Gods) N += M.FindSlot(Id) != INDEX_NONE ? 1 : 0;
+		return N;
+	};
+	for (const FName& Id : Gods) if (!TestTrue(FString::Printf(TEXT("%s is god-tier (reimport Spells.csv?)"), *Id.ToString()), S->Spells->GetSpellRow(Id) && S->Spells->GetSpellRow(Id)->bGodTier)) return false;
+	S->ShamanUnlockAllSpells();
+	TestEqual(TEXT("Every spell unlocked: still none of them, not even as locked tiles"), Shown(), 0);
+	for (const FName& Id : Gods) TestFalse(TEXT("...nor known (the wheel can't reach it)"), S->Spells->KnownSpellIds.Contains(Id));
+	S->Spells->AddCharges(TEXT("Teleport"), 1);
+	TestEqual(TEXT("One a Stone Head gave is there"), Shown(), 1);
+	S->ShamanGodSpells(true);
+	bool bReady = true;
+	for (const FName& Id : Gods) bReady &= S->Spells->GetAvailableCharges(Id) > 0;
+	TestTrue(TEXT("Testing: all four, with charges"), Shown() == 4 && bReady);
+	S->ShamanGodSpells(false);
+	TestEqual(TEXT("Off again: gone"), Shown(), 0);
+	TestTrue(TEXT("The others stay"), S->Spells->KnownSpellIds.Contains(TEXT("Volcano")));
 	return true;
 }
 

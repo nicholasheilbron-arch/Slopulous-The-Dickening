@@ -38,7 +38,7 @@ FSpellEffectResult USpellEffect_LandBridge::Execute(const FSpellEffectContext& C
 	Shape.EmbankSlope = EmbankSlope;
 
 	const FLandBridgeTuning& T = UShamanGameData::Get(Ctx.Caster)->SpellTuning.LandBridge;
-	// Never under a building: Reincarnation Circles above all (spec), and nothing else gets buried either.
+	// Never under a building: nothing gets buried. Only a Reincarnation Circle rides up with its ground.
 	const float Reach = 0.5f * (float)FVector2D::Distance(Shape.Start, Shape.End) + FLandBridgeRules::ReachHalfWidth(Shape);
 	Result.Candidates = Result.Affected = AShamanGroundShift::Start(Ctx, Middle, Reach, [&Shape](int32, const FVector2D& P, float Height) -> float
 	{

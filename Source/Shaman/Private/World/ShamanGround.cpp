@@ -50,7 +50,7 @@ FVector FShamanGround::PointAt(const FVector& Where) const
 }
 
 int32 FShamanGround::Edit(const FVector& Center, float Radius, TFunctionRef<float(int32, const FVector2D&, float)> NewHeight,
-	bool bKeepAllBuildings, float KeepMargin) const
+	bool bKeepAllBuildings, float KeepMargin, const AActor* Except) const
 {
 	using namespace ShamanGroundPrivate;
 	if (!IsEditable()) return 0;
@@ -61,7 +61,7 @@ int32 FShamanGround::Edit(const FVector& Center, float Radius, TFunctionRef<floa
 		if (FShamanSpace::HorizontalDistance(World, Center, Where) < Radius + KeepRadius) Keep.Add({ FShamanSpace::GroundOffset(World, Center, Where), KeepRadius });
 	};
 	for (TActorIterator<ABuildingActor> It(World); It; ++It)
-		if (IsValid(*It) && (bKeepAllBuildings || It->IsReincarnationSite() || It->GetRow().bTerrainLocked)) KeepAround(It->GetActorLocation(), It->GetFootprintRadius() + KeepMargin);
+		if (IsValid(*It) && *It != Except && (It->GetRow().bTerrainLocked || (bKeepAllBuildings && (Except || !It->IsReincarnationSite())))) KeepAround(It->GetActorLocation(), It->GetFootprintRadius() + KeepMargin);
 	for (TActorIterator<AShamanSacredGround> It(World); It; ++It) // as the circle that stood there
 		if (IsValid(*It)) KeepAround(It->GetActorLocation(), It->Radius + KeepMargin);
 	if (Planet)

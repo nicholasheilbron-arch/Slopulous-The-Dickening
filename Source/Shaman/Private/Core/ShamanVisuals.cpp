@@ -64,6 +64,8 @@ static UMaterialInterface* LoadOr(const TCHAR* Path)
 
 UMaterialInterface* ShamanVisuals::GetTerrainMaterial() { return LoadOr(TEXT("/Game/Materials/M_Terrain.M_Terrain")); }
 UMaterialInterface* ShamanVisuals::GetLavaMaterial() { return LoadOr(TEXT("/Game/Materials/M_Lava.M_Lava")); }
+UMaterialInterface* ShamanVisuals::GetFootprintMaterial() { return LoadOr(TEXT("/Game/Materials/M_Footprint.M_Footprint")); }
+UMaterialInterface* ShamanVisuals::GetGlowMaterial() { return LoadOr(TEXT("/Game/Materials/M_Glow.M_Glow")); }
 
 UMaterialInterface* ShamanVisuals::GetVertexColorMaterial()
 {

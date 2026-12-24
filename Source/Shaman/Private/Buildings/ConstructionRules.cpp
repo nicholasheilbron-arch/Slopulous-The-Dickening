@@ -115,6 +115,8 @@ const TCHAR* FConstructionRules::StepName(EBuilderStep S)
 	case EBuilderStep::Stalled: return TEXT("stalled");
 	case EBuilderStep::Wait:    return TEXT("wait");
 	case EBuilderStep::Done:    return TEXT("done");
+	case EBuilderStep::Level:   return TEXT("level the ground");
+	case EBuilderStep::Clear:   return TEXT("clear the ground");
 	default:                    return TEXT("?");
 	}
 }

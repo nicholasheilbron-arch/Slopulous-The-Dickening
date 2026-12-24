@@ -4,13 +4,17 @@
 #include "Core/ShamanInterfaces.h"
 #include "Save/ShamanSaveable.h"
 #include "Buildings/BuildingRow.h"
+#include "Buildings/BuildingFootprint.h"
 #include "Buildings/ConstructionRules.h"
 #include "Buildings/TrainingRules.h"
+#include "UObject/ObjectKey.h"
 #include "BuildingActor.generated.h"
 
 class UStaticMeshComponent;
 class AShamanUnitBase;
 class UPointLightComponent;
+class UProceduralMeshComponent;
+class AResourceNode;
 class UTribeMemberComponent;
 class UTribeComponent;
 class ABuildingActor;
@@ -63,7 +67,7 @@ public:
 	void SetTowerOccupant(AShamanUnitBase* Unit);
 	/** The middle of its roof. */
 	FVector GetRoofLocation() const { return GetActorLocation() + GetActorUpVector() * GetSizedScale().Z * 100.f; }
-	/** Where a reborn Shaman appears (just beside the circle so it does not stand inside the mesh). */
+	/** Where a reborn Shaman appears (the middle of the circle). */
 	UFUNCTION(BlueprintCallable) FVector GetRebirthLocation() const;
 
 	// ---- Construction (3.2) ----------------------------------------------------------------------------------------
@@ -86,6 +90,30 @@ public:
 	bool TryComplete();
 	/** Cancels the site: its tribe gets back what was delivered, and the actor is destroyed. False if not a site. */
 	bool CancelConstruction();
+
+	// ---- Preparing the ground ---------------------------------------------------------------------------------------
+	// Before any of the building shows, its builders level the footprint, then carry off whatever trees, rocks and piles
+	// stand on it. Until the first material is worked in, a white footprint marks the place.
+	FBuildingFootprint GetFootprint() const { return FBuildingFootprint::Of(Row, GetActorLocation(), GetActorForwardVector()); }
+	/** The first material has been worked in (or it is finished): the frame stands, and stands in the way. */
+	UFUNCTION(BlueprintCallable) bool IsStarted() const { return IsComplete() || Construction.WorkDone > 0.f; }
+	UFUNCTION(BlueprintCallable) bool IsGroundLevelled() const { return Construction.IsLevelled(); }
+	/** Levelled and nothing left standing on it. */
+	bool IsGroundReady() const { return IsStarted() || (IsGroundLevelled() && GetNodesToClear().Num() == 0); }
+	/** What a builder can do about the materials, whatever state the ground is in. */
+	EBuilderStep GetMaterialStep(const FTribeStockpile& Stock, EResourceType& OutType) const;
+	/** Digging and filling, in Brave-seconds. */
+	void AddLevelWork(float Amount);
+	/** Trees, rocks, bushes and piles standing on the footprint. */
+	TArray<AResourceNode*> GetNodesToClear() const;
+	/** The nearest one Member can work at; null when each has all the hands it can use. */
+	AResourceNode* FindNodeToClear(const UTribeMemberComponent* Member, const AResourceNode* Avoid = nullptr) const;
+	/** Where what was cleared at From is laid down: dry, open ground just off the footprint. */
+	FVector GetPileSpot(const FVector& From) const;
+	/** Left the job before it was done (sent elsewhere, driven off): not called back to it by itself. */
+	bool HasLeft(const UTribeMemberComponent* Member) const;
+	/** Half its width, upright. Bounds are no use on a planet, where a building may lie on its side. */
+	virtual void GetSimpleCollisionCylinder(float& CollisionRadius, float& CollisionHalfHeight) const override;
 
 	// Builders (Task.Build / Task.Repair) holding a place at this building (at most Row.MaxBuilders).
 	bool AddBuilder(UTribeMemberComponent* Member);
@@ -194,6 +222,8 @@ public:
 	// IShamanDamageReceiver
 	virtual bool IsAlive() const override { return Health > 0.f; }
 	virtual bool IsInvulnerable() const override;
+	/** No spell ever harms it: a Reincarnation Circle falls to blows only. */
+	bool IsSpellProof() const { return Row.bIsReincarnationSite; }
 	/** Everybody inside or in line comes out (materials refunded) and runs from the building. */
 	void DriveOutOccupants(int32 SourceTribe, float PanicSeconds);
 
@@ -204,6 +234,19 @@ protected:
 	/** Mesh, tint and site look (a site rises with its progress). */
 	void RefreshVisuals();
 	void Finish();
+	/** Works out how much there is to level (a new site). */
+	void PrepareGround();
+	/** Shows the white footprint, or the frame once the building has started. */
+	void RefreshSiteLook();
+	/** Every second on one of the player's sites: idle Braves nearby join in. */
+	void CallNearbyBraves();
+	void MoveUnitsOffFootprint();
+	UPROPERTY(Transient) UProceduralMeshComponent* Marker = nullptr;
+	UPROPERTY(Transient) TArray<UStaticMeshComponent*> Frame;
+	/** Levelling done since the ground last moved (it moves in steps: each one rebuilds collision). */
+	float LevelPending = 0.f;
+	TSet<FObjectKey> LeftTheJob;
+	FTimerHandle SiteTimer;
 
 	UPROPERTY() UStaticMesh* FallbackMesh = nullptr;
 	FBuildingRow Row;

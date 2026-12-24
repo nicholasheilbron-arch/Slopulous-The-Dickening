@@ -6,7 +6,7 @@ Flatten, Erode, Earthquake, Volcano and Land Bridge now reshape planets, and pla
 
 ## What changed for the player
 - **Planets have real ground again.** Since the move to UE5 they had none: nothing was drawn, and units stood on an invisible surface. Now there is ground you can see and stand on, coloured by height (seabed, sand, grass, rock, snow).
-- **All five land spells work** and behave as on flat maps. A bridge follows the curve of the planet. Units, buildings, trees and flags ride up and down with the ground. Reincarnation Circles and sacred ground stay as they are.
+- **All five land spells work** and behave as on flat maps. A bridge follows the curve of the planet. Units, buildings, trees and flags ride up and down with the ground. Sacred ground stays as it is. (Reincarnation Circles did too, until `SHAMAN_Circle_Flash_Minimap_Spell_Tiles.md`.)
 - **Planet games can be saved and loaded**, with all reshaped ground.
 - **Diameter 40,000 -> 60,000 units (400 m -> 600 m).** That is 2.25 times the surface. About half is land, nearly all of it walkable.
 - **Continents and seas grew with the planet** (more room in one piece). Hills and mountains kept their size, so there are more of them. Heights are unchanged.
@@ -45,7 +45,7 @@ Open `Content/Maps/PlanetTest` and press Play. Console: `ShamanUnlockAllSpells`,
 2. **Volcano** in shallow water: an island rises. Walk up it.
 3. **Erode** a beach, **Flatten** a hillside, **Earthquake** near a shore.
 4. **Land Bridge** across a bay, then walk over it.
-5. Cast next to your circle: its ground must not move.
+5. (Outdated: circles now move with their ground.)
 6. Save, reshape something, load: the ground is as it was when you saved.
 
 ## Known limits

@@ -21,6 +21,10 @@
 #include "Terrain/ShamanSpace.h"
 #include "Terrain/ShamanTerrainSubsystem.h"
 #include "World/ShamanGround.h"
+#include "World/ShamanCircleFlash.h"
+#include "UI/ShamanMinimap.h"
+#include "Characters/ShamanStatusComponent.h"
+#include "Characters/HealthComponent.h"
 #include "Player/ShamanPlayerController.h"
 #include "Player/ShamanRTSCamera.h"
 #include "Player/ShamanSelectionComponent.h"
@@ -189,8 +193,8 @@ bool FShamanGlobeFlattenTest::RunTest(const FString& Parameters)
 	AShamanUnitBase* Low = G.Brave(1, -400.f, 0.f);
 	AShamanUnitBase* High = G.Brave(0, 400.f, 0.f);
 	ABuildingActor* House = G.W.SpawnBuilding(TEXT("House"), 0, G.On(0.f, 400.f, 0.f));
-	G.W.SpawnCircle(1, G.On(500.f, -500.f, 0.f));
-	const float Level = G.H(0.f, 0.f), CircleGround = G.H(500.f, -500.f), Outside = G.H(2000.f, 0.f);
+	const ABuildingActor* Circle = G.W.SpawnCircle(1, G.On(300.f, -300.f, 0.f));
+	const float Level = G.H(0.f, 0.f), Outside = G.H(2000.f, 0.f);
 	TestTrue(TEXT("Changes the ground"), G.Cast(TEXT("Flatten"), G.On(0.f, 0.f, 0.f)).Affected > 0);
 	G.Settle();
 	for (const FVector2D P : { FVector2D(-400.f, 0.f), FVector2D(400.f, 0.f), FVector2D(0.f, 400.f), FVector2D(0.f, -300.f) })
@@ -201,7 +205,8 @@ bool FShamanGlobeFlattenTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Outside untouched"), FMath::IsNearlyEqual(G.H(2000.f, 0.f), Outside, 0.5f));
 	TestTrue(TEXT("Units ride up and down"), FMath::Abs(G.Clearance(Low)) < 12.f && FMath::Abs(G.Clearance(High)) < 12.f);
 	TestTrue(TEXT("The house too"), FVector::Dist(House->GetActorLocation(), G.Ground().PointAt(House->GetActorLocation())) < 3.f);
-	TestTrue(TEXT("The enemy's circle keeps its ground"), FMath::IsNearlyEqual(G.H(500.f, -500.f), CircleGround, 1.f));
+	TestTrue(TEXT("The enemy's circle moves with its ground"), FMath::IsNearlyEqual(G.H(300.f, -300.f), Level, 1.f)
+		&& FVector::Dist(Circle->GetActorLocation(), G.Ground().PointAt(Circle->GetActorLocation())) < 3.f);
 	return true;
 }
 
@@ -718,6 +723,175 @@ bool FShamanGlobeLiveTest::RunTest(const FString& Parameters)
 	for (TActorIterator<AShamanUnitBase> It(G.W.World); It; ++It)
 		if (IsValid(*It) && It->IsAlive()) bSane &= !It->GetActorLocation().ContainsNaN() && G.Clearance(*It) > -40.f && G.Clearance(*It) < 4000.f;
 	TestTrue(TEXT("Nobody is under the ground or lost in space"), bSane);
+	return true;
+}
+
+// ---- The Reincarnation Circle's flash ---------------------------------------------------------------------------------------
+
+SHAMAN_GLOBE_TEST(FShamanGlobeCircleGroundTest, "Shaman.Planet.Circle.Ground")
+bool FShamanGlobeCircleGroundTest::RunTest(const FString& Parameters)
+{
+	const FReincarnationConfig& C = GetDefault<UShamanGameData>()->Reincarnation;
+	for (const bool bSunk : { false, true })
+	{
+		FGlobe G([bSunk](const FVector2D& P) { return bSunk ? -400.f : 700.f + P.X * 0.45f; });
+		ABuildingActor* Circle = G.W.SpawnCircle(0, G.On(0.f, 0.f, 0.f));
+		FCircleFlashResult R;
+		const double T0 = FPlatformTime::Seconds();
+		AShamanCircleFlash* Flash = AShamanCircleFlash::Fire(Circle, 0.f, &R);
+		AddInfo(FString::Printf(TEXT("Flash with %d ground points: %.1f ms"), R.GroundPoints, (FPlatformTime::Seconds() - T0) * 1000.0));
+		TestTrue(TEXT("Moves ground"), Flash && R.GroundPoints > 0);
+		const float Level = G.H(0.f, 0.f);
+		TestTrue(FString::Printf(TEXT("Its height (%.0f)"), Level), FMath::IsNearlyEqual(Level, bSunk ? C.MinHeightOverSea : 700.f, 3.f));
+		float Worst = 0.f, Steepest = 0.f;
+		for (int32 i = 0; i < 16; ++i)
+		{
+			const FVector2D Way(FMath::Cos(i * PI / 8.f), FMath::Sin(i * PI / 8.f));
+			for (float D = 0.f; D <= Circle->GetFootprintRadius(); D += 50.f) Worst = FMath::Max(Worst, FMath::Abs(G.H(Way.X * D, Way.Y * D) - Level));
+			for (float D = 0.f; D <= 1200.f; D += 100.f) Steepest = FMath::Max(Steepest, FMath::Abs(G.H(Way.X * (D + 100.f), Way.Y * (D + 100.f)) - G.H(Way.X * D, Way.Y * D)) / 100.f);
+		}
+		TestTrue(FString::Printf(TEXT("Level under the circle (%.1f off)"), Worst), Worst < 3.f);
+		TestTrue(FString::Printf(TEXT("Nothing round it too steep to walk (%.2f)"), Steepest), Steepest < 0.75f);
+		TestTrue(TEXT("The circle lies on it"), FVector::Dist(Circle->GetActorLocation(), G.Ground().PointAt(Circle->GetActorLocation())) < 3.f);
+		G.Shaman[0]->Reincarnate(Circle->GetRebirthLocation(), FRotator::ZeroRotator);
+		TestTrue(TEXT("She stands in the middle of it, dry"), FShamanSpace::HorizontalDistance(G.W.World, G.Shaman[0]->GetActorLocation(), Circle->GetActorLocation()) < 5.f
+			&& FMath::Abs(G.Clearance(G.Shaman[0])) < 15.f);
+		FCircleFlashResult Again;
+		AShamanCircleFlash::Fire(Circle, 0.f, &Again);
+		TestEqual(TEXT("Level already: nothing more to move"), Again.GroundPoints, 0);
+		G.Run(3.f);
+		TestNull(TEXT("The light is gone after a while"), G.Find<AShamanCircleFlash>());
+	}
+	return true;
+}
+
+SHAMAN_GLOBE_TEST(FShamanGlobeCircleUnitsTest, "Shaman.Planet.Circle.Units")
+bool FShamanGlobeCircleUnitsTest::RunTest(const FString& Parameters)
+{
+	FGlobe G(&GlobeFlat);
+	ABuildingActor* Circle = G.W.SpawnCircle(0, G.On(0.f, 0.f, 0.f));
+	G.W.SpawnBuilding(TEXT("House"), 0, G.On(3000.f, 0.f, 0.f)); // room for more
+	const float Edge = Circle->GetFootprintRadius();
+	AShamanUnitBase* On = G.Brave(1, 0.f, 100.f);
+	AShamanUnitBase* Close = G.Brave(1, Edge + 280.f, 0.f);
+	AShamanUnitBase* Far = G.Brave(1, Edge + 340.f, 200.f);
+	AShamanUnitBase* Fighter = G.Warrior(1, 0.f, -200.f);
+	AShamanUnitBase* Own = G.Brave(0, -100.f, 0.f);
+	AShamanUnitBase* Wild = G.Unit(G.W.Data->WildmanUnitId, -1, -200.f, 100.f);
+	AShamanUnitBase* WildFar = G.Unit(G.W.Data->WildmanUnitId, -1, -Edge - 400.f, 0.f);
+	G.Shaman[1]->SetActorLocation(G.On(100.f, 200.f));
+	const TWeakObjectPtr<AShamanUnitBase> WildWas = Wild;
+	const int32 Followers = G.W.Tribes->GetFollowerCount(0);
+	FCircleFlashResult R;
+	AShamanCircleFlash::Fire(Circle, 0.f, &R);
+	TestTrue(TEXT("Enemies on it and within 3 m flee"), On->IsPanicking() && Close->IsPanicking() && Fighter->IsPanicking());
+	TestEqual(TEXT("...those three only"), R.Fled, 3);
+	TestTrue(TEXT("Not farther off, not her own, not the enemy Shaman"), !Far->IsPanicking() && !Own->IsPanicking() && !G.Shaman[1]->IsPanicking());
+	const float BraveLeft = On->Status->GetTimeLeft(ShamanStatusTags::Swarming()), WarriorLeft = Fighter->Status->GetTimeLeft(ShamanStatusTags::Swarming());
+	TestTrue(FString::Printf(TEXT("Warriors for less time than Braves (%.1f, %.1f)"), WarriorLeft, BraveLeft), WarriorLeft > 0.f && WarriorLeft < BraveLeft);
+	TestEqual(TEXT("The Wildman near it joins at once"), R.Converted, 1);
+	TestEqual(TEXT("...and is one of hers"), G.W.Tribes->GetFollowerCount(0), Followers + 1);
+	TestTrue(TEXT("The one farther off stays wild"), IsValid(WildFar) && WildFar->GetTribeId() < 0);
+	return true;
+}
+
+SHAMAN_GLOBE_TEST(FShamanGlobeCircleLavaTest, "Shaman.Planet.Circle.Lava")
+bool FShamanGlobeCircleLavaTest::RunTest(const FString& Parameters)
+{
+	{
+		FGlobe G(&GlobeFlat);
+		ABuildingActor* Circle = G.W.SpawnCircle(0, G.On(0.f, 0.f, 0.f));
+		const float Reach = AShamanCircleFlash::GetReach(Circle);
+		AShamanVolcano* V = G.CastActor<AShamanVolcano>(TEXT("Volcano"), G.On(0.f, 0.f, 0.f), 1);
+		if (!TestNotNull(TEXT("Volcano"), V)) return false;
+		V->Advance(12.f);
+		TestTrue(TEXT("Lava on the circle"), V->IsDeadlyAt(Circle->GetActorLocation()));
+		auto CountHot = [&](AShamanSpellActor* A, float From, float To)
+		{
+			int32 N = 0;
+			for (float R = From; R <= To; R += 50.f)
+				for (int32 i = 0; i < 24; ++i) N += A->IsDeadlyAt(FShamanSpace::OffsetAlongGround(G.W.World, Circle->GetActorLocation(), FVector2D(FMath::Cos(i * PI / 12.f), FMath::Sin(i * PI / 12.f)) * R)) ? 1 : 0;
+			return N;
+		};
+		FCircleFlashResult R;
+		AShamanCircleFlash::Fire(Circle, 0.f, &R);
+		TestEqual(TEXT("The flash puts out the volcano's lava"), R.LavaPutOut, 1);
+		TestEqual(TEXT("None left within its reach"), CountHot(V, 0.f, Reach - 10.f), 0);
+		TestTrue(TEXT("Farther off it burns on"), CountHot(V, Reach + 50.f, Reach + 1500.f) > 0);
+		AShamanUnitBase* Own = G.Brave(0, 0.f, 0.f);
+		AShamanUnitBase* Enemy = G.Brave(1, 0.f, 0.f);
+		V->Advance(4.f);
+		TestEqual(TEXT("It doesn't come back"), CountHot(V, 0.f, Reach - 10.f), 0);
+		TestTrue(TEXT("Nobody burns in the lava there"), IsValid(V) && V->IsErupting() && !V->IsDeadlyAt(Own->GetActorLocation()) && !V->IsDeadlyAt(Enemy->GetActorLocation()));
+		if (!TestTrue(TEXT("Saved and loaded"), G.Load(G.Save()))) return false;
+		V = G.Find<AShamanVolcano>();
+		Circle = G.W.Tribes->GetReincarnationCircle(0);
+		if (!TestTrue(TEXT("...with both"), V && Circle)) return false;
+		TestTrue(TEXT("Still out after loading, still hot farther off"), CountHot(V, 0.f, Reach - 10.f) == 0 && CountHot(V, Reach + 50.f, Reach + 1500.f) > 0);
+	}
+	FGlobe G(&GlobeFlat);
+	ABuildingActor* Circle = G.W.SpawnCircle(0, G.On(0.f, 0.f, 0.f));
+	AShamanFissure* F = G.CastActor<AShamanFissure>(TEXT("Fissure"), G.On(0.f, 0.f, 0.f), 1);
+	if (!TestNotNull(TEXT("Fissure"), F)) return false;
+	F->Advance(5.f);
+	float At = -1.f;
+	for (float Along = 0.f; Along < F->GetOpenLength(); Along += 50.f)
+		if (F->IsDeadlyAt(F->PointOnLine(Along)) && FShamanSpace::HorizontalDistance(G.W.World, F->PointOnLine(Along), Circle->GetActorLocation()) < Circle->GetFootprintRadius()) At = Along;
+	if (!TestTrue(TEXT("The crack's lava runs through the circle"), At >= 0.f)) return false;
+	AShamanCircleFlash::Fire(Circle);
+	TestFalse(TEXT("Put out as well"), F->IsDeadlyAt(F->PointOnLine(At)));
+	return true;
+}
+
+SHAMAN_GLOBE_TEST(FShamanGlobeCircleSpellProofTest, "Shaman.Planet.Circle.SpellProof")
+bool FShamanGlobeCircleSpellProofTest::RunTest(const FString& Parameters)
+{
+	FGlobe G(&GlobeFlat);
+	ABuildingActor* Circle = G.W.SpawnCircle(1, G.On(0.f, 0.f, 0.f));
+	G.Brave(1, 3000.f, 2000.f); // somebody to bring her back
+	G.Shaman[1]->Health->ApplyDamage(100000.f, nullptr, nullptr);
+	G.W.AdvanceTimers(0.01f); G.W.AdvanceTimers(0.01f);
+	TestFalse(TEXT("With its Shaman dead it can be broken"), Circle->IsInvulnerable());
+	const float Full = Circle->GetHealth(), Before = G.H(0.f, 0.f);
+	G.Cast(TEXT("Lightning"), G.On(0.f, 0.f, 0.f));
+	AShamanVolcano* V = G.CastActor<AShamanVolcano>(TEXT("Volcano"), G.On(0.f, 0.f, 0.f));
+	if (!TestNotNull(TEXT("Volcano"), V)) return false;
+	V->Advance(12.f);
+	TestTrue(TEXT("...but not by spells"), IsValid(Circle) && Circle->GetHealth() == Full && !Circle->IsBurning());
+	TestTrue(TEXT("They move it: it rides on the mountain"), FMath::Abs(G.H(0.f, 0.f) - Before) > 50.f
+		&& FVector::Dist(Circle->GetActorLocation(), G.Ground().PointAt(Circle->GetActorLocation())) < 5.f);
+	TestTrue(TEXT("Blows still harm it"), Circle->ApplyBuildingDamage(10.f, G.Shaman[0]) > 0.f);
+	return true;
+}
+
+// ---- The round map ----------------------------------------------------------------------------------------------------------
+
+SHAMAN_GLOBE_TEST(FShamanGlobeMapTest, "Shaman.Planet.Minimap")
+bool FShamanGlobeMapTest::RunTest(const FString& Parameters)
+{
+	FGlobe G([](const FVector2D& P) { return P.X > 0.f ? 300.f : -300.f; });
+	const FVector Forward = FShamanSpace::HorizontalDirection(G.W.World, G.Site, G.On(700.f, 400.f, 0.f)), Up = G.Up();
+	for (int32 Zoom = 0; Zoom < FShamanMinimap::NumZooms; ++Zoom)
+	{
+		const FShamanMinimap M = FShamanMinimap::Make(G.W.World, G.Site, Forward, Zoom);
+		FVector2D At;
+		TestTrue(TEXT("What the view looks at is in the middle"), M.ToMap(G.W.World, G.Site, At) && At.Size() < 0.01f);
+		TestTrue(TEXT("Ahead is up"), M.ToMap(G.W.World, G.Site + Forward * 2000.f, At) && At.Y < -0.01f && FMath::Abs(At.X) < 0.01f);
+		TestTrue(TEXT("Right is right"), M.ToMap(G.W.World, G.Site + FVector::CrossProduct(Up, Forward) * 2000.f, At) && At.X > 0.01f && FMath::Abs(At.Y) < 0.01f);
+		for (const FVector2D Spot : { FVector2D(0.5f, 0.2f), FVector2D(-0.6f, 0.6f), FVector2D(0.1f, -0.95f) })
+			TestTrue(TEXT("There and back"), M.ToMap(G.W.World, M.ToWorld(G.W.World, Spot), At) && At.Equals(Spot, 0.01f));
+		TestFalse(TEXT("The far side is not on it"), M.ToMap(G.W.World, G.Frame.Center - Up * G.Frame.Radius, At));
+	}
+	const FShamanMinimap M = FShamanMinimap::Make(G.W.World, G.Site, Forward, 0);
+	TArray<FColor> Pixels;
+	const double T0 = FPlatformTime::Seconds();
+	for (int32 i = 0; i < 5; ++i) M.Paint(G.W.World, 128, Pixels);
+	const double Ms = (FPlatformTime::Seconds() - T0) * 200.0;
+	AddInfo(FString::Printf(TEXT("Painting the map: %.2f ms"), Ms));
+	TestTrue(TEXT("Painted quickly"), Ms < 15.0);
+	auto ColorAt = [&](const FVector& Where) { FVector2D At; M.ToMap(G.W.World, Where, At); return Pixels[FMath::FloorToInt32((At.Y + 1.f) * 64.f) * 128 + FMath::FloorToInt32((At.X + 1.f) * 64.f)]; };
+	const FColor Land = ColorAt(G.On(1500.f, 0.f)), Water = ColorAt(G.On(-1500.f, 0.f));
+	TestTrue(TEXT("Land green, sea blue, clear outside"), Land.G > Land.B && Water.B > Water.R && Water.B > Water.G && Pixels[0].A == 0);
 	return true;
 }
 

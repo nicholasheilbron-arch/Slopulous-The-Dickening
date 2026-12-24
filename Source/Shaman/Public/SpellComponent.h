@@ -125,6 +125,8 @@ public:
 	/** Permanent learn. New entries start with 0 stored charges and charging = row bChargingByDefault. Learning a spell
 	 *  that is already permanent changes nothing; other spells are never touched. */
 	UFUNCTION(BlueprintCallable) void LearnSpell(FName SpellId);
+	/** Testing: takes a spell away again, with its charges. */
+	void ForgetSpell(FName SpellId);
 	/** Temporary charges (Stone Heads / monument rewards; super spells run on these). Never recharge. */
 	UFUNCTION(BlueprintCallable) void AddCharges(FName SpellId, int32 Charges);
 	/** Temporary charges (name kept from Phase 1). */

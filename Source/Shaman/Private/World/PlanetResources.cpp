@@ -1,0 +1,127 @@
+#include "World/PlanetResources.h"
+#include "Core/ShamanLog.h"
+#include "Navigation/ShamanSurfaceNavigation.h"
+#include "Terrain/ShamanSpace.h"
+#include "Terrain/ShamanTerrainSubsystem.h"
+
+namespace PlanetResourcesPrivate
+{
+	struct FScatter
+	{
+		const UShamanTerrainSubsystem& Terrain;
+		const TArray<FVector>& Settlements;
+		const TArray<FPlanetResources::FKeepFree>& KeepFree;
+		const FPlanetResourceConfig& Config;
+		FRandomStream Rng;
+		TArray<FPlanetResourceSpot> Spots;
+
+		/** The ground at Where, if something may stand there. */
+		bool IsGood(const FVector& Where, int32 Settlement, FVector& OutGround) const
+		{
+			const FTerrainSample S = Terrain.QueryTerrain(Where);
+			if (!S.bValid || !S.bWalkable || S.bUnderwater || S.Height - Terrain.GetPlanetSettings().SeaLevelOffset < Config.MinHeight) return false;
+			for (int32 i = 0; i < Settlements.Num(); ++i)
+			{
+				const float Free = Settlement == INDEX_NONE ? Config.AreaRadius : Config.ClearRadius;
+				if (FVector::DistSquared(Settlements[i], S.Location) < FMath::Square(Free)) return false;
+			}
+			for (const FPlanetResources::FKeepFree& K : KeepFree)
+				if (FVector::DistSquared(K.Center, S.Location) < FMath::Square(K.Radius)) return false;
+			for (const FPlanetResourceSpot& P : Spots)
+				if (FVector::DistSquared(P.Location, S.Location) < FMath::Square(Config.Spacing)) return false;
+			OutGround = S.Location;
+			return true;
+		}
+
+		/** Its tribe can walk there. */
+		bool IsReachable(const FVector& Ground, int32 Settlement) const
+		{
+			if (Settlement == INDEX_NONE) return true;
+			const FShamanSurfacePath Path = FShamanSurfaceNavigation::Get().FindPath(Terrain, Settlements[Settlement], Ground);
+			return Path.bValid && !Path.bPartial;
+		}
+
+		FVector Around(const FVector& Center, float Min, float Max)
+		{
+			const float A = Rng.FRandRange(0.f, 2.f * PI);
+			const float R = FMath::Sqrt(Rng.FRandRange(Min * Min, Max * Max)); // evenly over the ring
+			return FShamanSpace::OffsetAlongGround(&Terrain, Center, FVector2D(FMath::Cos(A), FMath::Sin(A)) * R);
+		}
+
+		int32 Ring(EWorldMarkerType Type, int32 Count, const FVector& Center, float Min, float Max, int32 Settlement)
+		{
+			int32 Placed = 0;
+			for (int32 Try = 0; Try < Count * 30 && Placed < Count; ++Try)
+			{
+				FVector Ground;
+				const FVector Where = Around(Center, Min, Max);
+				if (!IsGood(Where, Settlement, Ground)) continue;
+				if (Settlement != INDEX_NONE && FShamanSpace::HorizontalDistance(&Terrain, Settlements[Settlement], Ground) > Config.MaxAreaRadius) continue;
+				if (!IsReachable(Ground, Settlement)) continue;
+				FPlanetResourceSpot& S = Spots.AddDefaulted_GetRef();
+				S.Type = Type;
+				S.Location = Ground;
+				S.Yaw = Rng.FRandRange(0.f, 360.f);
+				S.Settlement = Settlement;
+				++Placed;
+			}
+			return Placed;
+		}
+
+		/** Ring, and further out if the land there doesn't hold them all. */
+		void ForSettlement(EWorldMarkerType Type, int32 Count, float Min, float Max, int32 Settlement)
+		{
+			int32 Placed = Ring(Type, Count, Settlements[Settlement], Min, Max, Settlement);
+			for (float Far = Config.AreaRadius; Placed < Count && Far <= Config.MaxAreaRadius; Far += 1000.f)
+				Placed += Ring(Type, Count - Placed, Settlements[Settlement], Config.ClearRadius, Far, Settlement);
+			if (Placed < Count) UE_LOG(LogShaman, Warning, TEXT("Planet: only %d of %d resources of kind %d fit near settlement %d."), Placed, Count, (int32)Type, Settlement);
+		}
+
+		void Settle(int32 Settlement)
+		{
+			// Two forests, as on the flat map; what doesn't fit into them stands alone.
+			int32 Trees = 0;
+			for (int32 Forest = 0; Forest < 2; ++Forest)
+				for (int32 Try = 0; Try < 16; ++Try)
+				{
+					FVector Middle;
+					if (!IsGood(Around(Settlements[Settlement], 1700.f, 2800.f), Settlement, Middle) || !IsReachable(Middle, Settlement)) continue;
+					Trees += Ring(EWorldMarkerType::Tree, FMath::Min(Config.Trees / 2, Config.Trees - Trees), Middle, 0.f, Config.ForestRadius, Settlement);
+					break;
+				}
+			ForSettlement(EWorldMarkerType::Tree, Config.Trees - Trees, Config.ClearRadius, Config.AreaRadius, Settlement);
+			ForSettlement(EWorldMarkerType::Food, Config.Food, Config.ClearRadius, 2600.f, Settlement);
+			ForSettlement(EWorldMarkerType::Stone, Config.Stone, 1400.f, 3400.f, Settlement);
+			ForSettlement(EWorldMarkerType::Ore, Config.Ore, 1800.f, 3600.f, Settlement);
+		}
+
+		/** Somewhere on the planet's land. */
+		bool Anywhere(FVector& OutGround)
+		{
+			const FPlanetFrame Frame = Terrain.GetPlanetFrame();
+			for (int32 Try = 0; Try < 200; ++Try)
+				if (IsGood(Frame.GetPointAt(Rng.GetUnitVector(), 0.f), INDEX_NONE, OutGround)) return true;
+			return false;
+		}
+
+		void World(EWorldMarkerType Type, int32 Count)
+		{
+			FVector Ground;
+			for (int32 i = 0; i < Count && Anywhere(Ground); ++i) Ring(Type, 1, Ground, 0.f, 1.f, INDEX_NONE);
+		}
+	};
+}
+
+TArray<FPlanetResourceSpot> FPlanetResources::Generate(const UShamanTerrainSubsystem& Terrain, const TArray<FVector>& Settlements,
+	const TArray<FKeepFree>& KeepFree, int32 Seed, const FPlanetResourceConfig& Config)
+{
+	PlanetResourcesPrivate::FScatter S{ Terrain, Settlements, KeepFree, Config, FRandomStream(Seed ^ 0x5E50AB1E) };
+	for (int32 i = 0; i < Settlements.Num(); ++i) S.Settle(i);
+	FVector Middle;
+	for (int32 i = 0; i < Config.Forests && S.Anywhere(Middle); ++i)
+		S.Ring(EWorldMarkerType::Tree, Config.TreesPerForest, Middle, 0.f, Config.ForestRadius, INDEX_NONE);
+	S.World(EWorldMarkerType::Food, Config.WorldFood);
+	S.World(EWorldMarkerType::Stone, Config.WorldStone);
+	S.World(EWorldMarkerType::Ore, Config.WorldOre);
+	return MoveTemp(S.Spots);
+}

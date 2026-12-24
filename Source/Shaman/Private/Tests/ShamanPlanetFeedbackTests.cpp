@@ -591,19 +591,27 @@ bool FShamanIsleHazardTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-SHAMAN_ISLE_TEST(FShamanIsleDimTest, "Shaman.UI.SpellPanelChargingOffDims")
+SHAMAN_ISLE_TEST(FShamanIsleDimTest, "Shaman.UI.SpellTileLooks")
 bool FShamanIsleDimTest::RunTest(const FString& Parameters)
 {
 	FShamanSpellSlot Slot;
-	Slot.bCanToggleCharging = true;
-	Slot.bCharging = true;
-	TestFalse(TEXT("Charging: bright"), Slot.IsChargingOff());
+	Slot.bChargeEconomy = Slot.bPermanent = Slot.bCanToggleCharging = Slot.bCharging = true;
+	Slot.MaxCharges = 4;
+	TestTrue(TEXT("Charging, no charge yet: a bar, not grey"), Slot.HasBar() && !Slot.IsGreyedOut());
+	Slot.StoredCharges = 1;
+	TestTrue(TEXT("Charging with a charge: the same"), Slot.HasBar() && !Slot.IsGreyedOut());
 	Slot.bCharging = false;
-	TestTrue(TEXT("Switched off: dimmed"), Slot.IsChargingOff());
-	Slot.bFull = true;
-	TestTrue(TEXT("...with all charges ready too"), Slot.IsChargingOff());
-	Slot.bCanToggleCharging = false;
-	TestFalse(TEXT("Monument spells don't charge: never dimmed"), Slot.IsChargingOff());
+	TestTrue(TEXT("Switched off with a charge: as usual, without the bar"), !Slot.HasBar() && !Slot.IsGreyedOut());
+	Slot.StoredCharges = 0;
+	TestTrue(TEXT("Switched off with none: greyed out, no bar"), !Slot.HasBar() && Slot.IsGreyedOut());
+	Slot.TemporaryCharges = 1;
+	TestTrue(TEXT("A monument's charge can be cast: normal ink in a grey box"), !Slot.IsGreyedOut() && Slot.IsGift());
+	Slot.StoredCharges = 4;
+	TestEqual(TEXT("It comes on top of a full set"), Slot.GetAvailableCharges(), 5);
+	FShamanSpellSlot Gift;
+	Gift.bChargeEconomy = true;
+	Gift.TemporaryCharges = 1;
+	TestTrue(TEXT("Monument spells don't charge: no bar, never grey"), !Gift.HasBar() && !Gift.IsGreyedOut());
 	return true;
 }
 

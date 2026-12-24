@@ -529,6 +529,29 @@ static void ReportSpellConsole(const FString& Msg)
 	if (GEngine) GEngine->AddOnScreenDebugMessage(-1, 5.f, FColor::Yellow, Msg);
 }
 
+static TAutoConsoleVariable<int32> CVarShamanGodSpells(TEXT("shaman.GodSpells"), 0,
+	TEXT("Testing: 1 = the god-tier spells (Armageddon, Teleport, Bloodlust, Ghost Army) are part of the sandbox. Use the ShamanGodSpells command to change it in play."),
+	ECVF_Cheat);
+
+bool AShamanCharacter::AreGodSpellsOn() { return CVarShamanGodSpells.GetValueOnGameThread() != 0; }
+
+void AShamanCharacter::ShamanGodSpells(bool bOn)
+{
+	CVarShamanGodSpells.AsVariable()->Set(bOn ? 1 : 0, ECVF_SetByConsole);
+	if (!Spells->SpellTable) { ReportSpellConsole(TEXT("No spell DataTable is loaded.")); return; }
+	int32 N = 0;
+	for (const FName& Id : Spells->SpellTable->GetRowNames())
+	{
+		const FSpellRow* SpellRow = Spells->GetSpellRow(Id);
+		if (!SpellRow || !SpellRow->bGodTier) continue;
+		++N;
+		if (!bOn) { Spells->ForgetSpell(Id); continue; }
+		if (FSpellChargeRules::IsChargeable(*SpellRow)) { Spells->LearnSpell(Id); Spells->SetStoredChargesForTest(Id, FSpellChargeRules::GetMaxCharges(*SpellRow)); }
+		else if (Spells->GetTemporaryCharges(Id) <= 0) Spells->AddCharges(Id, 5);
+	}
+	ReportSpellConsole(FString::Printf(TEXT("CHEAT: %d god-tier spells %s."), N, bOn ? TEXT("on") : TEXT("off, and taken away")));
+}
+
 void AShamanCharacter::ShamanUnlockAllSpells()
 {
 	if (!Spells->SpellTable) { ReportSpellConsole(TEXT("Cannot unlock spells: no spell DataTable is loaded.")); return; }
@@ -537,6 +560,7 @@ void AShamanCharacter::ShamanUnlockAllSpells()
 	{
 		const FSpellRow* SpellRow = Spells->GetSpellRow(Id);
 		if (!SpellRow || !FSpellChargeRules::IsChargeable(*SpellRow)) continue; // super spells only come as temporary charges
+		if (SpellRow->bGodTier && !AreGodSpellsOn()) continue;
 		++Total;
 		if (!Spells->IsPermanentSpell(Id)) { Spells->LearnSpell(Id); ++Learned; }
 		Spells->SetStoredChargesForTest(Id, FSpellChargeRules::GetMaxCharges(*SpellRow));

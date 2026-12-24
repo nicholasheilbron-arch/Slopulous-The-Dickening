@@ -91,6 +91,9 @@ public:
 	/** CHEAT: learn every spell that can be learned permanently (rows with MaxCharges > 0) and fill all charges.
 	 *  Spells without an effect yet show as "not implemented" (they still cannot be cast). */
 	UFUNCTION(Exec) void ShamanUnlockAllSpells();
+	/** Testing: gives this Shaman the god-tier spells (FSpellRow::bGodTier) with charges, or takes them away. */
+	UFUNCTION(Exec) void ShamanGodSpells(bool bOn);
+	static bool AreGodSpellsOn();
 	/** Fill every permanent spell's charges to its maximum. */
 	UFUNCTION(Exec) void ShamanFillSpellCharges();
 	/** Locks the tribe's mana regeneration: "max", "min", a number per minute, or "off". */

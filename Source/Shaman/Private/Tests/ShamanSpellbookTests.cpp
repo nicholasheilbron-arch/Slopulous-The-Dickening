@@ -174,8 +174,7 @@ bool FShamanBookFlattenTest::RunTest(const FString& Parameters)
 	AShamanUnitBase* Low = F.Brave(1, -400.f, 0.f);
 	AShamanUnitBase* High = F.Brave(0, 400.f, 0.f);
 	ABuildingActor* House = F.W.SpawnBuilding(TEXT("House"), 0, F.On(0.f, 400.f, 0.f));
-	ABuildingActor* Circle = F.W.SpawnCircle(1, F.On(500.f, -500.f, 0.f));
-	const float CircleGround = F.H(500.f, -500.f);
+	ABuildingActor* Circle = F.W.SpawnCircle(1, F.On(300.f, -300.f, 0.f));
 	const float Level = F.H(0.f, 0.f);
 	const float Outside = F.H(2000.f, 0.f);
 	const FSpellEffectResult R = F.Cast(TEXT("Flatten"), F.On(0.f, 0.f, 0.f));
@@ -186,7 +185,7 @@ bool FShamanBookFlattenTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Outside untouched"), FMath::IsNearlyEqual(F.H(2000.f, 0.f), Outside, 0.1f));
 	TestTrue(TEXT("Units ride up and down"), FMath::IsNearlyEqual((float)Low->GetActorLocation().Z, Level + 95.f, 12.f) && FMath::IsNearlyEqual((float)High->GetActorLocation().Z, Level + 95.f, 12.f));
 	TestTrue(TEXT("The house too"), FMath::IsNearlyEqual((float)House->GetActorLocation().Z, F.H(0.f, 400.f), 2.f));
-	TestTrue(TEXT("The enemy's circle keeps its ground"), FMath::IsNearlyEqual(F.H(500.f, -500.f), CircleGround, 1.f) && IsValid(Circle));
+	TestTrue(TEXT("The enemy's circle moves with its ground"), FMath::IsNearlyEqual(F.H(300.f, -300.f), Level, 1.f) && FMath::IsNearlyEqual((float)Circle->GetActorLocation().Z, Level, 2.f));
 	return true;
 }
 

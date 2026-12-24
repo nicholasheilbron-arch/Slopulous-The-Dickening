@@ -71,69 +71,19 @@ void AShamanHUD::DrawHUD()
 
 	AShamanCharacter* S = Cast<AShamanCharacter>(GetOwningPawn());
 	const AShamanGameMode* GM = GetWorld()->GetAuthGameMode<AShamanGameMode>();
-	if (GM) DrawLine(FString::Printf(TEXT("Seed %d"), GM->GetLayout().Seeds.WorldSeed), SW - 140.f * UI, 12.f, FLinearColor(1, 1, 1, 0.6f), 0.8f * UI);
+	if (GM) DrawLine(FString::Printf(TEXT("Seed %d"), GM->GetLayout().Seeds.WorldSeed), SW - 110.f * UI, 10.f * UI, FLinearColor(1, 1, 1, 0.45f), 0.8f * UI);
 	const AShamanPlayerController* SPC = Cast<AShamanPlayerController>(PlayerOwner);
 	const bool bRTS = SPC && SPC->GetControlMode() == EShamanControlMode::RTS;
 	if (SPC) DrawControlOverlay(SPC, SW, SH, UI);
 	bPanelDrawn = false;
 	if (!S) return;
-	DrawSpellPanel(S, SW, SH, UI, bRTS);
+	DrawSidePanel(S, SPC, UI * 1.25f, bRTS); // smaller if it would not fit
 
 	UTribeSubsystem* Tribes = GetWorld()->GetSubsystem<UTribeSubsystem>();
 	const int32 MyTribe = S->GetTribeId();
-	const UTribeComponent* MyTribeComp = Tribes ? Tribes->GetTribeComponent(MyTribe) : nullptr;
-	const int32 Followers = MyTribeComp ? MyTribeComp->GetPopulationUsed() : 0; // same units as the capacity check
-	const int32 Cap = Tribes ? Tribes->GetPopulationCapacity(MyTribe) : 0;
-
-	// Bars (bottom-left). Tribe mana adds two flow lines, so the block starts higher.
-	const bool bTribeMana = S->Spells->bTribeManaGeneration;
-	const float BX = 30.f * UI, BW = 320.f * UI, BH = 22.f * UI;
-	float BY = SH - (bTribeMana ? 168.f : 128.f) * UI;
-	DrawBar(BX, BY, BW, BH, S->Health->GetHealthFraction(), FLinearColor(0.75f, 0.1f, 0.1f),
-		FString::Printf(TEXT("Health %.0f / %.0f"), S->Health->Health, S->Health->MaxHealth));
-	BY += BH + 10.f * UI;
-	if (!bTribeMana)
-	{
-		DrawBar(BX, BY, BW, BH, S->Spells->Mana / FMath::Max(1.f, S->Spells->MaxMana), FLinearColor(0.15f, 0.35f, 0.95f),
-			FString::Printf(TEXT("Mana %.0f / %.0f   +%.2f/s"), S->Spells->Mana, S->Spells->MaxMana, S->Spells->GetManaRegen()));
-		BY += BH + 10.f * UI;
-	}
-	else
-	{
-		// Populous mana: who makes it, where it goes this moment, and a red flash when the full pool throws it away.
-		const USpellComponent* Sp = S->Spells;
-		const FTribeManaBreakdown Made = Sp->GetManaBreakdown();
-		const bool bWasting = Sp->GetWastedPerSecond() > 0.f;
-		const bool bFlash = bWasting && FMath::Fmod((float)GetWorld()->GetRealTimeSeconds(), 0.8f) < 0.4f;
-		DrawBar(BX, BY, BW, BH, Sp->Mana / FMath::Max(1.f, Sp->MaxMana), bFlash ? FLinearColor(0.9f, 0.1f, 0.08f) : FLinearColor(0.15f, 0.35f, 0.95f),
-			FString::Printf(TEXT("Mana pool %.0f / %.0f      +%.1f / min%s"), Sp->Mana, Sp->MaxMana, Made.PerMinute, Sp->IsManaRegenLocked() ? TEXT(" LOCKED") : TEXT("")));
-		BY += BH + 6.f * UI;
-		const float ToSpells = Sp->GetChargeDrawPerSecond() * 60.f, ToTraining = Sp->GetTrainingPerSecond() * 60.f;
-		const FString Flow = bWasting
-			? FString::Printf(TEXT("POOL FULL: %.1f / min wasted - right-click a spell to charge it"), Sp->GetWastedPerSecond() * 60.f)
-			: FString::Printf(TEXT("-> Spells %.1f / min (%d charging)   Training %.1f / min   Pool +%.1f / min"),
-				ToSpells, Sp->GetActiveChargingCount(), ToTraining, Sp->GetBankedPerSecond() * 60.f);
-		DrawLine(Flow, BX, BY, bWasting ? FLinearColor(1.f, 0.3f, 0.25f) : FLinearColor(0.75f, 0.85f, 1.f), 0.75f * UI);
-		BY += 18.f * UI;
-		const FTribeManaConfig& C = Sp->ManaConfig;
-		DrawLine(FString::Printf(TEXT("Made by: Shaman %.1f   %d working x%.1f   %d moving x%.1f   %d idle x%.1f"),
-			Made.bShamanAlive ? C.ShamanPerMinute : 0.f, Made.Working, C.BraveWorkingPerMinute, Made.Moving, C.MovingPerMinute,
-			Made.Idle, C.IdlePerMinute), BX, BY, FLinearColor(1.f, 1.f, 1.f, 0.6f), 0.7f * UI);
-		BY += 22.f * UI;
-	}
-	DrawLine(FString::Printf(TEXT("Followers %d / %d   (more followers = faster mana & rebirth)"), Followers, Cap), BX, BY, FLinearColor::White, 0.85f * UI);
-	if (MyTribeComp) // Slice 3: what the tribe has gathered
-		DrawLine(FString::Printf(TEXT("Stockpile:  %s"), *MyTribeComp->GetStockpile().ToString()), BX, BY + 20.f * UI, FLinearColor(0.95f, 0.85f, 0.6f), 0.8f * UI);
-	const UShamanPopulationSubsystem* Population = UShamanPopulationSubsystem::Get(this);
-	if (const FTribePopulation* Pop = Population ? Population->GetTribe(MyTribe) : nullptr)
-		DrawLine(FString::Printf(TEXT("Housing:  %d Brave(s), %d spot(s), %d inside%s%s"), Pop->Braves, Pop->HousingSpots, Pop->BravesInside,
-			Pop->OpenSpots() <= 0 ? TEXT("   no free housing: no births") : TEXT(""),
-			Pop->Hungry > 0 ? *FString::Printf(TEXT("   %d HUNGRY: not healing"), Pop->Hungry) : TEXT("")),
-			BX, BY + 38.f * UI, Pop->Hungry > 0 ? FLinearColor(1.f, 0.5f, 0.3f) : FLinearColor(0.8f, 0.95f, 0.75f), 0.8f * UI);
-
 	if (S->Spells->GetManaBonusLeft() > 0.f)
 		DrawLine(FString::Printf(TEXT("Enemy Shaman slain: mana x%.1f for %.0f s"), S->Spells->GetManaBonus(), S->Spells->GetManaBonusLeft()),
-			BX, BY - 22.f * UI, FLinearColor(0.6f, 0.85f, 1.f), 0.9f * UI);
+			SW * 0.5f, 90.f * UI, FLinearColor(0.6f, 0.85f, 1.f), 0.9f * UI, true);
 
 	// Raid warning, in both modes, while raiders are close to something of the player's.
 	FVector RaidWhere;
@@ -166,9 +116,10 @@ void AShamanHUD::DrawHUD()
 			DrawLine(FString::Printf(TEXT("%s: this uses up its only charge. Click again to cast"), *Pending->DisplayName.ToString()),
 				SW * 0.5f, SH * 0.5f + 70.f * UI, FLinearColor(1.f, 0.85f, 0.2f), 1.3f * UI, true);
 
-	// Selected spell (bottom-centre).
+	// Selected spell (bottom-centre): in RTS mode only while one is being cast.
 	const FName SpellId = S->GetSelectedSpellId();
-	if (const FSpellRow* Row = S->Spells->GetSpellRow(SpellId))
+	const FSpellRow* Row = !bRTS || SPC->IsCastingSpell() ? S->Spells->GetSpellRow(SpellId) : nullptr;
+	if (Row)
 	{
 		const float CD = S->Spells->GetCooldownRemaining(SpellId);
 		const bool bCharges = S->Spells->bUseChargeEconomy;
@@ -191,7 +142,7 @@ void AShamanHUD::DrawHUD()
 			DrawLine(FString::Printf(TEXT("Spell %d / %d   (mouse wheel or Q to change)"), S->GetSelectedSpellIndex() + 1, S->Spells->KnownSpellIds.Num()),
 				SW * 0.5f, SH - 64.f * UI, FLinearColor(1, 1, 1, 0.6f), 0.75f * UI, true);
 		else
-			DrawLine(Commander && Commander->IsCastingSpell() ? TEXT("LMB casts it there   Shift+LMB: keep casting   RMB: put it away") : TEXT("Click a spell in the panel to cast it"),
+			DrawLine(TEXT("LMB casts it there   Shift+LMB: keep casting   RMB: put it away"),
 				SW * 0.5f, SH - 64.f * UI, FLinearColor(1, 1, 1, 0.6f), 0.75f * UI, true);
 	}
 	float Age = 0.f;
@@ -236,7 +187,7 @@ void AShamanHUD::DrawHUD()
 		DrawLine(FString::Printf(TEXT("Protect your Reincarnation Circle: it can be destroyed until you return (%.0f / %.0f)"), Circle->GetHealth(), Circle->GetMaxHealth()),
 			SW * 0.5f, SH * 0.4f + 34.f * UI, FLinearColor(1.f, 0.6f, 0.4f), 1.f * UI, true);
 
-	// Enemy Shaman status (top-left).
+	// Enemy Shaman status (top-right).
 	if (Tribes)
 	{
 		for (int32 Id = 0; Id < Tribes->GetNumTribes(); ++Id)
@@ -246,7 +197,10 @@ void AShamanHUD::DrawHUD()
 			const float T = Tribes->GetRebirthRemaining(Id);
 			const FString State = Tribes->IsTribeEliminated(Id) ? TEXT("defeated") : !E ? TEXT("unknown") : E->IsAlive() ? TEXT("alive")
 				: T >= 0.f ? FString::Printf(TEXT("DEAD, back in %.0fs: destroy the circle!"), T) : TEXT("dead, no circle");
-			DrawLine(FString::Printf(TEXT("Enemy Shaman: %s   followers %d"), *State, Tribes->GetFollowerCount(Id)), 20.f, 12.f + 22.f * UI * (Id - 1), Tribes->GetTribeColor(Id), 0.85f * UI);
+			const FString Line = FString::Printf(TEXT("Enemy Shaman: %s   followers %d"), *State, Tribes->GetFollowerCount(Id));
+			float W = 0.f, H = 0.f;
+			GetTextSize(Line, W, H, GEngine->GetMediumFont(), 0.75f * UI);
+			DrawLine(Line, SW - 14.f * UI - W, (32.f + 20.f * (Id - 1)) * UI, Tribes->GetTribeColor(Id), 0.75f * UI);
 		}
 	}
 }
@@ -299,18 +253,16 @@ void AShamanHUD::DrawControlOverlay(const AShamanPlayerController* PC, float SW,
 	const bool bRTS = PC->GetControlMode() == EShamanControlMode::RTS;
 	const FShamanSelectionSettings& Sel = PC->SelectionSettings;
 
-	// Mode banner (top centre).
-	DrawLine(bRTS ? TEXT("RTS MODE") : TEXT("SHAMAN MODE"), SW * 0.5f, 10.f * UI,
-		bRTS ? FLinearColor(1.f, 0.85f, 0.25f) : FLinearColor(0.55f, 0.85f, 1.f), 1.4f * UI, true);
-	if (!bRTS) DrawLine(TEXT("Enter: RTS mode"), SW * 0.5f, 40.f * UI, FLinearColor(1.f, 1.f, 1.f, 0.65f), 0.7f * UI, true);
-	else
+	// Controls (the "?" on the side panel).
+	if (!bRTS) DrawLine(TEXT("Enter: command the tribe"), SW * 0.5f, 10.f * UI, FLinearColor(1.f, 1.f, 1.f, 0.65f), 0.7f * UI, true);
+	else if (bShowHelp)
 	{
 		const TCHAR* const Help[] = {
-			TEXT("LMB: select / drag box (Shift adds)   Space: select the Shaman (twice: go to her)   Backspace: clear   Spell panel: LMB cast, RMB charge   Enter: Shaman mode"),
+			TEXT("LMB: select / drag box (Shift adds)   Space: select the Shaman (twice: go to her)   Backspace: clear   Spells: LMB cast, RMB charge   Enter: Shaman mode"),
 			TEXT("RMB: move   on Shaman, flag, own building: guard   guard tower: climb it   site, damaged building: build / repair   training hut: train   house: move in"),
 			TEXT("RMB on an enemy building: destroy it   tree, stone, ore, bush: gather   sacred ground: pray   Ctrl+RMB flags, Ctrl+Alt+RMB ground: patrol (double-click: guard spot)"),
 			TEXT("B: build (B again: next)   G: guard Shaman   P: flag   Del: remove flag or site   C on a house: call out   WASD: pan   Q/E or MMB drag: rotate   Wheel: zoom   F: focus   Home: Shaman") };
-		float Y = 38.f;
+		float Y = 14.f;
 		for (const TCHAR* Line : Help) { DrawLine(Line, SW * 0.5f, Y * UI, FLinearColor(1.f, 1.f, 1.f, 0.65f), 0.65f * UI, true); Y += 14.f; }
 	}
 	if (bRTS && PC->IsRouteOpen())
@@ -360,20 +312,6 @@ void AShamanHUD::DrawControlOverlay(const AShamanPlayerController* PC, float SW,
 
 // ---- Spell panel -------------------------------------------------------------------------------------------------------
 
-bool AShamanHUD::IsOverSpellPanel(const FVector2D& ScreenPos) const
-{
-	return bPanelDrawn && PanelRect.bIsValid && PanelRect.IsInside(ScreenPos);
-}
-
-bool AShamanHUD::HitTestSpellPanel(const FVector2D& ScreenPos, FShamanSpellSlot& OutSlot) const
-{
-	if (!bPanelDrawn) return false;
-	const int32 I = FShamanSpellPanelLayout::HitTest(PanelSlotRects, ScreenPos);
-	if (!PanelModel.Slots.IsValidIndex(I)) return false;
-	OutSlot = PanelModel.Slots[I];
-	return true;
-}
-
 void AShamanHUD::DrawSlotText(const FString& Text, const FBox2D& Box, float Y, const FLinearColor& Color, float MaxScale)
 {
 	UFont* Font = GEngine->GetMediumFont();
@@ -395,7 +333,7 @@ namespace ShamanSpellPanelStyle
 	static const FLinearColor Blue(0.22f, 0.48f, 1.f, 1.f);      // permanent charges
 	static const FLinearColor Red(0.92f, 0.16f, 0.10f, 1.f);     // temporary (monument) charges
 	static const FLinearColor Amber(0.98f, 0.68f, 0.12f, 1.f);   // charging progress
-	static const FLinearColor Paused(0.56f, 0.53f, 0.48f, 1.f);  // progress kept while charging is off
+	static const FLinearColor Stone(0.60f, 0.62f, 0.56f, 1.f);   // the box of a spell a monument gave charges of
 	static const FLinearColor Gold(1.f, 0.88f, 0.28f, 1.f);      // selection
 	static const FLinearColor Lamp(0.35f, 0.92f, 0.35f, 1.f);    // charging lamp
 }
@@ -474,19 +412,18 @@ void AShamanHUD::DrawSpellTile(const FShamanSpellSlot& Slot, const FBox2D& B, fl
 	}
 
 	// Available: permanent and / or temporary charges.
-	const bool bTempOnly = Slot.IsTemporaryOnly();
 	const bool bChargeSlots = Slot.bChargeEconomy && Slot.bPermanent && Slot.MaxCharges > 0;
-	const bool bIdle = bChargeSlots && Slot.IsChargingOff();
-	DrawRect(Parchment, X, Y, W, H);
+	const bool bGrey = Slot.IsGreyedOut();
+	DrawRect(Slot.IsGift() ? Stone : Parchment, X, Y, W, H);
 
 	// Charge dots along the top: blue = ready permanent charge (empty socket = not yet), red = temporary charges.
-	const float DotR = 3.2f * UI, DotStep = 2.f * DotR + 3.f * UI, DotY = Y + 5.f * UI + DotR;
-	float DotX = X + 5.f * UI + DotR;
+	const int32 Dots = (bChargeSlots ? Slot.MaxCharges : 0) + FMath::Min(Slot.TemporaryCharges, 5);
+	const float DotStep = FMath::Min(9.4f * UI, (W - 6.f * UI) / FMath::Max(1, Dots)), DotR = FMath::Min(3.2f * UI, DotStep * 0.42f), DotY = Y + 8.2f * UI;
+	float DotX = X + W * 0.5f - (Dots - 1) * DotStep * 0.5f; // centred
 	if (bChargeSlots)
 		for (int32 i = 0; i < Slot.MaxCharges; ++i) { DrawChargeDot(DotX, DotY, DotR, Blue, i < Slot.StoredCharges); DotX += DotStep; }
 	if (Slot.TemporaryCharges > 0)
 	{
-		if (bChargeSlots) DotX += 3.f * UI;
 		const int32 Shown = FMath::Min(Slot.TemporaryCharges, 5);
 		for (int32 i = 0; i < Shown; ++i) { DrawChargeDot(DotX, DotY, DotR, Red, true); DotX += DotStep; }
 		if (Slot.TemporaryCharges > Shown) DrawText(FString::Printf(TEXT("+%d"), Slot.TemporaryCharges - Shown), Red, DotX - DotR, DotY - 6.f * UI, GEngine->GetMediumFont(), 0.45f * UI);
@@ -494,38 +431,35 @@ void AShamanHUD::DrawSpellTile(const FShamanSpellSlot& Slot, const FBox2D& B, fl
 	if (bChargeSlots && Slot.bCharging && !Slot.bFull && DotX < X + W - 9.f * UI) // charging lamp, top-right
 		DrawRect(Lamp, X + W - 9.f * UI, Y + 4.f * UI, 5.f * UI, 5.f * UI);
 
-	// Icon (row texture) or placeholder monogram; faded while nothing is ready to cast.
-	const FLinearColor InkNow = Slot.bAffordable ? Ink : FLinearColor(Ink.R, Ink.G, Ink.B, 0.45f);
-	const float R = H * 0.21f;
-	if (Slot.Icon) DrawTexture(Slot.Icon, Centre.X - R, Centre.Y - R, 2.f * R, 2.f * R, 0.f, 0.f, 1.f, 1.f,
-		Slot.bAffordable ? FLinearColor::White : FLinearColor(1.f, 1.f, 1.f, 0.45f));
+	// Icon (row texture) or placeholder monogram. Only this ink is greyed out, never the box.
+	const float Faint = bGrey ? 0.22f : Slot.bAffordable || Slot.HasBar() ? 1.f : 0.45f;
+	const FLinearColor InkNow(Ink.R, Ink.G, Ink.B, Faint);
+	const float R = H * (Slot.Icon ? 0.29f : 0.21f);
+	if (Slot.Icon) DrawTexture(Slot.Icon, Centre.X - R, Y + H * 0.51f - R, 2.f * R, 2.f * R, 0.f, 0.f, 1.f, 1.f,
+		FLinearColor(1.f, 1.f, 1.f, Faint));
 	else DrawPlaceholderIcon(Slot.Monogram, Centre, R, InkNow, UI);
-	FString Name = Slot.DisplayName.ToString(), Alias;
-	Name.Split(TEXT(" ("), &Name, &Alias);
-	DrawSlotText(Name, B, Y + H * 0.67f, InkNow, 0.5f * UI);
+	if (!Slot.Icon) // the picture says it; hovering gives the name
+	{
+		FString Name = Slot.DisplayName.ToString(), Alias;
+		Name.Split(TEXT(" ("), &Name, &Alias);
+		DrawSlotText(Name, B, Y + H * 0.67f, InkNow, 0.5f * UI);
+	}
 
-	// Bottom: progress toward the next permanent charge (amber while charging, grey while switched off).
+	// Bottom: progress toward the next permanent charge, only while it charges. Switched off, the progress is kept but not shown.
 	const float BarX = X + 5.f * UI, BarW = W - 10.f * UI, BarH = 5.f * UI, BarY = Y + H - BarH - 4.f * UI;
-	if (bChargeSlots)
+	if (Slot.HasBar())
 	{
 		DrawRect(FLinearColor(0.18f, 0.11f, 0.04f, 0.9f), BarX - 1.f, BarY - 1.f, BarW + 2.f, BarH + 2.f);
-		if (!Slot.bFull && Slot.Progress01 > 0.f) DrawRect(Slot.bCharging ? Amber : Paused, BarX, BarY, BarW * Slot.Progress01, BarH);
+		DrawRect(Amber, BarX, BarY, BarW * (Slot.bFull ? 1.f : Slot.Progress01), BarH);
 	}
-	else if (bTempOnly)
-		DrawSlotText(TEXT("temporary"), B, BarY - 5.f * UI, Red, 0.42f * UI);
 	else if (!Slot.bChargeEconomy) // mana-at-cast fallback (no charge data): the Phase 1 cost label
 		DrawSlotText(Slot.bSuperSpell ? FString::Printf(TEXT("x%d"), Slot.Charges) : FString::Printf(TEXT("%.0f mana"), Slot.ManaCost),
 			B, BarY - 6.f * UI, Slot.bAffordable ? Ink : FLinearColor(0.75f, 0.05f, 0.05f), 0.45f * UI);
 
-	if (bIdle) // not charging: dimmed, "off" on the bar
-	{
-		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.45f), X, Y, W, H);
-		DrawSlotText(TEXT("off"), FBox2D(FVector2D(X, BarY), FVector2D(X + W, BarY)), BarY - 3.f * UI, FLinearColor(1.f, 1.f, 1.f, 0.85f), 0.42f * UI);
-	}
 	if (Slot.CooldownRemaining > 0.f && Slot.CooldownTotal > 0.f) // recast shade, shrinking as it recovers
 		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.40f), X, Y, W, H * FMath::Clamp(Slot.CooldownRemaining / Slot.CooldownTotal, 0.f, 1.f));
 
-	DrawBoxOutline(B, bTempOnly ? Red : Border, bTempOnly ? 2.f * UI : 1.5f * UI);
+	DrawBoxOutline(B, Border, 1.5f * UI);
 	if (Slot.bSelected)
 	{
 		DrawBoxOutline(FBox2D(B.Min - FVector2D(2.f, 2.f) * UI, B.Max + FVector2D(2.f, 2.f) * UI), FLinearColor(0.f, 0.f, 0.f, 0.6f), 1.f * UI);
@@ -583,67 +517,12 @@ void AShamanHUD::DrawSpellTooltip(const FShamanSpellSlot& Slot, const FBox2D& Ti
 	float MaxW = 0.f;
 	for (const FString& L : Lines) { float W = 0.f, H = 0.f; GetTextSize(L, W, H, Font, Scale); MaxW = FMath::Max(MaxW, W); }
 	const float BoxW = MaxW + 2.f * Pad, BoxH = Lines.Num() * LineH + 2.f * Pad;
-	const float BX = PanelRect.Min.X - 8.f * UI - BoxW;
+	const float BX = PanelLayout.Panel.Max.X + 8.f * UI;
 	const float BY = FMath::Clamp(Tile.Min.Y, 0.f, FMath::Max(0.f, Canvas->ClipY - BoxH));
 	DrawRect(FLinearColor(0.08f, 0.05f, 0.02f, 0.9f), BX, BY, BoxW, BoxH);
 	DrawBoxOutline(FBox2D(FVector2D(BX, BY), FVector2D(BX + BoxW, BY + BoxH)), ShamanSpellPanelStyle::Parchment, 1.f);
 	for (int32 i = 0; i < Lines.Num(); ++i)
 		DrawText(Lines[i], i == 0 ? FLinearColor(1.f, 0.85f, 0.45f) : FLinearColor(1.f, 1.f, 1.f, 0.9f), BX + Pad, BY + Pad + i * LineH, Font, Scale);
-}
-
-void AShamanHUD::DrawSpellPanel(const AShamanCharacter* S, float SW, float SH, float UI, bool bRTS)
-{
-	using namespace ShamanSpellPanelStyle;
-	PanelModel = FShamanSpellPanelModel::Build(S->Spells, S->EffectDispatcher, S->GetSelectedSpellId());
-	for (const FShamanSpellSlot& Slot : PanelModel.Slots) if (Slot.Icon) PanelIcons.AddUnique(Slot.Icon);
-	FShamanSpellPanelLayout::ComputeSlotRects(PanelModel.Slots.Num(), SW, SH, UI, PanelSlotRects, PanelRect);
-	bPanelDrawn = true;
-
-	DrawRect(Frame, PanelRect.Min.X, PanelRect.Min.Y, PanelRect.GetSize().X, PanelRect.GetSize().Y);
-	DrawBoxOutline(PanelRect, FLinearColor(0.55f, 0.40f, 0.18f, 0.9f), 1.f);
-	DrawLine(TEXT("SPELLS"), PanelRect.GetCenter().X, PanelRect.Min.Y + 4.f * UI, FLinearColor(1.f, 0.85f, 0.45f), 0.75f * UI, true);
-
-	if (!PanelModel.bHasSpellData)
-	{
-		DrawLine(TEXT("No spell data"), PanelRect.GetCenter().X, PanelRect.Max.Y + 4.f * UI, FLinearColor(1.f, 0.3f, 0.3f), 0.75f * UI, true);
-		return;
-	}
-
-	for (int32 i = 0; i < PanelModel.Slots.Num(); ++i) DrawSpellTile(PanelModel.Slots[i], PanelSlotRects[i], UI);
-
-	// Footer: shared mana economy and what the clicks do.
-	const float FootY = PanelRect.Max.Y - FShamanSpellPanelLayout::FooterHeight(UI) + 3.f * UI;
-	const float FX = PanelRect.Min.X + 7.f * UI, FW = PanelRect.GetSize().X - 14.f * UI;
-	if (PanelModel.bChargeEconomy)
-	{
-		const bool bWasting = PanelModel.WastedPerSecond > 0.f;
-		DrawLine(bWasting ? FString::Printf(TEXT("Pool full: %.0f / min wasted"), PanelModel.WastedPerSecond * 60.f)
-			: FString::Printf(TEXT("+%.1f / min -> %d charging"), PanelModel.ManaRegen * 60.f, PanelModel.ActiveCharging),
-			PanelRect.GetCenter().X, FootY, bWasting ? FLinearColor(1.f, 0.3f, 0.25f) : FLinearColor(0.75f, 0.85f, 1.f), 0.58f * UI, true);
-		// Share of this second's generation going into charges.
-		const float Frac = PanelModel.ManaRegen > 0.f ? FMath::Clamp(PanelModel.ChargeDrawPerSecond / PanelModel.ManaRegen, 0.f, 1.f) : 0.f;
-		const float BarY = FootY + 15.f * UI;
-		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.6f), FX, BarY, FW, 3.f * UI);
-		DrawRect(Amber, FX, BarY, FW * Frac, 3.f * UI);
-	}
-	else
-	{
-		DrawLine(FString::Printf(TEXT("Mana %.0f / %.0f"), PanelModel.Mana, PanelModel.MaxMana), PanelRect.GetCenter().X, FootY,
-			FLinearColor(0.75f, 0.85f, 1.f), 0.58f * UI, true);
-	}
-	DrawLine(bRTS ? TEXT("LMB cast   RMB charge on/off") : TEXT("Wheel / Q change   LMB cast"), PanelRect.GetCenter().X, FootY + 22.f * UI,
-		FLinearColor(1.f, 1.f, 1.f, 0.55f), 0.55f * UI, true);
-	if (S->IsSpellChargeDataMissing())
-		DrawLine(TEXT("Spell charges off: reimport Content/Data/Spells.csv"), PanelRect.GetCenter().X, PanelRect.Max.Y + 4.f * UI,
-			FLinearColor(1.f, 0.35f, 0.3f), 0.55f * UI, true);
-
-	// Hover details (RTS: the cursor is visible).
-	float MX = 0.f, MY = 0.f;
-	if (bRTS && PlayerOwner && PlayerOwner->GetMousePosition(MX, MY))
-	{
-		const int32 Hover = FShamanSpellPanelLayout::HitTest(PanelSlotRects, FVector2D(MX, MY));
-		if (PanelModel.Slots.IsValidIndex(Hover)) DrawSpellTooltip(PanelModel.Slots[Hover], PanelSlotRects[Hover], UI, bRTS);
-	}
 }
 
 void AShamanHUD::DrawGroundCircle(const FVector& Centre, float Radius, const FLinearColor& Color, float Thickness)
@@ -794,15 +673,13 @@ void AShamanHUD::DrawConstructionOverlay(const AShamanPlayerController* PC, floa
 		const FPlacementCheck& P = PC->GetPlacementPreview();
 		const FBuildingRow* Row = UShamanConstructionSubsystem::FindBuildingRow(this, PC->GetPlacingId());
 		const bool bOk = P.IsOk();
-		const FLinearColor C = bOk ? FLinearColor(0.35f, 1.f, 0.4f) : FLinearColor(1.f, 0.3f, 0.25f);
-		if (P.Result != EPlacementResult::NoGround || P.FootprintRadius > 0.f)
-			DrawGroundCircle(P.Ground, FMath::Max(60.f, P.FootprintRadius), C, 3.f);
+		const FLinearColor C = bOk ? FLinearColor::White : FLinearColor(1.f, 0.3f, 0.25f);
 		const FString Name = Row ? Row->DisplayName.ToString() : PC->GetPlacingId().ToString();
 		const FString Cost = Row ? Row->Cost.ToString() : TEXT("?");
 		DrawLine(FString::Printf(TEXT("Placing %s (%s)%s"), *Name, *Cost,
 			bOk ? TEXT("") : *FString::Printf(TEXT(": %s"), FConstructionRules::PlacementName(P.Result))),
 			SW * 0.5f, 100.f * UI, C, 1.f * UI, true);
-		DrawLine(TEXT("LMB place   Shift+LMB place more   B next building   RMB / Backspace stop"), SW * 0.5f, 122.f * UI,
+		DrawLine(TEXT("LMB place   Shift+LMB place more   RMB stop"), SW * 0.5f, 122.f * UI,
 			FLinearColor(1.f, 1.f, 1.f, 0.65f), 0.7f * UI, true);
 	}
 
@@ -845,9 +722,17 @@ void AShamanHUD::DrawConstructionOverlay(const AShamanPlayerController* PC, floa
 		if (bSite && !bBurning)
 		{
 			const FConstructionState& St = B->GetConstructionState();
+			if (!B->IsGroundReady())
+			{
+				const bool bLevel = !B->IsGroundLevelled();
+				DrawBar(S.X - W * 0.5f, S.Y, W, H, bLevel ? St.LevelDone / FMath::Max(0.01f, St.LevelWork) : 1.f, FLinearColor(0.75f, 0.75f, 0.7f),
+					bLevel ? FString::Printf(TEXT("%s: levelling the ground  (%d)"), *B->GetRow().DisplayName.ToString(), B->GetBuilderCount())
+					: FString::Printf(TEXT("%s: clearing the ground, %d left  (%d)"), *B->GetRow().DisplayName.ToString(), B->GetNodesToClear().Num(), B->GetBuilderCount()));
+				continue;
+			}
 			DrawBar(S.X - W * 0.5f, S.Y, W, H, B->GetBuildProgress01(), FLinearColor(0.95f, 0.75f, 0.3f),
 				FString::Printf(TEXT("%s %d%%  %s / %s  (%d)"), *B->GetRow().DisplayName.ToString(), FMath::RoundToInt(B->GetBuildProgress01() * 100.f),
-					*St.Delivered.ToString(), *B->GetRow().Cost.ToString(), B->GetBuilderCount()));
+					St.Delivered.IsFree() ? TEXT("0") : *St.Delivered.ToString(), *B->GetRow().Cost.ToString(), B->GetBuilderCount()));
 		}
 		else if (bLivedIn)
 		{

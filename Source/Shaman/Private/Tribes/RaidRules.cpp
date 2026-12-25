@@ -8,6 +8,13 @@ int32 FRaidRules::RaidSize(const FRaidConfig& Config, int32 Fighters)
 	return FMath::Min(Spare, FMath::Clamp(FMath::CeilToInt(Spare * Config.ArmyShare), Min, FMath::Max(Min, Config.MaxRaiders)));
 }
 
+int32 FRaidRules::BravesToTake(const FRaidConfig& Config, int32 Fighters, int32 Braves)
+{
+	const int32 Wanted = FMath::FloorToInt(Fighters * FMath::Max(0.f, Config.BravesPerFighter) + KINDA_SMALL_NUMBER);
+	const int32 Spare = FMath::FloorToInt(Braves * FMath::Clamp(Config.MaxBraveShare, 0.f, 1.f) + KINDA_SMALL_NUMBER);
+	return FMath::Max(0, FMath::Min3(Wanted, Spare, Config.MaxRaiders - Fighters));
+}
+
 ERaidGoal FRaidRules::PickGoal(const FRaidConfig& Config, float Roll01)
 {
 	const float Outlying = FMath::Max(0.f, Config.OutlyingWeight), Houses = FMath::Max(0.f, Config.HousesWeight), Shaman = FMath::Max(0.f, Config.ShamanWeight);

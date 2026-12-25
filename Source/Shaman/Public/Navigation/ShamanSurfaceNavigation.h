@@ -22,6 +22,8 @@ public:
 	virtual ~IShamanSurfacePathfinder() {}
 	virtual FName GetPathfinderName() const = 0;
 	virtual FShamanSurfacePath FindPath(const UShamanTerrainSubsystem& Terrain, const FVector& Start, const FVector& Goal) const = 0;
+	/** Whether one can walk from Start to within Within of Goal. Much cheaper than a path where there is a height grid. */
+	virtual bool IsReachable(const UShamanTerrainSubsystem& Terrain, const FVector& Start, const FVector& Goal, float Within) const;
 };
 
 /**
@@ -57,6 +59,7 @@ public:
 	/** A step through a building or a tree counts as this many. */
 	float WallCost = 25.f;
 	virtual FName GetPathfinderName() const override { return TEXT("PlanetGrid"); }
+	virtual bool IsReachable(const UShamanTerrainSubsystem& Terrain, const FVector& Start, const FVector& Goal, float Within) const override;
 	virtual FShamanSurfacePath FindPath(const UShamanTerrainSubsystem& Terrain, const FVector& Start, const FVector& Goal) const override;
 private:
 	struct FNavGrid;

@@ -79,24 +79,27 @@ void AShamanHUD::DrawHUD()
 	if (SPC) DrawControlOverlay(SPC, SW, SH, UI);
 	bPanelDrawn = false;
 	if (!S) return;
+	const int32 MyTribe = S->GetTribeId();
+	int32 RaiderTribe = INDEX_NONE;
+	const UShamanRaidSubsystem* RaidSystem = UShamanRaidSubsystem::Get(this);
+	bRaid = RaidSystem && RaidSystem->FindRaidOn(MyTribe, RaidAt, RaiderTribe); // the map shows it too
 	DrawSidePanel(S, SPC, UI * 1.25f, bRTS); // smaller if it would not fit
 
 	UTribeSubsystem* Tribes = GetWorld()->GetSubsystem<UTribeSubsystem>();
-	const int32 MyTribe = S->GetTribeId();
 	if (S->Spells->GetManaBonusLeft() > 0.f)
 		DrawLine(FString::Printf(TEXT("Enemy Shaman slain: mana x%.1f for %.0f s"), S->Spells->GetManaBonus(), S->Spells->GetManaBonusLeft()),
 			SW * 0.5f, 90.f * UI, FLinearColor(0.6f, 0.85f, 1.f), 0.9f * UI, true);
 
 	// Raid warning, in both modes, while raiders are close to something of the player's.
-	FVector RaidWhere;
-	int32 RaiderTribe = INDEX_NONE;
-	const UShamanRaidSubsystem* RaidSystem = UShamanRaidSubsystem::Get(this);
-	if (RaidSystem && RaidSystem->FindRaidOn(MyTribe, RaidWhere, RaiderTribe))
+	if (bRaid)
 	{
 		const FTribeDefinition* Raider = UShamanGameData::Get(this)->GetTribe(RaiderTribe);
-		DrawLine(FString::Printf(TEXT("RAID!  The %s is attacking your settlement"), Raider ? *Raider->DisplayName.ToString() : TEXT("enemy")),
-			SW * 0.5f, 112.f * UI, FLinearColor(1.f, 0.3f, 0.2f), 1.3f * UI, true);
-		DrawGroundCircle(RaidWhere, 350.f, FLinearColor(1.f, 0.2f, 0.1f, 0.8f), 3.f);
+		const FString Warning = FString::Printf(TEXT("RAID!  The %s is attacking your settlement"), Raider ? *Raider->DisplayName.ToString() : TEXT("enemy"));
+		float W = 0.f, H = 0.f;
+		GetTextSize(Warning, W, H, GEngine->GetMediumFont(), 1.6f * UI);
+		DrawRect(FLinearColor(0.3f, 0.f, 0.f, 0.8f), SW * 0.5f - W * 0.5f - 14.f * UI, 108.f * UI, W + 28.f * UI, H + 8.f * UI); // readable over woods and fights
+		DrawLine(Warning, SW * 0.5f, 112.f * UI, FLinearColor(1.f, 0.85f, 0.7f), 1.6f * UI, true);
+		DrawGroundCircle(RaidAt, 350.f, FLinearColor(1.f, 0.2f, 0.1f, 0.8f), 3.f);
 	}
 
 	if (!S->Spells->SpellTable)

@@ -21,6 +21,8 @@ struct SHAMAN_API FShamanMinimap
 	bool IsValid() const { return Range > 0.f; }
 	/** Where a place is on the map. False: off its edge. */
 	bool ToMap(const UObject* Ctx, const FVector& Place, FVector2D& Out) const;
+	/** Where a place is on the map, or for one that is off it the spot at the edge that is nearest to it. True: on the map. */
+	bool ToMapOrEdge(const UObject* Ctx, const FVector& Place, FVector2D& Out) const;
 	/** The ground at a spot on the map. */
 	FVector ToWorld(const UObject* Ctx, const FVector2D& Spot) const;
 	/** Near enough the same that a picture of the one will do for the other. */

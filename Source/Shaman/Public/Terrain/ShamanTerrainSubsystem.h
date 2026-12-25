@@ -52,6 +52,8 @@ public:
 	/** The ground there is so far under water that nobody walks onto it. A little stricter than the drowning rule
 	 *  (FPlanetSettings::FordableDepth), so nobody drowns standing at the edge. */
 	bool IsOffLimitsWater(const FVector& WorldLocation) const;
+	/** ...and so far that whoever stands on it drowns. Between the two a unit can still walk out. */
+	bool IsDrowningDepth(const FVector& WorldLocation) const;
 	/** Goes up with every change of the ground: paths and other things worked out from it are out of date when it differs. */
 	uint32 GetGroundRevision() const { return GroundRevision; }
 	virtual bool Raycast(const FVector& Start, const FVector& End, FTerrainRaycastHit& OutHit) const override;

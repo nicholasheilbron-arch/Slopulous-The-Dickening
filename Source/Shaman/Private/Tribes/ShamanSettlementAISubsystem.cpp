@@ -1,4 +1,5 @@
 #include "Tribes/ShamanSettlementAISubsystem.h"
+#include "Tribes/ShamanRaidSubsystem.h"
 #include "Tribes/ShamanPopulationSubsystem.h"
 #include "Tribes/TribeSubsystem.h"
 #include "Spells/ShamanArmageddon.h"
@@ -204,12 +205,14 @@ void UShamanSettlementAISubsystem::ReviewOrders(FSettlement& S, const FSettlemen
 
 void UShamanSettlementAISubsystem::CollectWorkers(int32 TribeId, const FSettlement& S, const FSettlementAIConfig& Config, TArray<FWorker>& Out) const
 {
+	const UShamanRaidSubsystem* Raids = UShamanRaidSubsystem::Get(this);
 	TArray<AShamanUnitBase*> Hostiles;
 	CollectHostiles(TribeId, Hostiles);
 	for (UTribeMemberComponent* M : S.Tribe->GetFollowers())
 	{
 		AShamanUnitBase* U = Cast<AShamanUnitBase>(M->GetOwner());
 		if (!U || !U->IsAlive() || U->GetRow().Role != EUnitRole::Brave) continue; // Populous: only Braves work
+		if (Raids && Raids->IsRaiding(U)) continue; // gone to war
 		FWorker W;
 		W.Member = M;
 		W.Unit = U;
@@ -526,7 +529,7 @@ void UShamanSettlementAISubsystem::ManTowers(int32 TribeId, TArray<FString>& Pla
 		for (AShamanUnitBase* U : Followers)
 		{
 			// Only those who throw farther from up there, and only the ones a raid could take: at home, with nothing to do.
-			if (!U || !U->IsAlive() || !U->HasRangedAttack() || U->GetOrder() != EFollowerOrder::GuardHome || U->IsPanicking() || U->IsListening()
+			if (!U || !U->IsAlive() || !U->HasRangedAttack() || !U->IsAtLeisure() || U->IsPanicking() || U->IsListening()
 				|| U->IsInsideBuilding() || (U->TribeMember && U->TribeMember->HasTask())) continue;
 			const float D = FShamanSpace::HorizontalDistance(this, U->GetActorLocation(), B->GetActorLocation());
 			if (D < BestD) { BestD = D; Best = U; }

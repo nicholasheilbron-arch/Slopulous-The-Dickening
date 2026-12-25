@@ -16,6 +16,7 @@
 #include "Tribes/ShamanSettlementAISubsystem.h"
 #include "World/ShamanGround.h"
 #include "ShamanPlanetTestWorld.h"
+#include "ShamanPlanetRaidWorld.h"
 
 /** The enemy village after its build order: houses, training buildings, towers, outposts, and what holds it back. */
 namespace ShamanEnemyExpansionPrivate
@@ -155,7 +156,8 @@ void FShamanExpansionGrowsTest::GetTests(TArray<FString>& OutNames, TArray<FStri
 }
 bool FShamanExpansionGrowsTest::RunTest(const FString& Parameters)
 {
-	FGamePlanet G(FCString::Atoi(*Parameters), true);
+	// It raids meanwhile, so units must be able to die: a raid on people who can't takes all its time, and its Braves are missed at home.
+	ShamanPlanetRaidsPrivate::FRaidPlanet G(FCString::Atoi(*Parameters));
 	const FSettlementAIConfig& C = G.W.Tribes->GetDefinition(1)->Settlement;
 	// The player builds towards it: a house half-way.
 	const FVector2D Between = FShamanSpace::GroundOffset(G.W.World, G.Circle(0)->GetActorLocation(), G.Circle(1)->GetActorLocation());
@@ -364,6 +366,7 @@ bool FShamanExpansionLimitsTest::RunTest(const FString& Parameters)
 	FGamePlanet G(1337, true);
 	const TArray<FName> Plan = { TEXT("Campfire"), TEXT("House"), TEXT("House"), TEXT("House"), TEXT("Temple") };
 	Configure(G, [&](FSettlementAIConfig& C) { C.BuildOrder = Plan; C.bKeepGrowing = false; C.MaxFollowers = 10; });
+	const_cast<FTribeDefinition*>(G.W.Tribes->GetDefinition(1))->Raids.bEnabled = false; // its Preacher would bring home followers of the player: the limit is on births
 	G.StartPlaying();
 	int32 Most = 0;
 	for (int32 i = 0; i < 12; ++i) { G.Run(60.f); Most = FMath::Max(Most, CountAll(G)); }

@@ -22,7 +22,9 @@ enum class ERaidPhase : uint8
  * orders a player could give: hold here, attack that (AShamanUnitBase::SetAttackOrder), go home. The unit AI walks, fights
  * whoever gets in the way and wrecks the building.
  *
- * Resting -> Mustering -> Raiding -> Resting. Braves and the Shaman never go. Raids in progress are saved.
+ * Resting -> Mustering -> Raiding -> Resting. A few Braves go along, the Shaman never does. Raids in progress are saved.
+ * On planets the way is real: raiders gather on it outside their village, wait for each other near the target, and pick
+ * another target or go home when the ground changed and they can't get there any more.
  * The raiders know where every building stands, and see who stands around it unless invisible or indoors.
  */
 UCLASS()
@@ -42,6 +44,8 @@ public:
 	ERaidPhase GetPhase(int32 TribeId) const;
 	TArray<AShamanUnitBase*> GetRaiders(int32 TribeId) const;
 	AActor* GetTarget(int32 TribeId) const;
+	/** Gathering for a raid or out on one. */
+	bool IsRaiding(const AShamanUnitBase* Unit) const;
 	/** Seconds until the tribe may raid again (0 = as soon as it is strong enough). */
 	float GetRestRemaining(int32 TribeId) const;
 	/** Raiders are close to something of TribeId's: where, and whose they are. */
@@ -73,10 +77,25 @@ private:
 		TWeakObjectPtr<AActor> Target;
 		int32 TargetTribe = INDEX_NONE;
 		FVector MusterPoint = FVector::ZeroVector;
+		bool bRallied = false;                 // the raiders have waited for each other
+		double RallyUntil = -1.0;              // < 0: nobody is near the target yet
+		uint32 GroundRevision = 0;             // of the last look at whether they can still get there
+		double NextWayCheck = 0.0;
 	};
 
 	const FRaidConfig* GetConfig(int32 TribeId) const;
 	void Step(int32 TribeId, FRaid& R, const FRaidConfig& Config);
+	/** The first near the target wait for the others. True: they attack now. */
+	bool Rally(FRaid& R, const FRaidConfig& Config);
+	/** Another target from where the raiders are. False: there is none. */
+	bool Retarget(int32 TribeId, FRaid& R, const FRaidConfig& Config);
+	void SetTarget(FRaid& R, AActor* Target) const;
+	/** Seconds the slowest raider walks from From to the target. */
+	float WalkSeconds(const FRaid& R, const FVector& From) const;
+	/** Where to gather: on the way to the target, outside the village. */
+	FVector FindMusterPoint(int32 TribeId, const FVector& Anchor, const AActor* Target) const;
+	/** Braves that could go: strolling or gathering with empty hands, then those who live in houses, nearest to Where first. OutAll: all Braves of the tribe. */
+	void CollectBraves(int32 TribeId, const FVector& Where, TArray<AShamanUnitBase*>& Out, int32& OutAll) const;
 	void TryLaunch(int32 TribeId, FRaid& R, const FRaidConfig& Config);
 	/** Trained units that are home and free to go. OutArmy: all trained units of the tribe. */
 	void CollectFighters(int32 TribeId, TArray<AShamanUnitBase*>& OutFree, int32& OutArmy) const;
@@ -85,6 +104,10 @@ private:
 	AActor* PickTarget(int32 TribeId, ERaidGoal Goal, const FVector& From, const FRaidConfig& Config) const;
 	/** A circle near the raid whose Shaman is dead, if the raiders can damage it: the chance not to miss. */
 	ABuildingActor* FindOpenCircle(int32 TribeId, const FRaid& R, const FRaidConfig& Config) const;
+	/** The follower of another tribe that is worst protected: for a tribe with no buildings left, or none in reach. */
+	AActor* PickFollower(int32 TribeId, const FVector& From, const FRaidConfig& Config, const TArray<FVector>& Defenders) const;
+	/** A guard tower with somebody up there who can hit those who attack Target, or null. */
+	ABuildingActor* FindCover(int32 TribeId, const AActor* Target) const;
 	bool CanReach(const FVector& From, const AActor* Target) const;
 	void PruneRaiders(int32 TribeId, FRaid& R) const;
 	FVector GetCentre(const FRaid& R) const;

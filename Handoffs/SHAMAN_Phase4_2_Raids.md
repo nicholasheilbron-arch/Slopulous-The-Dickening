@@ -1,5 +1,8 @@
 # SHAMAN Phase 4.2: Raids
 
+> Written for flat maps. What changed since, and how raids work on planets: `SHAMAN_Enemy_Planet_C_Raids.md`. Numbers that
+> are different now are marked below.
+
 The enemy tribe now sends its trained units to attack your settlement, and every fighter, yours included, can wreck
 buildings.
 
@@ -21,16 +24,16 @@ Warriors light nothing.
 |---|---|
 | Building damage per hit | Warrior 12, Shaman 8, Fire Warrior 4 + fire, Brave 3, Preacher 0 |
 | Fire | the Lightning fire: 10 s, 2% of max health per second. Relighting restarts it; fires don't add up |
-| First raid | not before 360 s |
+| First raid | not before 360 s (**now 600 s**) |
 | Rest after a raid | 240 s |
 | Smallest raid | 3, with 1 trained unit left at home (so an army of 4) |
 | Size | 75% of the army beyond the home guard, at most 12 |
 | Gathering | up to 20 s at the edge of the settlement, then all leave together |
-| Goes home after | 2 buildings destroyed, half the raid lost, or 300 s |
+| Goes home after | 2 buildings destroyed, half the raid lost, or 300 s (**now 300 s plus the time to walk there**) |
 
 By the numbers, one Warrior needs about 37 s for a 400-health House and one Brave about 175 s.
 
-- Only Warriors, Fire Warriors and Preachers that are home and free go. Braves and the enemy Shaman stay.
+- Only Warriors, Fire Warriors and Preachers that are home and free go. Braves and the enemy Shaman stay. (**Now a few Braves go along.**)
 - On the way raiders fight anyone within 9 m, then carry on. Preachers walk along and preach to whoever comes close.
 - A raid that is still gathering is called off if the enemy settlement itself is attacked.
 - "Least defended" counts the armed units within 15 m of a building. Units that are invisible or indoors aren't counted.
@@ -72,6 +75,5 @@ There is no level or difficulty system yet, so only the default is in use.
 ## Known limits
 - Raiders know where all your buildings are; there is no scouting or fog yet.
 - The home guard doesn't call a raid back once it is under way.
-- Planet maps use the prototype pathfinder: raids only leave when the straight way is walkable.
 - Buildings have no wreckage or damage look yet, only their health and fire.
 - Not tested automatically: real walking, how it looks, balance and frame rate.

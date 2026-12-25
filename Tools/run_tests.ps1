@@ -5,7 +5,7 @@
 # The two halves take about as long as each other. The groups are read from the test sources, so a new one is never left out.
 param([string[]]$Filters)
 if (-not $Filters) {
-	$first = 'Shaman.Planet.Village', 'Shaman.Planet.Resources', 'Shaman.Planet.Building', 'Shaman.Planet.Path' # the slow half of the planet tests
+	$first = 'Shaman.Planet.Village', 'Shaman.Planet.Resources', 'Shaman.Planet.Building', 'Shaman.Planet.Path', 'Shaman.Planet.Raids', 'Shaman.Planet.Circle' # the slow half of the planet tests
 	$tests = Join-Path (Split-Path $PSScriptRoot) 'Source\Shaman\Private\Tests\*.cpp'
 	$groups = Select-String -Path $tests -Pattern '"(Shaman\.Planet\.\w+|Shaman\.(?!Planet\.)\w+)\.?[\w.]*"' -AllMatches | ForEach-Object { $_.Matches } | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique
 	$starts = { param($name, $list) @($list | Where-Object { $name -ne $_ -and $name.StartsWith($_) }).Count -gt 0 }

@@ -8,7 +8,8 @@ enum class ERaidGoal : uint8
 {
 	Outlying, // the least defended building, at the edge of the settlement if there is a choice
 	Houses,   // houses, to stop the tribe growing (any building if there are none)
-	Shaman    // the enemy Shaman, wherever she is (any building while she is dead)
+	Shaman,   // the enemy Shaman, wherever she is (any building while she is dead)
+	Followers UMETA(Hidden) // no building left or none in reach: the least defended follower. Never picked by weight
 };
 
 /**
@@ -38,14 +39,22 @@ struct SHAMAN_API FRaidConfig
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Raids|Size", meta=(ClampMin="1")) int32 MaxRaiders = 12;
 	/** Share of the trained units beyond the home guard that goes along (so raids grow with the army). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Raids|Size", meta=(ClampMin="0", ClampMax="1")) float ArmyShare = 0.75f;
+	/** Braves that go along for each trained raider, up to MaxRaiders in all (0 = none)... */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Raids|Size", meta=(ClampMin="0")) float BravesPerFighter = 0.5f;
+	/** ...but never more than this share of the tribe's Braves, so its village goes on working. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Raids|Size", meta=(ClampMin="0", ClampMax="1")) float MaxBraveShare = 0.2f;
 
 	/** No raid in the first seconds of a level... */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Raids|Timing", meta=(ClampMin="0")) float FirstRaidSeconds = 360.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Raids|Timing", meta=(ClampMin="0")) float FirstRaidSeconds = 600.f;
 	/** ...nor this soon after the last one ended. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Raids|Timing", meta=(ClampMin="0")) float RestSeconds = 240.f;
 	/** The raiders gather at the edge of their settlement for at most this long, then leave together. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Raids|Timing", meta=(ClampMin="0")) float MusterSeconds = 20.f;
-	/** A raid that takes longer than this goes home. */
+	/** Raiders who come near the target first wait for the others for at most this long, so that they attack together... */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Raids|Timing", meta=(ClampMin="0")) float RallySeconds = 15.f;
+	/** ...this far from it. A fight there ends the wait. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Raids|Timing", meta=(ClampMin="0")) float RallyDistance = 3000.f;
+	/** A raid that takes longer than this goes home. The time to walk there comes on top. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Raids|Timing", meta=(ClampMin="1")) float MaxRaidSeconds = 300.f;
 
 	/** The survivors run for home once this share of the raid is dead or converted. */
@@ -72,6 +81,8 @@ struct SHAMAN_API FRaidRules
 {
 	/** How many of the tribe's trained units go. 0 = not strong enough. */
 	static int32 RaidSize(const FRaidConfig& Config, int32 Fighters);
+	/** How many Braves go along with Fighters trained raiders. */
+	static int32 BravesToTake(const FRaidConfig& Config, int32 Fighters, int32 Braves);
 	/** Roll01 in [0,1). */
 	static ERaidGoal PickGoal(const FRaidConfig& Config, float Roll01);
 	/** Lower = better: fewest defenders first, then far from the settlement's centre and close to the raiders. */

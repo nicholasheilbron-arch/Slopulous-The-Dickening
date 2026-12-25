@@ -249,6 +249,11 @@ bool UShamanTerrainSubsystem::IsOffLimitsWater(const FVector& WorldLocation) con
 	return Backend && GetTerrainHeight(WorldLocation) - Settings.SeaLevelOffset < -0.5f * Settings.FordableDepth;
 }
 
+bool UShamanTerrainSubsystem::IsDrowningDepth(const FVector& WorldLocation) const
+{
+	return Backend && GetTerrainHeight(WorldLocation) - Settings.SeaLevelOffset < -Settings.FordableDepth;
+}
+
 int32 UShamanTerrainSubsystem::EditHeights(const FVector& Center, float Radius, TFunctionRef<float(int32, const FVector&, float)> NewHeight, FName Source)
 {
 	if (!HasEditableHeights() || Center.ContainsNaN() || !(Radius > 0.f)) return 0;

@@ -1,4 +1,5 @@
 #include "Navigation/ShamanSurfaceNavigation.h"
+#include "Terrain/ShamanSpace.h"
 #include "Terrain/ShamanTerrainSubsystem.h"
 #include "Terrain/ShamanTerrainBackend.h"
 #include "Terrain/PlanetHeightField.h"
@@ -13,6 +14,9 @@ namespace ShamanSurfaceNavPrivate
 {
 	/** Ways keep this far below the steepest slope a unit can stand on: right at the limit it slips back down for ever. */
 	constexpr float SlopeMargin = 4.f;
+	/** A way found this many seconds ago still serves others that start and end this near to it. */
+	constexpr double RecentSeconds = 0.5;
+	constexpr double RecentReach = 1500.0;
 	/** ...and this far from the edge of steep ground: who walks along the lip of a cliff slips off it. */
 	constexpr float CliffMargin = 60.f;
 	/** A step of the grid that has a cliff on one side counts as this many. */
@@ -100,6 +104,9 @@ struct FPlanetGridPathfinder::FNavGrid
 	TArray<int32> From;
 	TArray<uint32> Stamp;
 	uint32 Search = 0;
+	/** Ways found a moment ago: a group that sets out together needs only one search. */
+	struct FRecent { double Time = 0.0; TArray<FVector> Points; };
+	TArray<FRecent> Recent;
 
 	bool OnSeam(int32 Node) const
 	{
@@ -347,6 +354,7 @@ struct FPlanetGridPathfinder::FNavGrid
 	{
 		if (Revision == NowRevision) return;
 		Revision = NowRevision;
+		Recent.Reset();
 		TArray<int32> Changed;
 		const TArray<FPlanetHeightField::FPatch>& Patches = Field->GetPatches();
 		for (int32 K = 0; K < Patches.Num(); ++K)
@@ -557,6 +565,32 @@ FPlanetGridPathfinder::FNavGrid* FPlanetGridPathfinder::GetGrid(const UShamanTer
 	return Known->Get();
 }
 
+bool IShamanSurfacePathfinder::IsReachable(const UShamanTerrainSubsystem& Terrain, const FVector& Start, const FVector& Goal, float Within) const
+{
+	const FShamanSurfacePath Path = FindPath(Terrain, Start, Goal);
+	return Path.bValid && Path.Points.Num() > 0 && (!Path.bPartial || FShamanSpace::HorizontalDistance(&Terrain, Path.Points.Last(), Goal) <= Within);
+}
+
+bool FPlanetGridPathfinder::IsReachable(const UShamanTerrainSubsystem& Terrain, const FVector& Start, const FVector& Goal, float Within) const
+{
+	const UShamanTerrainBackend* Backend = Terrain.GetBackend();
+	if (!Backend || !Backend->GetHeightField() || !Backend->GetHeightField()->HasGrid()) return IShamanSurfacePathfinder::IsReachable(Terrain, Start, Goal, Within);
+	FNavGrid* Grid = GetGrid(Terrain);
+	const FPlanetFrame Frame = Terrain.GetPlanetFrame();
+	const FVector StartDir = Frame.GetDirection(Start), GoalDir = Frame.GetDirection(Goal);
+	// The land it stands on, as FindPath takes it: not up a cliff it stands below.
+	const float StartHeight = Terrain.GetTerrainHeight(Terrain.GetSurfaceLocation(StartDir));
+	int32 First = Grid->FindNearest(StartDir, 200, [&](int32 N)
+		{ return Grid->Label[N] >= 0 && Grid->Field->GetGridHeight(N) - StartHeight <= Grid->MaxRise * FVector::Dist(StartDir, FVector(Grid->Dirs[N])) * Frame.Radius; });
+	if (First == INDEX_NONE) First = Grid->FindNearest(StartDir, 4000, [&](int32 N) { return Grid->Label[N] >= 0; });
+	if (First == INDEX_NONE) return false;
+	// Any point of it near enough to the goal? The grid points are about 200 uu apart.
+	const int32 Land = Grid->Label[First];
+	const float Reach = Within + 100.f;
+	const int32 Visit = FMath::Clamp(FMath::CeilToInt(8.f * FMath::Square(Reach / 200.f)) + 30, 60, 4000);
+	return Grid->FindNearest(GoalDir, Visit, [&](int32 N) { return Grid->Label[N] == Land && FVector::Dist(GoalDir, FVector(Grid->Dirs[N])) * Frame.Radius <= Reach; }) != INDEX_NONE;
+}
+
 FShamanSurfacePath FPlanetGridPathfinder::FindPath(const UShamanTerrainSubsystem& Terrain, const FVector& Start, const FVector& Goal) const
 {
 	using namespace ShamanSurfaceNavPrivate;
@@ -586,7 +620,64 @@ FShamanSurfacePath FPlanetGridPathfinder::FindPath(const UShamanTerrainSubsystem
 	if (First == INDEX_NONE) { Path.bPartial = true; Path.Points.Add(StartAt); return Path; } // in the middle of nowhere
 	const int32 Land = Grid->Label[First];
 	int32 Last = Grid->FindNearest(GoalDir, 60, [&](int32 N) { return Grid->Label[N] == Land && !Behind(GoalAt, N); });
-	if (Last == INDEX_NONE) Last = Grid->FindNearest(GoalDir, Total, [&](int32 N) { return Grid->Label[N] == Land; });
+	if (Last == INDEX_NONE) Last = Grid->FindNearest(GoalDir, 2000, [&](int32 N) { return Grid->Label[N] == Land; });
+	if (Last == INDEX_NONE)
+	{
+		// Far from it: look at all of its land rather than spreading out over the whole planet.
+		const FVector3f D(GoalDir);
+		float BestSq = TNumericLimits<float>::Max();
+		for (int32 N = 0; N < Total; ++N)
+			if (Grid->Label[N] == Land)
+			{
+				const float Sq = FVector3f::DistSquared(Grid->Dirs[N], D);
+				if (Sq < BestSq) { BestSq = Sq; Last = N; }
+			}
+		Last = Grid->CanonOf(Last);
+	}
+	const double Now = Terrain.GetWorld() ? Terrain.GetWorld()->GetTimeSeconds() : 0.0;
+	Grid->Recent.RemoveAll([&](const FNavGrid::FRecent& R) { return Now - R.Time > RecentSeconds || Now < R.Time; });
+	auto Straighten = [&](const TArray<FVector>& Raw)
+	{
+		// From each point go on to the furthest one in a straight line.
+		for (int32 i = 0; i < Raw.Num() - 1;)
+		{
+			int32 Next = i + 1, Jump = 1;
+			while (Next + Jump < Raw.Num() && IsLineClear(Terrain, &Obstacles, Raw[i], Raw[Next + Jump], SampleSpacing)) { Next += Jump; Jump *= 2; }
+			for (Jump /= 2; Jump >= 1; Jump /= 2)
+				if (Next + Jump < Raw.Num() && IsLineClear(Terrain, &Obstacles, Raw[i], Raw[Next + Jump], SampleSpacing)) Next += Jump;
+			Path.Points.Add(Raw[Next]);
+			i = Next;
+		}
+	};
+	for (const FNavGrid::FRecent& R : Grid->Recent)
+	{
+		// Join it where it is nearest, leave it where it is nearest to the goal: only if both are close by and in plain sight.
+		int32 On = 0, Off = 0;
+		FVector OnAt, OffAt;
+		auto Nearest = [&](const FVector& To, int32& Leg, FVector& At)
+		{
+			double Best = FMath::Square(RecentReach);
+			Leg = INDEX_NONE;
+			for (int32 i = 1; i < R.Points.Num(); ++i)
+			{
+				const FVector P = FMath::ClosestPointOnSegment(To, R.Points[i - 1], R.Points[i]);
+				const double Sq = FVector::DistSquared(P, To);
+				if (Sq < Best) { Best = Sq; Leg = i; At = Terrain.GetSurfaceLocation(Frame.GetDirection(P)); }
+			}
+			return Leg != INDEX_NONE;
+		};
+		if (!Nearest(StartAt, On, OnAt) || !Nearest(GoalAt, Off, OffAt) || On > Off) continue;
+		if (On == Off && FVector::DotProduct(R.Points[On] - R.Points[On - 1], OffAt - OnAt) < 0.0) continue; // the other way
+		if (!IsLineClear(Terrain, &Obstacles, StartAt, OnAt, SampleSpacing) || !IsLineClear(Terrain, &Obstacles, OffAt, GoalAt, SampleSpacing)) continue;
+		TArray<FVector> Raw;
+		Raw.Add(StartAt);
+		Raw.Add(OnAt);
+		for (int32 i = On; i < Off; ++i) Raw.Add(R.Points[i]);
+		Raw.Add(OffAt);
+		Raw.Add(GoalAt);
+		Straighten(Raw);
+		return Path;
+	}
 
 	// A*. Start and goal are connected, so it always gets there; walls cost a lot but never cut anything off.
 	struct FOpen { float Estimate; int32 Node; };
@@ -628,15 +719,15 @@ FShamanSurfacePath FPlanetGridPathfinder::FindPath(const UShamanTerrainSubsystem
 	Path.bPartial = !IsLineClear(Terrain, nullptr, Raw.Last(), GoalAt, 40.f, &End, true);
 	Raw.Add(End);
 
-	// Straighten it: from each point go on to the furthest one in a straight line.
-	for (int32 i = 0; i < Raw.Num() - 1;)
+	Straighten(Raw);
+	if (!Path.bPartial)
 	{
-		int32 Next = i + 1, Jump = 1;
-		while (Next + Jump < Raw.Num() && IsLineClear(Terrain, &Obstacles, Raw[i], Raw[Next + Jump], SampleSpacing)) { Next += Jump; Jump *= 2; }
-		for (Jump /= 2; Jump >= 1; Jump /= 2)
-			if (Next + Jump < Raw.Num() && IsLineClear(Terrain, &Obstacles, Raw[i], Raw[Next + Jump], SampleSpacing)) Next += Jump;
-		Path.Points.Add(Raw[Next]);
-		i = Next;
+		FNavGrid::FRecent R;
+		R.Time = Now;
+		R.Points.Add(StartAt);
+		R.Points.Append(Path.Points);
+		if (Grid->Recent.Num() >= 8) Grid->Recent.RemoveAt(0);
+		Grid->Recent.Add(MoveTemp(R));
 	}
 	return Path;
 }

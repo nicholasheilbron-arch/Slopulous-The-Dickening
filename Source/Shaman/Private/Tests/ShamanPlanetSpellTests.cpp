@@ -881,6 +881,9 @@ bool FShamanGlobeMapTest::RunTest(const FString& Parameters)
 		for (const FVector2D Spot : { FVector2D(0.5f, 0.2f), FVector2D(-0.6f, 0.6f), FVector2D(0.1f, -0.95f) })
 			TestTrue(TEXT("There and back"), M.ToMap(G.W.World, M.ToWorld(G.W.World, Spot), At) && At.Equals(Spot, 0.01f));
 		TestFalse(TEXT("The far side is not on it"), M.ToMap(G.W.World, G.Frame.Center - Up * G.Frame.Radius, At));
+		TestTrue(TEXT("A raid on the map: where it is"), M.ToMapOrEdge(G.W.World, G.Site + Forward * 2000.f, At) && At.Y < -0.01f && At.Size() < 0.5f);
+		const FVector Behind = FShamanSpace::OffsetAlongGround(G.W.World, G.Site, FShamanSpace::GroundOffset(G.W.World, G.Site, G.Site - Forward * 100.f).GetSafeNormal() * 60000.f);
+		TestTrue(TEXT("One off the map: at its edge, that way"), !M.ToMapOrEdge(G.W.World, Behind, At) && FMath::IsNearlyEqual(At.Size(), 1.0, 0.01) && At.Y > 0.95);
 	}
 	const FShamanMinimap M = FShamanMinimap::Make(G.W.World, G.Site, Forward, 0);
 	TArray<FColor> Pixels;

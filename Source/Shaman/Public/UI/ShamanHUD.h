@@ -91,6 +91,9 @@ private:
 	bool bShowHelp = false;
 	bool bPanelDrawn = false;
 	FShamanMinimap Map;
+	/** Raiders are close to something of the player's, there. */
+	bool bRaid = false;
+	FVector RaidAt = FVector::ZeroVector;
 	int32 MapZoom = 1;
 	UPROPERTY(Transient) UTexture2D* MapPicture = nullptr;
 	/** What MapPicture shows, and when it was made. */

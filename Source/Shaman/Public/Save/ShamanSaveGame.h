@@ -58,6 +58,9 @@ struct SHAMAN_API FShamanSavedRaid
 	UPROPERTY() FVector MusterPoint = FVector::ZeroVector;
 	UPROPERTY() int32 TargetRecord = INDEX_NONE;
 	UPROPERTY() TArray<int32> RaiderRecords;
+	/** Version 17. Older raids just go on. */
+	UPROPERTY() bool bRallied = true;
+	UPROPERTY() float RallyRemaining = -1.f;
 };
 
 /**

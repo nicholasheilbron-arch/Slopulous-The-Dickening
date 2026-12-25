@@ -100,6 +100,8 @@ public:
 	 */
 	bool ResolveGuardCentre(FVector& OutCentre);
 	FVector GetHomeLocation() const { return HomeLocation; }
+	/** Has no orders but to be at home: free for whatever its tribe's computer player wants. */
+	bool IsAtLeisure() const { return Order == EFollowerOrder::GuardHome || Order == EFollowerOrder::Wander; }
 
 	// Combat
 	/** Melee the target (or the best hostile in front when null; a Shaman with no hostile in front hits a building there).

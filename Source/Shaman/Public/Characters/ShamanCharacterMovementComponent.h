@@ -76,7 +76,7 @@ private:
 	/** How far over the ground under its middle a unit's feet are when it stands there: on a slope the round capsule touches
 	 *  uphill of the middle. Any lower and it is wedged into the hillside. */
 	float GetSlopeClearance(const FVector& Location) const;
-	/** The ground under Location lies under water that units don't walk into (UShamanTerrainSubsystem::IsOffLimitsWater). */
+	/** The ground under Location lies so deep that whoever is there drowns (UShamanTerrainSubsystem::IsDrowningDepth). */
 	bool IsSeaAt(const FVector& Location) const;
 	/** Walking on from Location this way ends in the sea: it is there already, or down a bank too steep to stand on. */
 	bool LeadsIntoSea(const FVector& Location, const FVector& Direction) const;

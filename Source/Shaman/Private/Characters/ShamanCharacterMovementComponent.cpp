@@ -237,7 +237,7 @@ float UShamanCharacterMovementComponent::GetSlopeClearance(const FVector& Locati
 bool UShamanCharacterMovementComponent::IsSeaAt(const FVector& Location) const
 {
 	const UShamanTerrainSubsystem* T = Terrain.Get();
-	return T && T->IsOffLimitsWater(Location);
+	return T && T->IsDrowningDepth(Location);
 }
 
 bool UShamanCharacterMovementComponent::LeadsIntoSea(const FVector& Location, const FVector& Direction) const
@@ -267,6 +267,9 @@ bool UShamanCharacterMovementComponent::KeepAshore(const FVector& Start, const F
 	if (Velocity.SizeSquared() > FMath::Square(GetMaxSpeed() * 1.25f + 50.f)) return false;
 	// Look a little ahead, so that the feet stop before the waterline and not on it.
 	const FVector Way = Delta.GetSafeNormal();
+	// Pushed past the waterline, but not so deep that it drowns: it can walk out, towards higher ground only.
+	const UShamanTerrainSubsystem* Water = Terrain.Get();
+	if (Water && Water->IsOffLimitsWater(Start) && Water->GetTerrainHeight(Start + Way * 25.f) > Water->GetTerrainHeight(Start)) return false;
 	if (!LeadsIntoSea(Start + Delta + Way * 15.f, Way)) return false;
 	const UShamanTerrainSubsystem* T = Terrain.Get();
 	FVector Side = FVector::CrossProduct(Up, FMath::Abs(Up.Z) < 0.9f ? FVector::UpVector : FVector::ForwardVector).GetSafeNormal();

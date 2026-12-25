@@ -42,6 +42,15 @@ bool FShamanMinimap::ToMap(const UObject* Ctx, const FVector& Place, FVector2D& 
 	return Out.SizeSquared() <= 1.f;
 }
 
+bool FShamanMinimap::ToMapOrEdge(const UObject* Ctx, const FVector& Place, FVector2D& Out) const
+{
+	if (ToMap(Ctx, Place, Out)) return true;
+	const FVector2D Way = FShamanSpace::GroundOffset(Ctx, Middle, Place).GetSafeNormal();
+	Out = FVector2D(FVector2D::DotProduct(Way, Right), -FVector2D::DotProduct(Way, Top));
+	if (Out.IsNearlyZero()) Out = FVector2D(0.f, 1.f); // right on the other side: every way is the nearest
+	return false;
+}
+
 FVector FShamanMinimap::ToWorld(const UObject* Ctx, const FVector2D& Spot) const
 {
 	return FShamanGround(Ctx).PointAt(FShamanSpace::OffsetAlongGround(Ctx, Middle, (Right * Spot.X - Top * Spot.Y) * Range));
@@ -193,6 +202,23 @@ void AShamanHUD::DrawMap(const AShamanCharacter* S, const AShamanPlayerControlle
 			DrawDisc(At, 3.8f * UI, FLinearColor::White);
 			DrawDisc(At, 2.7f * UI, ShamanVisuals::GetTeamColor(Shamans[i]->GetTribeId(), Mine));
 		}
+
+	// A raid on the player: a red spot with a ring running out from it, twice a second. Beyond the map, at its edge.
+	if (bRaid)
+	{
+		const bool bOnMap = Map.ToMapOrEdge(this, RaidAt, At);
+		At = Centre + At * (bOnMap ? Inside : Inside - 5.f * UI);
+		const float Beat = (float)FMath::Fmod(Now * 2.0, 1.0);
+		const float Ring = (5.f + 9.f * Beat) * UI;
+		constexpr int32 Sides = 20;
+		for (int32 i = 0; i < Sides; ++i)
+		{
+			const float A0 = 2.f * PI * i / Sides, A1 = 2.f * PI * (i + 1) / Sides;
+			AHUD::DrawLine(At.X + FMath::Cos(A0) * Ring, At.Y + FMath::Sin(A0) * Ring, At.X + FMath::Cos(A1) * Ring, At.Y + FMath::Sin(A1) * Ring, FLinearColor(1.f, 0.12f, 0.05f, 1.f - 0.7f * Beat), 2.2f * UI);
+		}
+		DrawDisc(At, 4.6f * UI, FLinearColor::White);
+		DrawDisc(At, 3.6f * UI, FLinearColor(1.f, 0.05f, 0.02f));
+	}
 
 	// Where the view is: narrow by the viewer, wide away from them.
 	const FVector2D View[] = { { -5.f, 6.f }, { 5.f, 6.f }, { 11.f, -9.f }, { -11.f, -9.f } };

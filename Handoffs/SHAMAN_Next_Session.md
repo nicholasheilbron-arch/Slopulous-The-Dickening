@@ -1,6 +1,6 @@
 # SHAMAN: start here (next session)
 
-State on 2026-12-24. 280 tests; all pass, except that `Shaman.Planet.VolcanoLavaBombs` fails now and then by chance (see the milestone B handoff).
+State on 2026-12-24. 289 tests; all pass, except that `Shaman.Planet.VolcanoLavaBombs` fails now and then by chance (see the milestone B handoff).
 
 **Where to work:** branch `feature/enemy-planet` in `C:\Shaman UE5`, cut from `ue5/port`, which holds everything before it (`feature/planet-resources` is merged and pushed). Backups are in `_Archive` (ignored by Git): never edit or commit them.
 
@@ -22,6 +22,7 @@ Map `Content/Maps/PlanetTest`. You start with all spells but the four god-tier o
 | `ShamanGrantTempCharges Bloodlust 3` | temporary charges of one spell |
 | `ShamanLockManaRegen max` / `min` / a number / `off` | fixes mana per minute |
 | `ShamanEnemyPassive 0` / `1` | wakes / calms the enemy tribe |
+| `ShamanRaidTest 8` | a small village for you, 8 Warriors for the enemy, and a raid at once |
 | `ShamanGiveResources 50 50 50 50` | wood, stone, ore, food |
 | `ShamanTribeReport`, `ShamanEconomyReport`, `ShamanSpellDump`, `ShamanTerrainReport` | print the state to the log |
 | `ShamanSave <slot>`, `ShamanLoad <slot>` | save and load |
@@ -30,6 +31,7 @@ Log: `Saved/Logs/Shaman.log` (editor session). A useful bug report says what you
 
 ## Waiting for the PM's check
 Steps are in each handoff. Newest first:
+000000. `SHAMAN_Enemy_Planet_C_Raids.md`: raids on planets, RAID! on the round map, groups that share a way
 00000. `SHAMAN_Enemy_Planet_B_Expansion.md`: the enemy keeps growing after its build order; walking on steep ground, for your units too
 0000. `SHAMAN_Enemy_Planet_A_Village.md`: the enemy builds its village on planets; resources, births near water, spacing of buildings, squeezing past
 000. `SHAMAN_Circle_Flash_Minimap_Spell_Tiles.md`: the circle's flash, the map, spell tiles, god-tier spells
@@ -60,17 +62,16 @@ Open questions:
 ## Known gaps
 - Saves made before resource nodes came to planets load without any.
 - Someone thrown into a cold crater can't walk out: its walls are too steep.
-- The enemy's raids were built for flat maps and were never watched on planets. Its village was.
 - The enemy Shaman only uses her starting spells and doesn't use towers.
 - Moving ground follows the 2 m grid, so a sharp new edge at the waterline looks stepped.
 - Consecrating new ground by prayer where no circle stood isn't built.
 
-## Next slice: the enemy tribe as a real opponent on planets
+## This phase: the enemy tribe as a real opponent on planets
 Three milestones, one at a time: stop after each, report, wait for the PM's OK.
 
 - **A, the village: done** (`SHAMAN_Enemy_Planet_A_Village.md`).
-- **B, expansion: done, waiting for the PM's check; not committed** (`SHAMAN_Enemy_Planet_B_Expansion.md`).
-- **C, raids: next, after the PM's OK on B.** First raid after 600 s (now 360), set per level; Braves may join; targets are the player and any other tribe, not Wildmen. If a target can't be reached: another one, or stay home. Today a raid never leaves while the player has only the circle, which can't be damaged. Keep: least defended building first, a quiet start, rest between raids, raids grow with the army, survivors retreat when losing. Check against the circle's flash, lava, swamps, guard towers and ground changed on the way. RAID! must work in RTS mode and show on the round map. Save and load in the middle of a raid.
+- **B, expansion: done** (`SHAMAN_Enemy_Planet_B_Expansion.md`).
+- **C, raids: done, waiting for the PM's check** (`SHAMAN_Enemy_Planet_C_Raids.md`).
 
 Not in this phase: the enemy Shaman's choice of spells, difficulty levels, scouting and fog, new units or buildings.
 

@@ -1,14 +1,16 @@
 # Runs PlanetTest with the enemy awake, off screen but really drawn, as fast as the computer can, and takes a picture of the enemy
 # village every -Every game seconds. The game steps 1/20 s a frame, so a long game takes much less time than playing it.
 #   & "C:\Shaman UE5\Tools\film_enemy_village.ps1" -Every 120 -Shots 10 -Seed 1337
+# With -Raid: a raid on the player instead, as seen in RTS mode with the HUD (-Every 6 -Shots 10).
 # Prints the frame time at every picture and the folder with the pictures.
 # Afterwards: git checkout -- Config/DefaultEngine.ini (it may have been rewritten).
-param([int]$Every = 120, [int]$Shots = 10, [int]$Seed = 1337, [int]$TimeoutMinutes = 9)
+param([int]$Every = 120, [int]$Shots = 10, [int]$Seed = 1337, [int]$TimeoutMinutes = 9, [switch]$Raid)
+$command = if ($Raid) { "ShamanFilmRaid" } else { "ShamanFilmVillage" }
 $root = Split-Path $PSScriptRoot
 $out = Join-Path $env:TEMP ("ShamanFilm\" + (Get-Date -Format "yyyyMMdd-HHmmss"))
 New-Item -ItemType Directory -Force $out | Out-Null
 $began = Get-Date
-$a = "`"$root\Shaman.uproject`" `"/Game/Maps/PlanetTest?Seed=$Seed`" -game -RenderOffscreen -ResX=1600 -ResY=900 -benchmark -fps=20 -nosplash -unattended -NoSound -ExecCmds=`"ShamanFilmVillage $Every $Shots`" `"-abslog=$out\film.log`""
+$a = "`"$root\Shaman.uproject`" `"/Game/Maps/PlanetTest?Seed=$Seed`" -game -RenderOffscreen -ResX=1600 -ResY=900 -benchmark -fps=20 -nosplash -unattended -NoSound -ExecCmds=`"$command $Every $Shots`" `"-abslog=$out\film.log`""
 $p = Start-Process "C:\Program Files\Epic Games\UE_5.9\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" $a -PassThru -WindowStyle Hidden
 $p | Wait-Process -Timeout ($TimeoutMinutes * 60) -ErrorAction SilentlyContinue
 if (-not $p.HasExited) { "still running after the time limit: stopped"; $p | Stop-Process -Force }

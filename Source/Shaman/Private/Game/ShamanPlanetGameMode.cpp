@@ -7,6 +7,10 @@
 #include "Characters/ShamanCharacter.h"
 #include "Characters/ShamanCharacterMovementComponent.h"
 #include "Buildings/BuildingActor.h"
+#include "Buildings/ShamanConstructionSubsystem.h"
+#include "Player/ShamanPlayerController.h"
+#include "Tribes/ShamanRaidSubsystem.h"
+#include "World/ShamanGround.h"
 #include "World/SurfaceProbeActor.h"
 #include "World/PlanetWaterActor.h"
 #include "World/ResourceNode.h"
@@ -162,14 +166,20 @@ ABuildingActor* AShamanPlanetGameMode::SpawnCircle(int32 Tribe, const FVector2D&
 {
 	// Upright. Its ground is not protected: land spells move the circle.
 	const FVector G = GroundAt(Offset);
-	const FTransform T(FShamanSpace::UprightRotation(this, G, FVector(1.f, 0.f, 0.f)), G);
+	ABuildingActor* B = PutBuilding(ActiveData->CircleBuildingId, Tribe, G);
+	if (B) Settlements.Add(G);
+	return B;
+}
+
+ABuildingActor* AShamanPlanetGameMode::PutBuilding(FName Id, int32 Tribe, const FVector& Where)
+{
+	const FTransform T(FShamanSpace::UprightRotation(this, Where, FVector(1.f, 0.f, 0.f)), Where);
 	ABuildingActor* B = GetWorld()->SpawnActorDeferred<ABuildingActor>(ABuildingActor::StaticClass(), T, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 	if (!B) return nullptr;
-	B->BuildingId = ActiveData->CircleBuildingId;
+	B->BuildingId = Id;
 	B->TribeId = Tribe;
 	B->FinishSpawning(T);
 	SpawnedActors.Add(B);
-	Settlements.Add(G);
 	return B;
 }
 
@@ -295,6 +305,66 @@ void AShamanPlanetGameMode::FilmVillageShot(int32 Shot, int32 Shots)
 	GetWorldTimerManager().SetTimer(FilmShutter, FTimerDelegate::CreateLambda([Shot]() { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Village_%02d.png"), Shot), false, false); }), 0.8f, false);
 	FilmClock = Now;
 	FilmFrame = GFrameCounter;
+}
+
+void AShamanPlanetGameMode::ShamanRaidTest(int32 Fighters)
+{
+	const UTribeSubsystem* Tribes = GetWorld()->GetSubsystem<UTribeSubsystem>();
+	const UShamanConstructionSubsystem* Construction = UShamanConstructionSubsystem::Get(this);
+	const ABuildingActor* Mine = Tribes ? Tribes->GetReincarnationCircle(0) : nullptr;
+	const ABuildingActor* Theirs = Tribes ? Tribes->GetReincarnationCircle(1) : nullptr;
+	const FTribeDefinition* Enemy = Tribes ? Tribes->GetDefinition(1) : nullptr;
+	if (!Mine || !Theirs || !Enemy || !Construction) return;
+	// The village the enemy itself would begin with, wherever the player could have built it.
+	const FVector Home = Mine->GetActorLocation();
+	const FShamanGround Ground(this);
+	int32 Built = 0;
+	for (const FName& Id : Enemy->Settlement.BuildOrder)
+	{
+		if (Built >= 6) break;
+		bool bDone = false;
+		for (float R = 1200.f; R < 5000.f && !bDone; R += 200.f)
+			for (int32 I = 0; I < 16 && !bDone; ++I)
+			{
+				const float A = 2.f * PI * I / 16.f;
+				const FVector At = Ground.PointAt(FShamanSpace::OffsetAlongGround(this, Home, FVector2D(FMath::Cos(A), FMath::Sin(A)) * R));
+				if (Construction->CheckPlacement(0, Id, At).IsOk()) bDone = PutBuilding(Id, 0, At) != nullptr;
+			}
+		Built += bDone ? 1 : 0;
+	}
+	for (int32 I = 0; I < FMath::Clamp(Fighters, 0, 60); ++I)
+	{
+		const float A = 2.4f * I; // a spiral
+		const FVector At = Ground.PointAt(FShamanSpace::OffsetAlongGround(this, Theirs->GetActorLocation(), FVector2D(FMath::Cos(A), FMath::Sin(A)) * (500.f + 40.f * I)));
+		const FTransform T(FShamanSpace::UprightRotation(this, At, FVector(1.f, 0.f, 0.f)), At + FShamanSpace::GetUp(this, At) * 95.f);
+		if (AShamanUnitBase* U = SpawnUnit(UnitClass, ActiveData->WarriorUnitId, 1, T)) U->SetOrder(EFollowerOrder::GuardHome, U->GetActorLocation());
+	}
+	ShamanEnemyPassive(false);
+	// The raids have noticed the awake tribe by then.
+	GetWorldTimerManager().SetTimer(RaidTestTimer, FTimerDelegate::CreateWeakLambda(this, [this]() { if (UShamanRaidSubsystem* Raids = UShamanRaidSubsystem::Get(this)) Raids->EndRest(1); }), 3.f, false);
+}
+
+void AShamanPlanetGameMode::ShamanFilmRaid(float EverySeconds, int32 Shots)
+{
+	AShamanPlayerController* PC = Cast<AShamanPlayerController>(GetWorld()->GetFirstPlayerController());
+	if (!PC || Shots <= 0) return;
+	PC->SetControlMode(EShamanControlMode::RTS);
+	ShamanRaidTest(8);
+	FilmShot = 0;
+	GetWorldTimerManager().SetTimer(FilmTimer, FTimerDelegate::CreateWeakLambda(this, [this, Shots]() { FilmRaidShot(FilmShot++, Shots); }), FMath::Max(1.5f, EverySeconds), true, 5.f);
+}
+
+void AShamanPlanetGameMode::FilmRaidShot(int32 Shot, int32 Shots)
+{
+	if (Shot >= Shots) { UKismetSystemLibrary::QuitGame(this, nullptr, EQuitPreference::Quit, false); return; }
+	const UShamanRaidSubsystem* Raids = UShamanRaidSubsystem::Get(this);
+	const AShamanPlayerController* PC = Cast<AShamanPlayerController>(GetWorld()->GetFirstPlayerController());
+	AShamanRTSCamera* Camera = PC ? PC->GetRTSCamera() : nullptr;
+	const AActor* Target = Raids ? Raids->GetTarget(1) : nullptr;
+	if (!Target) Target = GetWorld()->GetSubsystem<UTribeSubsystem>()->GetReincarnationCircle(0);
+	if (Camera && Target) Camera->FocusOn(Target->GetActorLocation());
+	UE_LOG(LogShaman, Display, TEXT("FILM shot %d at %.0f s: %s"), Shot, GetWorld()->GetTimeSeconds(), Raids ? *Raids->Describe(1) : TEXT("-"));
+	GetWorldTimerManager().SetTimer(FilmShutter, FTimerDelegate::CreateLambda([Shot]() { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Village_%02d.png"), Shot), false, false); }), 0.8f, false);
 }
 
 void AShamanPlanetGameMode::GiveAllSpells(AShamanCharacter* S) const

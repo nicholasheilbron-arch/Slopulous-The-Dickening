@@ -122,6 +122,15 @@ bool FShamanRaidRulesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Unguarded edge, then centre, then guarded"), FRaidRules::Rank(T, ERaidGoal::Outlying) == TArray<int32>({ 2, 1, 0 }));
 	TestTrue(TEXT("Houses first"), FRaidRules::Rank(T, ERaidGoal::Houses) == TArray<int32>({ 0, 2, 1 }));
 
+	C = FRaidConfig();
+	TestEqual(TEXT("Quiet start of ten minutes"), C.FirstRaidSeconds, 600.f);
+	TestEqual(TEXT("One Brave for two fighters"), FRaidRules::BravesToTake(C, 6, 40), 3);
+	TestEqual(TEXT("The village goes on working"), FRaidRules::BravesToTake(C, 6, 10), 2);
+	TestEqual(TEXT("Too few Braves to spare any"), FRaidRules::BravesToTake(C, 6, 4), 0);
+	TestEqual(TEXT("A full raid has no room"), FRaidRules::BravesToTake(C, 12, 60), 0);
+	C.BravesPerFighter = 0.f;
+	TestEqual(TEXT("A level without Braves in raids"), FRaidRules::BravesToTake(C, 6, 40), 0);
+
 	TestFalse(TEXT("No losses"), FRaidRules::ShouldRetreat(C, 6, 6));
 	TestFalse(TEXT("A third lost"), FRaidRules::ShouldRetreat(C, 6, 4));
 	TestTrue(TEXT("Half lost"), FRaidRules::ShouldRetreat(C, 6, 3));
@@ -303,7 +312,9 @@ bool FShamanRaidRetreatTest::RunTest(const FString& Parameters)
 		FRaidFixture F(4);
 		F.Run(17.f);
 		TestTrue(TEXT("Under way"), F.Raids->GetPhase(1) == ERaidPhase::Raiding);
-		F.Run(61.f);
+		F.Run(55.f);
+		TestTrue(TEXT("The time to walk there comes on top"), F.Raids->GetPhase(1) == ERaidPhase::Raiding);
+		F.Run(36.f);
 		TestTrue(TEXT("Never got there: goes home"), F.Raids->GetPhase(1) == ERaidPhase::Resting);
 	}
 	return true;
@@ -365,7 +376,7 @@ bool FShamanRaidSaveTest::RunTest(const FString& Parameters)
 	const ABuildingActor* Target = Cast<ABuildingActor>(F.Raids->GetTarget(1));
 	TestTrue(TEXT("Same house, as loaded"), Target && Target->BuildingId == TEXT("House") && Target->GetTribeId() == 0);
 	for (const AShamanUnitBase* U : Out) TestTrue(TEXT("Attack order kept"), U->GetOrder() == EFollowerOrder::AttackTarget && U->GetOrderTarget() == Target);
-	F.Run(61.f);
+	F.Run(90.f);
 	TestTrue(TEXT("Its time runs on"), F.Raids->GetPhase(1) == ERaidPhase::Resting);
 
 	Save->Version = 7;

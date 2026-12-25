@@ -1,6 +1,6 @@
 # The enemy tribe on planets, milestone B: expansion
 
-Branch `feature/enemy-planet`, on top of milestone A (`8ac6dc9`). Not committed yet. `PlanetTest` still starts with a harmless enemy.
+Branch `feature/enemy-planet`, on top of milestone A (`8ac6dc9`). Committed as `1721846`. `PlanetTest` still starts with a harmless enemy.
 
 Once its build order stands, the enemy goes on by itself: more houses, more training buildings, guard towers on your side of the village, and campfires towards resources farther out.
 
@@ -68,7 +68,6 @@ New for the enemy: 8 trained units per extra training building, 6 buildings per 
 Nothing in the player's prices, times or strengths changed.
 
 ## Known gaps
-- **Raids still stay home** while you own nothing but the circle. Milestone C.
 - **Seed 3 grows slowly.** Its circle is 72 m from water, so few are born there.
 - Levelling a site can leave a bank that cuts off a berry bush or two. The enemy then uses others. The village itself stays connected.
 - The enemy keeps growing without end on a map without limits. Villages beyond 30 minutes have not been measured.

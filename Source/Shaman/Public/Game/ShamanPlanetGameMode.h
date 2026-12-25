@@ -73,6 +73,12 @@ public:
 	/** Wakes the enemy and films its village from above: a screenshot now and every EverySeconds of game time (Saved/Screenshots),
 	 *  with the frame time since the last one in the log. The game ends after Shots of them. Tools/film_enemy_village.ps1 runs it. */
 	UFUNCTION(Exec) void ShamanFilmVillage(float EverySeconds, int32 Shots);
+	/** To try raids without waiting: a small village for the player, an army of Fighters for the enemy, which wakes up and raids
+	 *  at once. The rest between raids is as always. */
+	UFUNCTION(Exec) void ShamanRaidTest(int32 Fighters);
+	/** Films that raid as the player sees it in RTS mode, with the HUD: a screenshot every EverySeconds of game time, looking at
+	 *  what the raiders are after. The game ends after Shots of them. Tools/film_enemy_village.ps1 -Raid runs it. */
+	UFUNCTION(Exec) void ShamanFilmRaid(float EverySeconds, int32 Shots);
 	/** Every working spell, fully charged; super spells as temporary charges. */
 	void GiveAllSpells(AShamanCharacter* Shaman) const;
 
@@ -103,9 +109,12 @@ protected:
 	void DrawPlanetDebug() const;
 	void FilmVillageShot(int32 Shot, int32 Shots);
 	void AimFilmCamera();
+	void FilmRaidShot(int32 Shot, int32 Shots);
+	/** A finished building of Tribe on the ground at Where. */
+	ABuildingActor* PutBuilding(FName Id, int32 Tribe, const FVector& Where);
 
 	TWeakObjectPtr<AActor> FilmEye;
-	FTimerHandle FilmTimer, FilmShutter;
+	FTimerHandle FilmTimer, FilmShutter, RaidTestTimer;
 	double FilmClock = 0.0;
 	uint64 FilmFrame = 0;
 	int32 FilmShot = 0;

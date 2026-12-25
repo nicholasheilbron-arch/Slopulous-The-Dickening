@@ -70,6 +70,9 @@ public:
 	UFUNCTION(Exec) void ShamanSpawnStress(int32 Count);
 	UFUNCTION(Exec) void ShamanTerrainProbe();
 	UFUNCTION(Exec) void ShamanEnemyPassive(bool bPassive);
+	/** Wakes the enemy and films its village from above: a screenshot now and every EverySeconds of game time (Saved/Screenshots),
+	 *  with the frame time since the last one in the log. The game ends after Shots of them. Tools/film_enemy_village.ps1 runs it. */
+	UFUNCTION(Exec) void ShamanFilmVillage(float EverySeconds, int32 Shots);
 	/** Every working spell, fully charged; super spells as temporary charges. */
 	void GiveAllSpells(AShamanCharacter* Shaman) const;
 
@@ -98,6 +101,12 @@ protected:
 	void ApplyDebugEdit(ETerrainOp Op, float Radius, float Strength, float TargetHeight);
 	uint32 HashHeights(int32 Samples) const;
 	void DrawPlanetDebug() const;
+	void FilmVillageShot(int32 Shot, int32 Shots);
+
+	FTimerHandle FilmTimer;
+	double FilmClock = 0.0;
+	uint64 FilmFrame = 0;
+	int32 FilmShot = 0;
 
 	FVector StartDir = FVector::UpVector;
 	FTransform PlayerSpawn;

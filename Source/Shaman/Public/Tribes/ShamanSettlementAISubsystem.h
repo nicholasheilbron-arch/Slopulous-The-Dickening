@@ -5,6 +5,7 @@
 #include "ShamanSettlementAISubsystem.generated.h"
 
 class ABuildingActor;
+struct FBuildingFootprint;
 class AResourceNode;
 class AShamanSacredGround;
 class AShamanUnitBase;
@@ -45,7 +46,7 @@ public:
 	FString Describe(int32 TribeId) const;
 
 private:
-	struct FOrder { int32 TaskId = INDEX_NONE; TWeakObjectPtr<AActor> Target; };
+	struct FOrder { int32 TaskId = INDEX_NONE; TWeakObjectPtr<AActor> Target; TWeakObjectPtr<UTribeMemberComponent> Member; };
 	struct FAvoid { TWeakObjectPtr<AActor> Target; double Until = 0.0; };
 	struct FSettlement
 	{
@@ -56,7 +57,9 @@ private:
 		TArray<FOrder> Orders;                 // tasks given, to notice the ones that fail
 		TArray<FAvoid> Avoid;
 		TWeakObjectPtr<ABuildingActor> Site;
-		int32 SiteFailures = 0;
+		int32 SiteFailures = 0;                // since the site last got on
+		TSet<TWeakObjectPtr<UTribeMemberComponent>> SiteFailedBy; // who failed there: others are sent first
+		float SiteProgress = 0.f;
 		TArray<FVector> BadSpots;              // sites given up because nobody could reach them
 		FString Plan;
 	};
@@ -80,12 +83,15 @@ private:
 	void Decide(int32 TribeId, FSettlement& S, const FSettlementAIConfig& Config);
 
 	void ReviewOrders(FSettlement& S, const FSettlementAIConfig& Config);
+	static void WatchSite(FSettlement& S, ABuildingActor* Site);
 	void CollectWorkers(int32 TribeId, const FSettlement& S, const FSettlementAIConfig& Config, TArray<FWorker>& Out) const;
 	void CollectHostiles(int32 TribeId, TArray<AShamanUnitBase*>& Out) const;
 	bool IsHostileNear(const TArray<AShamanUnitBase*>& Hostiles, const FVector& Where, float ExtraRadius, const FSettlementAIConfig& Config) const;
 	/** Usable nodes in reach, nearest to the settlement first. */
 	void CollectNodes(int32 TribeId, const FSettlement& S, const FSettlementAIConfig& Config, TArray<AResourceNode*>& Out) const;
 	bool FindSpot(int32 TribeId, FName BuildingId, const FSettlement& S, const FSettlementAIConfig& Config, FVector& OutSpot, float& OutYaw) const;
+	/** A street's width from every building, and about as high as its neighbours: levelling leaves no cliff between them. */
+	bool FitsIn(const FBuildingFootprint& Footprint, const FSettlementAIConfig& Config) const;
 	bool IsAvoided(const FSettlement& S, const AActor* Target) const;
 
 	/** Ends a task this system gave. False for tasks from anyone else. */

@@ -1,4 +1,5 @@
 #include "Characters/ShamanUnitAIController.h"
+#include "Components/CapsuleComponent.h"
 #include "Engine/OverlapResult.h"
 #include "Characters/ShamanUnitBase.h"
 #include "Characters/ShamanCharacter.h"
@@ -66,6 +67,9 @@ void AShamanUnitAIController::OnPossess(APawn* InPawn)
 void AShamanUnitAIController::OnUnPossess()
 {
 	TaskExecutor.Unbind(TEXT("ControllerLost")); // a task nobody executes any more must not keep the unit busy
+	if (AShamanUnitBase* U = Cast<AShamanUnitBase>(GetPawn()))
+		for (const TWeakObjectPtr<AShamanUnitBase>& Other : Squeezing) if (Other.IsValid()) PassThrough(U, Other.Get(), false);
+	Squeezing.Reset();
 	Super::OnUnPossess();
 }
 
@@ -306,9 +310,44 @@ void AShamanUnitAIController::StopMovement()
 	Super::StopMovement();
 }
 
+void AShamanUnitAIController::PassThrough(AShamanUnitBase* A, AShamanUnitBase* B, bool bPass)
+{
+	A->GetCapsuleComponent()->IgnoreActorWhenMoving(B, bPass);
+	B->GetCapsuleComponent()->IgnoreActorWhenMoving(A, bPass);
+}
+
+void AShamanUnitAIController::SqueezePast(AShamanUnitBase* U)
+{
+	auto Touches = [U](const AShamanUnitBase* Other, float Extra)
+	{
+		return FVector::DistSquared(U->GetActorLocation(), Other->GetActorLocation())
+			<= FMath::Square(U->GetCapsuleComponent()->GetScaledCapsuleRadius() + Other->GetCapsuleComponent()->GetScaledCapsuleRadius() + Extra);
+	};
+	for (int32 i = Squeezing.Num() - 1; i >= 0; --i)
+	{
+		AShamanUnitBase* Other = Squeezing[i].Get();
+		if (IsValid(Other) && Touches(Other, 5.f)) continue;
+		if (IsValid(Other)) PassThrough(U, Other, false);
+		Squeezing.RemoveAtSwap(i);
+	}
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (!bHasSurfaceGoal || U->GetVelocity().SizeSquared() > FMath::Square(60.f)) { LastFreeTime = Now; return; }
+	if (Now - LastFreeTime < 0.5) return;
+	LastFreeTime = Now;
+	const UTribeSubsystem* Tribes = GetWorld()->GetSubsystem<UTribeSubsystem>();
+	if (!Tribes || U->GetTribeId() < 0) return;
+	for (AShamanUnitBase* Other : Tribes->GetFollowers(U->GetTribeId()))
+	{
+		if (!IsValid(Other) || Other == U || !Other->IsAlive() || Other->IsInsideBuilding() || Squeezing.Contains(Other) || !Touches(Other, 20.f)) continue;
+		PassThrough(U, Other, true);
+		Squeezing.Add(Other);
+	}
+}
+
 void AShamanUnitAIController::SteerOnSurface(AShamanUnitBase* U)
 {
-	if (!bHasSurfaceGoal) return;
+	if (bHasSurfaceGoal || Squeezing.Num() > 0) SqueezePast(U);
+	if (!bHasSurfaceGoal) { LastFreeTime = GetWorld()->GetTimeSeconds(); return; }
 	const FVector Here = U->GetActorLocation();
 	while (SurfaceIndex < SurfacePath.Num() - 1 && FShamanSpace::HorizontalDistance(this, Here, SurfacePath[SurfaceIndex]) <= 50.f) ++SurfaceIndex;
 	if (!SurfacePath.IsValidIndex(SurfaceIndex) || FShamanSpace::HorizontalDistance(this, Here, SurfacePath.Last()) <= SurfaceAcceptance)

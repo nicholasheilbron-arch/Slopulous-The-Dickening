@@ -1,10 +1,10 @@
 # SHAMAN: start here (next session)
 
-State on 2026-12-24. All 256 tests pass.
+State on 2026-12-24. All 271 tests pass.
 
-**Where to work:** branch `feature/planet-resources`, pushed to `origin`. It is checked out in the worktree `C:\Shaman-planet-resources`; open the project from there. `C:\Shaman UE5` is on `ue5/port`, two milestones behind (up to path-finding, the volcano and obsidian). The feature branch sits straight on top of `ue5/port`, so merging it is a fast-forward; the PM hasn't asked for that yet. The commands in `CLAUDE.md` name `C:\Shaman UE5`: put the worktree's path in instead.
+**Where to work:** branch `feature/enemy-planet` in `C:\Shaman UE5`, cut from `ue5/port`, which holds everything before it (`feature/planet-resources` is merged and pushed). Backups are in `_Archive` (ignored by Git): never edit or commit them.
 
-**New on the branch:** resource nodes on planets, building placement and construction, the side panel with its round map and spell tiles, the Reincarnation Circle's flash, hidden god-tier spells. The PM has seen pictures of the panel, the map and the flash; nobody has played any of it with a mouse yet.
+**New before this branch:** resource nodes on planets, building placement and construction, the side panel with its round map and spell tiles, the Reincarnation Circle's flash, hidden god-tier spells. The PM has seen pictures of the panel, the map and the flash; nobody has played any of it with a mouse yet.
 
 ## What the PM has decided
 - **Planets are the main mode.** Flat maps are ignored for now. Nothing ships flat-only.
@@ -30,6 +30,7 @@ Log: `Saved/Logs/Shaman.log` (editor session). A useful bug report says what you
 
 ## Waiting for the PM's check
 Steps are in each handoff. Newest first:
+0000. `SHAMAN_Enemy_Planet_A_Village.md`: the enemy builds its village on planets; resources, births near water, spacing of buildings, squeezing past
 000. `SHAMAN_Circle_Flash_Minimap_Spell_Tiles.md`: the circle's flash, the map, spell tiles, god-tier spells
 00. `SHAMAN_Building_Placement_And_Side_Panel.md`: footprint preview, levelling, clearing, the panel on the left
 0. `SHAMAN_Planet_Resources.md`: trees, berries, stone and ore on planets, empty stockpile
@@ -53,36 +54,29 @@ Open questions:
 ## Not checked
 - `ShamanLockManaRegen` and `ShamanEnemyPassive` are covered by tests of what they do, but nobody has typed them in a running game.
 - The RTS help text (behind the **?** on the side panel) is small at 1280x720.
-- The awake enemy tribe on a planet: only its passive state was watched there.
 
 ## Known gaps
 - Saves made before resource nodes came to planets load without any.
 - Someone thrown into a cold crater can't walk out: its walls are too steep.
-- The enemy tribe's building, training and raids were built for flat maps. The code runs on planets but was never watched there.
+- The enemy's raids were built for flat maps and were never watched on planets. Its village was.
 - The enemy Shaman only uses her starting spells and doesn't use towers.
 - Moving ground follows the 2 m grid, so a sharp new edge at the waterline looks stepped.
 - Consecrating new ground by prayer where no circle stood isn't built.
 
-## Next slice: the enemy settlement and raids on planets
-The PM does the next slice in a new session. This is the recommended one: confirm it with them first. Path-finding and resource nodes, the two steps before it, are done.
+## Next slice: the enemy tribe as a real opponent on planets
+Three milestones, one at a time: stop after each, report, wait for the PM's OK.
 
-**Done when** both tribes gather, build, train and raid on `PlanetTest` without help, with the passive flag off.
+- **A, the village: done, waiting for the PM's check** (`SHAMAN_Enemy_Planet_A_Village.md`).
+- **B, expansion: next.** After its build order the enemy keeps growing: houses as its population needs them, more training buildings as its army grows, guard towers facing the threat, building outwards to new resources when those nearby run out. It must not wall itself in, build into the sea or crowd the player's village. A size limit as data per tribe and level, 0 = none (the default). Start from seeds 5 and 7, where it finds no room for a third house (`FindSpot`, `PlacementRadius`, the build zone). Also propose, without building it, how a second settlement could work for both tribes.
+- **C, raids.** First raid after 600 s (now 360), set per level; Braves may join; targets are the player and any other tribe, not Wildmen. If a target can't be reached: another one, or stay home. Today a raid never leaves while the player has only the circle, which can't be damaged. Keep: least defended building first, a quiet start, rest between raids, raids grow with the army, survivors retreat when losing. Check against the circle's flash, lava, swamps, guard towers and ground changed on the way. RAID! must work in RTS mode and show on the round map. Save and load in the middle of a raid.
 
-**Start from**
-- `ShamanEnemyPassive 0` in `PlanetTest`, or `bEnemyPassive` in `AShamanPlanetGameMode`. The enemy starts with a Shaman, a circle and 6 Braves about 70 m away (`SpawnEnemyTribe`).
-- `Tribes/ShamanSettlementAISubsystem.cpp` (what to gather, build and train) and `Tribes/ShamanRaidSubsystem.cpp` (muster, march, attack, go home). Background: `SHAMAN_Phase4_1_Enemy_Settlement.md`, `SHAMAN_Phase4_2_Raids.md`, `SHAMAN_Phase4_3_Tribe_Defeat.md`.
-- Read, not watched: both measure distances through `FShamanSpace`, and raids check their way with `FShamanSurfaceNavigation`, so they are written for planets. There are no planet tests for either. The first job is to let it run and see what goes wrong.
+Not in this phase: the enemy Shaman's choice of spells, difficulty levels, scouting and fog, new units or buildings.
 
-**Look out for**
-- The enemy tribe now has to level and clear its building ground as the player's does, and it starts with an empty stockpile. Its timings were tuned before that.
-- Its distances (alarm, placement, muster, home) were tuned on flat maps, where the tribes stood differently.
-- Water between the tribes: a raid that can't reach its target must pick another one or stay home.
-- The flash sends raiders on a circle running, and they forget their task.
-- `HorizontalDirection(...).Rotation().Yaw` decides which way its buildings face. On a planet that is only roughly right.
-- Raids are balance: report changed numbers.
+Good to know: `HorizontalDirection(...).Rotation().Yaw` decides which way its buildings face; on a planet that is only roughly right.
 
 ## Tools
-- `Tools/run_tests.ps1`: all tests in two parallel halves. Faster in three: `-Filters "Shaman.Spells+Shaman.Terrain","Shaman.Planet","<the other groups joined with +>"` (groups are the second part of the test names).
+- `Tools/run_tests.ps1`: all tests in two parallel halves (about 3 minutes); `-Filters "Shaman.Planet.Village"` for some.
+- `Tools/run_enemy_soak.ps1 -Seeds 1,7 -Minutes 8`: the awake enemy on any planets, much faster than real time. `Tools/film_enemy_village.ps1`: pictures of its village over time, with the frame time.
 - `Tools/import_tables.py`: loads the CSVs into the data tables (editor closed).
 - To check the real map without the editor: write a temporary automation test with latent commands and run `UnrealEditor-Cmd.exe <project> /Game/Maps/PlanetTest -game -RenderOffscreen -windowed -ResX=1280 -ResY=720 -unattended -nosplash -NoSound -ExecCmds="Automation RunTests <Name>; Quit" -TestExit="Automation Test Queue Empty" -abslog=<file>`. `FScreenshotRequest::RequestScreenshot` gives pictures. Delete the test and rebuild afterwards.
 - A test name must not begin with another test's full name plus a dot: the shorter one silently stops running.

@@ -1,6 +1,7 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "Buildings/BuildingFootprint.h"
 #include "Buildings/BuildingRow.h"
 #include "Buildings/ConstructionRules.h"
 #include "ShamanConstructionSubsystem.generated.h"
@@ -47,7 +48,11 @@ public:
 	bool IsInBuildZone(int32 TribeId, const FVector& Location) const;
 
 	/** Can Tribe place BuildingId at Location (any height: it is projected to the ground)? */
-	FPlacementCheck CheckPlacement(int32 TribeId, FName BuildingId, const FVector& Location) const;
+	FPlacementCheck CheckPlacement(int32 TribeId, FName BuildingId, const FVector& Location, float Yaw = 0.f) const;
+	/** The ground a building would take there (Location is on the ground). */
+	FBuildingFootprint GetFootprintAt(const FBuildingRow& Row, const FVector& Location, float Yaw) const;
+	/** Clear ground between a footprint and the nearest building or site of any tribe. */
+	float GetGapToBuildings(const FBuildingFootprint& Footprint) const;
 	/** Places a construction site if CheckPlacement allows it. Returns the site, or null (OutCheck says why). */
 	ABuildingActor* PlaceSite(int32 TribeId, FName BuildingId, const FVector& Location, float Yaw, FPlacementCheck& OutCheck);
 

@@ -1359,7 +1359,7 @@ void AShamanPlayerController::UpdatePlacementPreview()
 		ShowPlacementMarker(false);
 		return;
 	}
-	PlacementPreview = Construction->CheckPlacement(GetPlayerTribe(), PlacingId, Ground);
+	PlacementPreview = Construction->CheckPlacement(GetPlayerTribe(), PlacingId, Ground, GetPlacementYaw());
 	ShowPlacementMarker(true);
 }
 

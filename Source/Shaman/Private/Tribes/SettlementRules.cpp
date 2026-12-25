@@ -68,6 +68,11 @@ bool FSettlementRules::ShouldLeave(const FSettlementNeeds& Needs, EResourceType 
 	return false;
 }
 
+int32 FSettlementRules::WorkersKept(const FSettlementAIConfig& Config, int32 Followers)
+{
+	return FMath::Max(Config.MinWorkers, FMath::CeilToInt(Followers * Config.WorkerShare - KINDA_SMALL_NUMBER));
+}
+
 int32 FSettlementRules::BuildersWanted(const FSettlementAIConfig& Config, int32 Workers, int32 SiteMaxBuilders)
 {
 	if (Workers <= 0) return 0;

@@ -35,6 +35,52 @@ bool FBuildingFootprint::Contains(const UObject* Ctx, const FVector& Where, floa
 	return FMath::Abs(FVector2D::DotProduct(To, F)) <= Half.X + Margin && FMath::Abs(FVector2D::DotProduct(To, R)) <= Half.Y + Margin;
 }
 
+float FBuildingFootprint::GapTo(const UObject* Ctx, const FBuildingFootprint& Other) const
+{
+	// Both on the plane of the ground here: four corners, or a middle with a radius.
+	auto Outline = [&](const FBuildingFootprint& S)
+	{
+		TArray<FVector2D, TInlineAllocator<4>> Out;
+		const FVector2D At = FShamanSpace::GroundOffset(Ctx, Centre, S.Centre);
+		if (S.bRound) { Out.Add(At); return Out; }
+		const FVector2D F = (FShamanSpace::GroundOffset(Ctx, Centre, S.Centre + S.Forward * 100.f) - At).GetSafeNormal() * S.Half.X;
+		const FVector2D R = FVector2D(-F.Y, F.X).GetSafeNormal() * S.Half.Y;
+		Out.Append({ At + F + R, At - F + R, At - F - R, At + F - R });
+		return Out;
+	};
+	const auto A = Outline(*this), B = Outline(Other);
+	auto Side = [](const auto& P, int32 i) { return P[(i + 1) % P.Num()] - P[i]; };
+	// Some side of one has all of the other beyond it, or they overlap.
+	auto Separates = [&](const auto& P, const auto& Q)
+	{
+		for (int32 i = 0; i < P.Num() && P.Num() > 1; ++i)
+		{
+			const FVector2D E = Side(P, i), N(E.Y, -E.X); // outwards: the corners run counter-clockwise
+			bool bBeyond = true;
+			for (const FVector2D& V : Q) bBeyond &= FVector2D::DotProduct(V - P[i], N) > 0.0;
+			if (bBeyond) return true;
+		}
+		return false;
+	};
+	if ((A.Num() > 1 || B.Num() > 1) && !Separates(A, B) && !Separates(B, A)) return 0.f;
+	double Best = TNumericLimits<double>::Max();
+	auto Nearest = [&](const auto& P, const auto& Q)
+	{
+		for (int32 i = 0; i < P.Num(); ++i)
+		{
+			const FVector2D E = Side(P, i);
+			for (const FVector2D& V : Q)
+			{
+				const double T = FMath::Clamp(FVector2D::DotProduct(V - P[i], E) / FMath::Max(E.SizeSquared(), 1e-6), 0.0, 1.0);
+				Best = FMath::Min(Best, (V - P[i] - E * T).Size());
+			}
+		}
+	};
+	Nearest(A, B);
+	Nearest(B, A);
+	return FMath::Max(0.f, (float)(Best - (bRound ? Half.X : 0.0) - (Other.bRound ? Other.Half.X : 0.0)));
+}
+
 FVector FBuildingFootprint::PointAt(const UObject* Ctx, const FVector2D& UV) const
 {
 	FVector2D F, R, P = UV;

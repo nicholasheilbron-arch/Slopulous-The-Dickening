@@ -69,7 +69,26 @@ bool UShamanConstructionSubsystem::IsInBuildZone(int32 TribeId, const FVector& L
 	return FConstructionRules::InAnyZone(Dist, Radii);
 }
 
-FPlacementCheck UShamanConstructionSubsystem::CheckPlacement(int32 TribeId, FName BuildingId, const FVector& Location) const
+FBuildingFootprint UShamanConstructionSubsystem::GetFootprintAt(const FBuildingRow& Row, const FVector& Location, float Yaw) const
+{
+	return FBuildingFootprint::Of(Row, Location, FShamanSpace::UprightRotation(this, Location, FRotator(0.f, Yaw, 0.f).Vector()).Vector());
+}
+
+float UShamanConstructionSubsystem::GetGapToBuildings(const FBuildingFootprint& Footprint) const
+{
+	float Gap = TNumericLimits<float>::Max();
+	for (TActorIterator<ABuildingActor> It(GetWorld()); It; ++It)
+	{
+		if (It->IsPendingKillPending()) continue;
+		const FBuildingFootprint Other = It->GetFootprint();
+		// Never nearer than this: most are too far away for the exact answer to matter.
+		const float AtLeast = FShamanSpace::HorizontalDistance(this, Footprint.Centre, Other.Centre) - Footprint.GetReach() - Other.GetReach();
+		if (AtLeast < Gap) Gap = FMath::Min(Gap, Footprint.GapTo(this, Other));
+	}
+	return Gap;
+}
+
+FPlacementCheck UShamanConstructionSubsystem::CheckPlacement(int32 TribeId, FName BuildingId, const FVector& Location, float Yaw) const
 {
 	FPlacementCheck Out;
 	const FBuildingRow* Row = FindBuildingRow(this, BuildingId);
@@ -110,14 +129,8 @@ FPlacementCheck UShamanConstructionSubsystem::CheckPlacement(int32 TribeId, FNam
 		}
 		Slope = FMath::RadiansToDegrees(FMath::Atan2(MaxRise, R));
 
-		// Other buildings (any tribe, sites included) keep their footprint plus the spacing clear.
-		for (TActorIterator<ABuildingActor> It(GetWorld()); It; ++It)
-		{
-			const ABuildingActor* B = *It;
-			if (!B || B->IsPendingKillPending()) continue;
-			const float Need = Out.FootprintRadius + B->GetFootprintRadius() + Config.BuildingSpacing;
-			if (FShamanSpace::HorizontalDistance(this, Ground, B->GetActorLocation()) < Need) { bBlocked = true; break; }
-		}
+		// Other buildings (any tribe, sites included) keep the spacing clear, corners too: units must fit through.
+		bBlocked = GetGapToBuildings(GetFootprintAt(*Row, Ground, Yaw)) < Config.BuildingSpacing - 0.5f;
 	}
 	Out.SlopeDegrees = Slope;
 	Out.Result = FConstructionRules::Evaluate(Row->bPlayerBuildable, bFootprintGround, bInZone, bWater, Slope, bBlocked, Config);
@@ -128,7 +141,7 @@ FPlacementCheck UShamanConstructionSubsystem::CheckPlacement(int32 TribeId, FNam
 
 ABuildingActor* UShamanConstructionSubsystem::PlaceSite(int32 TribeId, FName BuildingId, const FVector& Location, float Yaw, FPlacementCheck& OutCheck)
 {
-	OutCheck = CheckPlacement(TribeId, BuildingId, Location);
+	OutCheck = CheckPlacement(TribeId, BuildingId, Location, Yaw);
 	if (!OutCheck.IsOk())
 	{
 		UE_LOG(LogShaman, Log, TEXT("[Build] can't place %s for tribe %d: %s."), *BuildingId.ToString(), TribeId,

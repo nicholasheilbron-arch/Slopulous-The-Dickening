@@ -242,6 +242,9 @@ bool FShamanSettlementRulesTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("At most MaxBuilders"), Rules::BuildersWanted(C, 9, 4), 2);
 	TestEqual(TEXT("At most what the site takes"), Rules::BuildersWanted(C, 9, 1), 1);
 	TestEqual(TEXT("Nobody"), Rules::BuildersWanted(C, 0, 4), 0);
+	TestEqual(TEXT("Of six, four stay Braves"), Rules::WorkersKept(C, 6), 4);
+	TestEqual(TEXT("Of ten, six"), Rules::WorkersKept(C, 10), 6);
+	TestEqual(TEXT("Never fewer than MinWorkers"), Rules::WorkersKept(C, 1), 2);
 	return true;
 }
 

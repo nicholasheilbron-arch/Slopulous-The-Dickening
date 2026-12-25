@@ -349,6 +349,7 @@ bool FShamanBookSwampTest::RunTest(const FString& Parameters)
 SHAMAN_BOOK_TEST(FShamanBookFirestormTest, "Shaman.Spells.Book.Firestorm")
 bool FShamanBookFirestormTest::RunTest(const FString& Parameters)
 {
+	FMath::RandInit(7); // spells take their seed from here: the same rain every time
 	FBookFixture F(&Flat);
 	TArray<AShamanUnitBase*> Crowd;
 	for (int32 i = 0; i < 16; ++i) Crowd.Add(F.Brave(i % 2, -600.f + (i % 4) * 400.f, -600.f + (i / 4) * 400.f));

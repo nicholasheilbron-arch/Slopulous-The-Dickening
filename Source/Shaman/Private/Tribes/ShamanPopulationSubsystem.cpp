@@ -28,7 +28,7 @@ namespace ShamanPopulation
 	bool WaterDepth(const UObject* Ctx, const FVector& P, float& Out)
 	{
 		if (const UShamanTerrainSubsystem* Planet = UShamanTerrainSubsystem::Get(Ctx))
-			if (Planet->IsPlanetActive()) { Out = Planet->GetWaterDepthAt(P); return true; }
+			if (Planet->IsPlanetActive()) { Out = Planet->GetPlanetSettings().SeaLevelOffset - Planet->GetTerrainHeight(P); return true; } // over the ground there, whatever the height of P
 		const AShamanTerrainActor* Terrain = AShamanTerrainActor::Find(Ctx);
 		if (!Terrain || !Terrain->HasGrid()) return false;
 		const FVector2D P2(P);
@@ -301,6 +301,7 @@ AShamanUnitBase* UShamanPopulationSubsystem::GiveBirth(ABuildingActor* House)
 		FVector Ground;
 		if (FShamanSpace::ProjectToGround(this, P, Ground)) P = Ground;
 		if (I == 0) Spot = P;
+		if (ABuildingActor::IsTaken(this, P, 45.f, House)) continue;
 		float Depth = 0.f;
 		if (!ShamanPopulation::WaterDepth(this, P, Depth) || Depth <= 0.f) { Spot = P; break; }
 	}

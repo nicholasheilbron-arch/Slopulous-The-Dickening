@@ -41,7 +41,9 @@ struct SHAMAN_API FSettlementAIConfig
 	/** Food kept for meals, per follower: nothing else is paid from it, and gathering it is as urgent as a building. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlement", meta=(ClampMin="0")) float MealFoodPerFollower = 0.5f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlement") TArray<FSettlementTrainee> ArmyMix;
-	/** Braves always kept as workers: only the ones above this are trained. */
+	/** Share of the followers that stays Braves, to work and to raise more: only the ones above this are trained. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlement", meta=(ClampMin="0", ClampMax="1")) float WorkerShare = 0.6f;
+	/** ...and never fewer than this. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlement", meta=(ClampMin="0")) int32 MinWorkers = 2;
 	/** Most Braves sent to one site (its own limit still applies; one Brave keeps gathering when there are two or more). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlement", meta=(ClampMin="1")) int32 MaxBuilders = 2;
@@ -56,6 +58,9 @@ struct SHAMAN_API FSettlementAIConfig
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlement", meta=(ClampMin="0")) float AvoidHostileRadius = 3500.f;
 	/** Farthest a new building is placed from the settlement centre (it must also be in the build zone). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlement", meta=(ClampMin="0")) float PlacementRadius = 2500.f;
+
+	/** Clear ground kept round every building, so that people get through the village (at least the BuildingSpacing everyone keeps). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlement", meta=(ClampMin="0")) float StreetWidth = 250.f;
 
 	/** An enemy unit this close to a building calls every Brave off its work to fight; this close to a Brave, just that one. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlement|Defence", meta=(ClampMin="0")) float AlarmRadius = 1200.f;
@@ -92,6 +97,8 @@ struct SHAMAN_API FSettlementRules
 	static bool PickResource(const FSettlementNeeds& Needs, EResourceType& Out);
 	/** A Brave gathering Type should change: nothing wants Type any more, or a goal has nobody on it and Type's is met. */
 	static bool ShouldLeave(const FSettlementNeeds& Needs, EResourceType Type);
+	/** Braves that are not trained, of a tribe with this many followers (Braves included). */
+	static int32 WorkersKept(const FSettlementAIConfig& Config, int32 Followers);
 	/** Builders for a site: one Brave stays free to gather when there are two or more. */
 	static int32 BuildersWanted(const FSettlementAIConfig& Config, int32 Workers, int32 SiteMaxBuilders);
 };

@@ -3,6 +3,8 @@
 Step 2 of "the whole game on planets": trees, berry bushes, stone and ore grow on the planet, so gathering, building and food work without a free stockpile. Branch `feature/planet-resources`, from `710bb6c`.
 
 ## What changed
+The amounts below were raised later: see `SHAMAN_Enemy_Planet_A_Village.md`.
+
 | Point | Now |
 |---|---|
 | Near each tribe | 24 trees (mostly in two forests), 6 berry bushes, 4 stone outcrops, 2 ore deposits. The player and the enemy get the same. |

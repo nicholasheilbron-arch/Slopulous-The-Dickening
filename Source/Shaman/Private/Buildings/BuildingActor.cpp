@@ -379,12 +379,21 @@ AResourceNode* ABuildingActor::FindNodeToClear(const UTribeMemberComponent* Memb
 	return Best;
 }
 
-FVector ABuildingActor::GetPileSpot(const FVector& From) const
+bool ABuildingActor::IsTaken(const UObject* Ctx, const FVector& Where, float Margin, const ABuildingActor* Except)
+{
+	for (TActorIterator<ABuildingActor> It(Ctx->GetWorld()); It; ++It)
+		if (*It != Except && IsValid(*It) && It->GetFootprint().Contains(Ctx, Where, Margin)) return true;
+	return false;
+}
+
+FVector ABuildingActor::GetPileSpot(const FVector& From) const { return GetSpotBeside(From, 170.f); }
+
+FVector ABuildingActor::GetSpotBeside(const FVector& From, float Beyond) const
 {
 	const FVector Middle = GetActorLocation();
 	FVector2D Out = FShamanSpace::GroundOffset(this, Middle, From).GetSafeNormal();
 	if (Out.IsNearlyZero()) Out = FVector2D(1.f, 0.f);
-	const float Reach = GetFootprint().GetReach() + 170.f;
+	const float Reach = GetFootprint().GetReach() + Beyond;
 	const UShamanTerrainSubsystem* Terrain = UShamanTerrainSubsystem::Get(this);
 	const bool bPlanet = Terrain && Terrain->IsPlanetActive();
 	FVector First = Middle;
@@ -395,10 +404,7 @@ FVector ABuildingActor::GetPileSpot(const FVector& From) const
 		if (!FShamanSpace::ProjectToGround(this, FShamanSpace::OffsetAlongGround(this, Middle, Out.GetRotated(Turn) * Reach), Spot)) continue;
 		if (i == 0) First = Spot;
 		if (bPlanet ? !Terrain->IsWalkable(Spot) || Terrain->IsOffLimitsWater(Spot) : Spot.Z < 0.f - 1.f) continue;
-		bool bTaken = false;
-		for (TActorIterator<ABuildingActor> It(GetWorld()); It && !bTaken; ++It)
-			bTaken = *It != this && IsValid(*It) && It->GetFootprint().Contains(this, Spot, 80.f);
-		if (!bTaken) return Spot;
+		if (!IsTaken(this, Spot, FMath::Min(80.f, Beyond), this)) return Spot;
 	}
 	return First;
 }
@@ -419,9 +425,7 @@ void ABuildingActor::MoveUnitsOffFootprint()
 	{
 		const FVector At = It->GetActorLocation();
 		if (!IsValid(*It) || !F.Contains(this, At, 40.f)) continue;
-		FVector2D Out = FShamanSpace::GroundOffset(this, F.Centre, At).GetSafeNormal();
-		if (Out.IsNearlyZero()) Out = FVector2D(1.f, 0.f);
-		const FVector To = FShamanSpace::OffsetAlongGround(this, F.Centre, Out * (F.GetReach() + 60.f));
+		const FVector To = GetSpotBeside(At, 60.f); // not into the building next door
 		FVector GroundHere, GroundThere;
 		if (!FShamanSpace::ProjectToGround(this, At, GroundHere) || !FShamanSpace::ProjectToGround(this, To, GroundThere)) continue;
 		const float Height = (float)FVector::DotProduct(At - GroundHere, FShamanSpace::GetUp(this, At));

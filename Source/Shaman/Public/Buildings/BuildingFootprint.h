@@ -18,6 +18,8 @@ struct SHAMAN_API FBuildingFootprint
 	float GetReach() const { return bRound ? (float)Half.X : (float)Half.Size(); }
 	/** Where is over it, or within Margin of its edge. */
 	bool Contains(const UObject* Ctx, const FVector& Where, float Margin = 0.f) const;
+	/** Clear ground between this and Other, edge to edge; 0 when they touch or overlap. */
+	float GapTo(const UObject* Ctx, const FBuildingFootprint& Other) const;
 	/** The ground point at (U, V), each -1..1 across the footprint. */
 	FVector PointAt(const UObject* Ctx, const FVector2D& UV) const;
 	/** Lays Comp over the footprint, following the ground: see-through in the middle, a bright rim. No collision. */

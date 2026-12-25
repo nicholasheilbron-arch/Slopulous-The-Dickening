@@ -102,6 +102,8 @@ public:
 	const TArray<FPatch>& GetPatches() const { return Patches; }
 	/** The grid point closest to a direction. */
 	void NearestGridPoint(const FVector& Dir, int32& Face, int32& I, int32& J) const;
+	/** Rise over run of the very triangle walked on there. GetSurfaceNormal looks 60 uu around and can miss a steep one. 0 without a grid. */
+	float GetFaceRise(const FVector& Dir) const;
 	/** Goes up whenever something in the patch may have changed (heights, or its neighbours'). */
 	uint32 GetPatchRevision(int32 Patch) const { return PatchRevisions[Patch]; }
 	/** Different for every height field ever made. */

@@ -350,6 +350,22 @@ void FPlanetHeightField::NearestGridPoint(const FVector& Dir, int32& Face, int32
 	J = FMath::Clamp(FMath::RoundToInt(GJ), 0, GridSide - 1);
 }
 
+float FPlanetHeightField::GetFaceRise(const FVector& Dir) const
+{
+	if (!HasGrid()) return 0.f;
+	int32 Face; float GI, GJ;
+	ToGrid(Dir, Face, GI, GJ);
+	const int32 I = FMath::Min(FMath::FloorToInt(GI), GridSide - 2), J = FMath::Min(FMath::FloorToInt(GJ), GridSide - 2);
+	// The corner between the two ends of the diagonal, as in GridHeightAt.
+	const bool bFirst = GI - I >= GJ - J;
+	const int32 MI = bFirst ? I + 1 : I, MJ = bFirst ? J : J + 1;
+	const float A = Grid[GridIndex(Face, I, J)], M = Grid[GridIndex(Face, MI, MJ)], B = Grid[GridIndex(Face, I + 1, J + 1)];
+	const FVector DM = GridDirection(Face, MI, MJ);
+	const float R1 = (M - A) / FMath::Max(1.0, Settings.Radius * FVector::Dist(GridDirection(Face, I, J), DM));
+	const float R2 = (B - M) / FMath::Max(1.0, Settings.Radius * FVector::Dist(DM, GridDirection(Face, I + 1, J + 1)));
+	return FMath::Sqrt(R1 * R1 + R2 * R2);
+}
+
 float FPlanetHeightField::GridHeightAt(const FVector& Dir) const
 {
 	int32 Face; float GI, GJ;

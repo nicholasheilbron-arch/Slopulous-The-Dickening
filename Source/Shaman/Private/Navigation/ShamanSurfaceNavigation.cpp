@@ -10,6 +10,9 @@
 
 namespace ShamanSurfaceNavPrivate
 {
+	/** Ways keep this far below the steepest slope a unit can stand on: right at the limit it slips back down for ever. */
+	constexpr float SlopeMargin = 2.f;
+
 	static TSharedPtr<IShamanSurfacePathfinder>& Active()
 	{
 		static TSharedPtr<IShamanSurfacePathfinder> P = MakeShared<FPlanetGridPathfinder>();
@@ -76,6 +79,7 @@ struct FPlanetGridPathfinder::FNavGrid
 	float Radius = 0.f, Sea = 0.f, MaxRise = 1.f;
 	TArray<FVector3f> Dirs;
 	TArray<uint8> Walk;                       // this point, by itself
+	TArray<uint8> Cliff;                      // the cell from this point to the next in I and J has a face nobody can climb
 	TArray<int32> Label;                      // connected walkable land; -1 = not walkable
 	TArray<uint32> PatchSeen;
 	/** Points on the seams exist once per face: Canon gives the one that stands for all, Twins the others. */
@@ -103,7 +107,7 @@ struct FPlanetGridPathfinder::FNavGrid
 		Side = HF.GetGridSide();
 		Radius = T.GetPlanetSettings().Radius;
 		Sea = T.GetPlanetSettings().SeaLevelOffset;
-		MaxRise = FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(T.GetPlanetSettings().MaxWalkableSlopeDeg - 2.f, 1.f, 80.f)));
+		MaxRise = FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(T.GetPlanetSettings().MaxWalkableSlopeDeg - ShamanSurfaceNavPrivate::SlopeMargin, 1.f, 80.f)));
 		const int32 Num = HF.GetNumGridPoints();
 		Dirs.SetNumUninitialized(Num);
 		for (int32 F = 0; F < 6; ++F)
@@ -119,6 +123,7 @@ struct FPlanetGridPathfinder::FNavGrid
 			Twins.FindOrAdd(C).Add(Node);
 		}
 		Walk.SetNumZeroed(Num);
+		Cliff.SetNumZeroed(Num);
 		Label.Init(-1, Num);
 		Cost.SetNumZeroed(Num);
 		From.SetNumZeroed(Num);
@@ -137,6 +142,19 @@ struct FPlanetGridPathfinder::FNavGrid
 		return X * X + Y * Y <= MaxRise * MaxRise;
 	}
 
+	/** Walk looks at the slope over two cells, which hides a step one cell wide (two building sites at different heights). */
+	bool ComputeCliff(int32 Node) const
+	{
+		const int32 J = Node % Side, I = (Node / Side) % Side;
+		if (I >= Side - 1 || J >= Side - 1) return false;
+		const int32 A = Node, B = Node + Side, C = Node + 1, D = B + 1;
+		auto Rise = [&](int32 P, int32 Q) { return (Height(Q) - Height(P)) / FMath::Max(1.f, Dist(P, Q)); };
+		const float I0 = Rise(A, B), I1 = Rise(C, D), J0 = Rise(A, C), J1 = Rise(B, D);
+		// The steepest of the triangles the ground can be made of here.
+		return FMath::Max(I0 * I0, I1 * I1) + FMath::Max(J0 * J0, J1 * J1) > MaxRise * MaxRise;
+	}
+	bool IsCliff(int32 Face, int32 I, int32 J) const { return I >= 0 && J >= 0 && I < Side - 1 && J < Side - 1 && Cliff[Field->GridIndex(Face, I, J)] != 0; }
+
 	bool CanWalk(int32 CanonNode) const
 	{
 		if (!OnSeam(CanonNode)) return Walk[CanonNode] != 0;
@@ -150,12 +168,15 @@ struct FPlanetGridPathfinder::FNavGrid
 	{
 		auto Around = [&](int32 Node)
 		{
-			const int32 J = Node % Side, I = (Node / Side) % Side;
+			const int32 J = Node % Side, I = (Node / Side) % Side, F = Node / (Side * Side);
 			for (int32 A = -1; A <= 1; ++A)
 				for (int32 B = -1; B <= 1; ++B)
 				{
 					if ((A == 0 && B == 0) || I + A < 0 || J + B < 0 || I + A >= Side || J + B >= Side) continue;
 					if (A != 0 && B != 0 && (!Walk[Node + A * Side] || !Walk[Node + B])) continue; // no cutting across a corner
+					// Across a cell: not up its cliff. Along the line between two cells: one of them will do.
+					const int32 CI = FMath::Min(I, I + A), CJ = FMath::Min(J, J + B);
+					if (IsCliff(F, CI, CJ) && ((A != 0 && B != 0) || IsCliff(F, CI - (A == 0 ? 1 : 0), CJ - (B == 0 ? 1 : 0)))) continue;
 					const int32 Next = Node + A * Side + B;
 					const int32 C = CanonOf(Next);
 					if (!CanWalk(C)) continue;
@@ -185,8 +206,10 @@ struct FPlanetGridPathfinder::FNavGrid
 				{
 					const int32 Node = Field->GridIndex(Patches[K].Face, I, J);
 					const uint8 New = ComputeWalk(Node) ? 1 : 0;
-					bChanged |= New != Walk[Node];
+					const uint8 NewCliff = ComputeCliff(Node) ? 1 : 0;
+					bChanged |= New != Walk[Node] || NewCliff != Cliff[Node];
 					Walk[Node] = New;
+					Cliff[Node] = NewCliff;
 				}
 		}
 		if (!bChanged) return;
@@ -253,8 +276,11 @@ namespace ShamanSurfaceNavPrivate
 	/** Buildings, trees and rocks are walked round. Lava and swamps are not: keeping out of them is the player's job (PM decision). */
 	struct FObstacles
 	{
-		struct FDisc { FVector Where; float RadiusSq; };
-		TArray<FDisc> Walls;
+		/** A disc, or a building the way it is turned (Half above 0). Both with room for a unit's shoulders. */
+		struct FWall { FVector Where; float RadiusSq; FVector Forward = FVector::ZeroVector, Right = FVector::ZeroVector; FVector2D Half = FVector2D::ZeroVector; };
+		TArray<FWall> Walls;
+		/** Kept between a unit's middle and a building's wall: the widest unit is 36. */
+		static constexpr float Shoulder = 45.f;
 		/** Which walls reach into a cube of space: there are hundreds of trees, and A* asks at every step. */
 		TMap<FIntVector, TArray<int32, TInlineAllocator<4>>> Cells;
 		static constexpr double CellSize = 500.0;
@@ -263,25 +289,66 @@ namespace ShamanSurfaceNavPrivate
 		FObstacles(const UWorld* World, const FVector& Start, const FVector& Goal)
 		{
 			if (!World) return;
+			auto Register = [&](const FWall& Wall, float R)
+			{
+				const FVector At = Wall.Where;
+				const int32 Index = Walls.Add(Wall);
+				for (int32 X = CellOf(At.X - R); X <= CellOf(At.X + R); ++X)
+					for (int32 Y = CellOf(At.Y - R); Y <= CellOf(At.Y + R); ++Y)
+						for (int32 Z = CellOf(At.Z - R); Z <= CellOf(At.Z + R); ++Z) Cells.FindOrAdd(FIntVector(X, Y, Z)).Add(Index);
+			};
 			auto Add = [&](const FVector& At, float Radius)
 			{
 				const float R = Radius + 20.f, Sq = FMath::Square(R);
 				// The one the unit is at, or going to, is not in its way.
 				if (FVector::DistSquared(At, Start) <= Sq || FVector::DistSquared(At, Goal) <= Sq) return;
-				const int32 Index = Walls.Add({ At, Sq });
-				for (int32 X = CellOf(At.X - R); X <= CellOf(At.X + R); ++X)
-					for (int32 Y = CellOf(At.Y - R); Y <= CellOf(At.Y + R); ++Y)
-						for (int32 Z = CellOf(At.Z - R); Z <= CellOf(At.Z + R); ++Z) Cells.FindOrAdd(FIntVector(X, Y, Z)).Add(Index);
+				Register({ At, Sq }, R);
+			};
+			auto AddBuilding = [&](const ABuildingActor& B)
+			{
+				const FBuildingFootprint F = B.GetFootprint();
+				FWall W;
+				W.Where = F.Centre;
+				W.Forward = F.Forward;
+				W.Right = FVector::CrossProduct(B.GetActorUpVector(), F.Forward).GetSafeNormal();
+				W.Half = F.Half;
+				// From its wall to P; below 0 inside.
+				auto Outside = [&](const FVector& P)
+				{
+					const FVector To = P - W.Where;
+					const FVector2D On(FVector::DotProduct(To, W.Forward), FVector::DotProduct(To, W.Right));
+					return F.bRound ? On.Size() - F.Half.X : FMath::Max(FMath::Abs(On.X) - F.Half.X, FMath::Abs(On.Y) - F.Half.Y);
+				};
+				// Inside: it comes out of it, or goes in. Close beside it: the way leads along the wall, never through it.
+				const double Free = FMath::Min(Outside(Start), Outside(Goal));
+				if (Free <= 0.0) return;
+				const double Room = FMath::Min<double>(Shoulder, Free * 0.95);
+				if (F.bRound) { W.Half = FVector2D::ZeroVector; W.RadiusSq = FMath::Square(F.Half.X + Room); }
+				else W.Half += FVector2D(Room, Room);
+				Register(W, F.GetReach() + Shoulder * 1.5f);
 			};
 			for (TActorIterator<ABuildingActor> It(World); It; ++It)
-				if (IsValid(*It) && It->GetRow().bBlocksMovement && It->IsStarted() && It->GetFootprintRadius() > 0.f) Add(It->GetActorLocation(), It->GetFootprintRadius());
+				if (IsValid(*It) && It->GetRow().bBlocksMovement && It->IsStarted() && It->GetFootprintRadius() > 0.f) AddBuilding(**It);
 			for (TActorIterator<AResourceNode> It(World); It; ++It)
 				if (IsValid(*It) && It->GetRow().bBlocksMovement) Add(It->GetActorLocation(), It->GetSimpleCollisionRadius());
 		}
 		bool InWall(const FVector& P) const
 		{
 			if (const auto* Here = Cells.Find(FIntVector(CellOf(P.X), CellOf(P.Y), CellOf(P.Z))))
-				for (const int32 i : *Here) if (FVector::DistSquared(Walls[i].Where, P) < Walls[i].RadiusSq) return true;
+				for (const int32 i : *Here)
+				{
+					const FWall& W = Walls[i];
+					const FVector To = P - W.Where;
+					if (W.Half.X > 0.0 ? FMath::Abs(FVector::DotProduct(To, W.Forward)) < W.Half.X && FMath::Abs(FVector::DotProduct(To, W.Right)) < W.Half.Y
+						: To.SizeSquared() < W.RadiusSq) return true;
+				}
+			return false;
+		}
+		/** On the way from A to B, a step of the grid (about 200): a pinch between two buildings can lie between its points. */
+		bool InWallBetween(const FVector& A, const FVector& B) const
+		{
+			if (Walls.Num() == 0) return false;
+			for (int32 i = 4; i >= 1; --i) if (InWall(FMath::Lerp(A, B, i / 4.0))) return true;
 			return false;
 		}
 	};
@@ -295,12 +362,16 @@ namespace ShamanSurfaceNavPrivate
 		const FVector Tangent = (DB - DA * FVector::DotProduct(DA, DB)).GetSafeNormal();
 		const FVector Side = FVector::CrossProduct(DA, Tangent);
 		const int32 Steps = FMath::Max(1, FMath::CeilToInt32(Angle * F.Radius / Spacing));
+		const double MinUp = Obstacles ? FMath::Cos(FMath::DegreesToRadians(Terrain.GetPlanetSettings().MaxWalkableSlopeDeg - SlopeMargin)) : -1.0; // the last steps may be steeper
+		const FPlanetHeightField* Field = Obstacles && Terrain.GetBackend() ? Terrain.GetBackend()->GetHeightField() : nullptr;
+		const float MaxRise = FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(Terrain.GetPlanetSettings().MaxWalkableSlopeDeg - SlopeMargin, 1.f, 80.f)));
 		for (int32 i = 1; i <= Steps; ++i)
 		{
 			const double Theta = Angle * i / Steps;
 			const FVector D = (DA * FMath::Cos(Theta) + Tangent * FMath::Sin(Theta)).GetSafeNormal();
 			const FTerrainSample S = Terrain.QueryTerrainDirection(D);
-			if (!S.bValid || !S.bWalkable || Terrain.IsOffLimitsWater(S.Location)) return false;
+			if (!S.bValid || !S.bWalkable || Terrain.IsOffLimitsWater(S.Location) || FVector::DotProduct(S.Normal, S.Up) < MinUp) return false;
+			if (Field && Field->GetFaceRise(D) > MaxRise) return false;
 			// Along the shore, keep a shoulder's width from the water.
 			if (S.WaterDepth > 0.f || Terrain.GetTerrainHeight(S.Location) - Terrain.GetPlanetSettings().SeaLevelOffset < 40.f)
 				if (i < Steps && (Terrain.IsOffLimitsWater(S.Location + Side * 40.f) || Terrain.IsOffLimitsWater(S.Location - Side * 40.f))) return false;
@@ -371,11 +442,12 @@ FShamanSurfacePath FPlanetGridPathfinder::FindPath(const UShamanTerrainSubsystem
 		Open.HeapPop(Top, Sooner, EAllowShrinking::No);
 		if (Top.Node == Last) { bFound = true; break; }
 		const float Here = Grid->Cost[Top.Node];
+		const FVector From = Frame.GetPointAt(FVector(Grid->Dirs[Top.Node]), Grid->Field->GetGridHeight(Top.Node));
 		if (Top.Estimate > Here + Grid->Dist(Top.Node, Last) + 1.f) continue; // a better way there was found meanwhile
 		Grid->ForEachNeighbour(Top.Node, [&](int32 C, float Length)
 		{
 			const FVector P = Frame.GetPointAt(FVector(Grid->Dirs[C]), Grid->Field->GetGridHeight(C));
-			const float Factor = Obstacles.InWall(P) ? WallCost : 1.f;
+			const float Factor = Obstacles.InWallBetween(From, P) ? WallCost : 1.f;
 			const float New = Here + Length * Factor;
 			if (Grid->Stamp[C] == Id && Grid->Cost[C] <= New) return;
 			Grid->Stamp[C] = Id;

@@ -53,7 +53,7 @@ public:
 	// Exporting the class makes the compiler write a copy, which the grids below do not allow.
 	FPlanetGridPathfinder(const FPlanetGridPathfinder&) = delete;
 	FPlanetGridPathfinder& operator=(const FPlanetGridPathfinder&) = delete;
-	float SampleSpacing = 80.f;
+	float SampleSpacing = 50.f;
 	/** A step through a building or a tree counts as this many. */
 	float WallCost = 25.f;
 	virtual FName GetPathfinderName() const override { return TEXT("PlanetGrid"); }

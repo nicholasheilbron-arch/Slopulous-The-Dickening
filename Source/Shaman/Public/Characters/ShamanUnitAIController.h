@@ -38,6 +38,8 @@ public:
 	/** Planet steering goal (debug/tests). */
 	bool HasSurfaceGoal() const { return bHasSurfaceGoal; }
 	const TArray<FVector>& GetSurfacePath() const { return SurfacePath; }
+	/** Where it walks to next on its way over a planet; its own place without one. */
+	FVector GetNextWaypoint() const { return bHasSurfaceGoal && SurfacePath.IsValidIndex(SurfaceIndex) ? SurfacePath[SurfaceIndex] : GetPawn() ? GetPawn()->GetActorLocation() : FVector::ZeroVector; }
 	AActor* GetCurrentTarget() const { return Target.Get(); }
 	/** Last goal handed to the movement layer (FVector(FLT_MAX) = none). Debug/tests. */
 	FVector GetLastMoveGoal() const { return LastMoveGoal; }
@@ -80,6 +82,10 @@ protected:
 	bool FindSurfacePath(const UShamanTerrainSubsystem& Terrain, const FVector& Dest, float Acceptance);
 	/** The ground changed under the way being walked: finds a new one (at most once a second). */
 	void RenewSurfacePath();
+	/** Blocked on its way by its own people standing about: after half a second they let it through (no collision between them
+	 *  until they are apart again). Enemies, buildings and trees still stop it. */
+	void SqueezePast(AShamanUnitBase* U);
+	static void PassThrough(AShamanUnitBase* A, AShamanUnitBase* B, bool bPass);
 
 	TWeakObjectPtr<AActor> Target;
 	FVector LastMoveGoal = FVector(FLT_MAX);
@@ -93,6 +99,8 @@ protected:
 	bool bSurfacePartial = false;
 	uint32 SurfaceRevision = 0;
 	double SurfacePathTime = -100.0;
+	double LastFreeTime = 0.0;                          // when it last got on
+	TArray<TWeakObjectPtr<AShamanUnitBase>> Squeezing;  // passing through these
 	float SurfaceAcceptance = 100.f;
 	float DecisionTimer = 0.f;
 	double LastThinkTime = -1.0; // preaching advances by the time between decisions (3.3)

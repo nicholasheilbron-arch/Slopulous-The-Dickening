@@ -19,7 +19,7 @@ Single-player, third-person fantasy god-game, mechanically inspired by Populous:
 Spells, units, buildings, tribes and hazards are each one shared system with data-driven definitions. TAKA is a row in the spell system, a House is a row in the building system, and the enemy tribe runs on the same tribe framework as the player. Never hard-code a spell into the Shaman or a unit kind into AI.
 
 ## Engine and stack (UE 5.9)
-- Ported from UE 4.27 in Dec 2026 (branch `ue5/port`). `C:\Shaman 4.27` is the untouched UE4 backup.
+- Ported from UE 4.27 in Dec 2026 (branch `ue5/port`). All work happens in `C:\Shaman UE5`. The untouched UE4 project (`_Archive\Shaman 4.27`) and the backups (`_Archive\Shaman-backups`) are ignored by Git: never edit or commit them.
 - C++ for all authoritative rules. Blueprints only for asset assignment, animation, VFX, sound and tuning.
 - One runtime module, `Source/Shaman`, with system boundaries kept as folders (the spec allows this).
 - Data: DataTables imported from `Content/Data/*.csv` (Spells, Units, Buildings, Resources, Monuments) plus `UShamanGameData` (DA_ShamanGameData) for tuning. Tables are found by row type, so asset names are flexible. **After changing a CSV, reload the DataTables** (editor closed: `Tools/import_tables.py`; or reimport in the editor), or the tests that read production data fail. Quote any CSV text that contains a comma: an unquoted one silently shifts the columns.
@@ -92,6 +92,9 @@ Calling `Build.bat` from Git Bash breaks on the space in the path. Use PowerShel
 - **Phase 3 spells:** done one spell at a time in the spec's order; part 1 is Invisibility + Magical Shield on the shared status system (`UShamanStatusComponent`). Both affect friendly followers only, never the Shaman. Durations are the spec's: Invisibility 20 s, Magical Shield 25 s. Part 2, Land Bridge, raises the real flat-map terrain (`AShamanTerrainActor` is editable; saves store changed heights), and planets since `SHAMAN_Planet_Land_Spells.md`. Part 3, Swarm, is an insect cloud on a reusable lingering-area system (`AShamanStatusArea`); panicked enemy followers flee, and forget their task (PM decision: panic cancels tasks, it does not pause them; standing guard, patrol and follow orders stay).
 - **Swarm roams and stings:** the cloud alternates 2.5 s of random movement (new direction every 0.5 s) with 2.5 s of tracking a random enemy within 5 m of its edge (random movement if there is none). It does 1 damage/s to every enemy inside, Shamans included (they don't panic). It should kill any unit kept inside long enough, but charge time should make that hard in practice. No friendly fire for Swarm; most other attack spells keep it.
 - **Health regeneration:** every unit, Shamans and Wildmen included, heals 1% of max health per second, starting 5 s after its last damage (`HealthRegen` in `UShamanGameData`). The pause is what lets Swarm kill.
+- **Enemy village (Dec 24):** no limit on its size by default. Limits, build plan and raid timing are data per tribe and level (a teaching level about Preachers might have 3 houses and a temple). Resources are to be plentiful.
+- **Raids on planets (Dec 24):** first raid after 10 minutes as the base, set per level; Braves may join a raid; targets are the player and any other tribe, not Wildmen.
+- **Water and births on planets (Dec 24):** the distance to water is measured at the ground, for both tribes. Until then every house on a planet counted as far from water (25% births); no number was changed.
 - Tribe ids: player 0, enemy 1, Wildmen -1.
 
 ## Status (Dec 24, 2026)
@@ -99,4 +102,4 @@ In: the Phase 1 slice, tribe simulation, tasks, RTS controls, gathering, constru
 
 `PlanetTest` is the sandbox: all spells but the god-tier ones, 6 Braves per tribe, a passive enemy tribe. The newest milestones await the PM's check in the editor.
 
-Path-finding and resource nodes on planets are in (`FPlanetResources` lays them out from the seed). The newest work is on branch `feature/planet-resources`. Recommended next: the enemy settlement and raids on planets. Details, open questions and known gaps: `Handoffs/SHAMAN_Next_Session.md`.
+Path-finding and resource nodes on planets are in (`FPlanetResources` lays them out from the seed). The newest work is on branch `feature/enemy-planet`: the enemy builds its village on planets (milestone A, `Handoffs/SHAMAN_Enemy_Planet_A_Village.md`). Next, after the PM's OK: expansion (B), then raids (C). Details, open questions and known gaps: `Handoffs/SHAMAN_Next_Session.md`.

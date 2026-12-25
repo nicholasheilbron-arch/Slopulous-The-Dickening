@@ -110,6 +110,8 @@ public:
 	AResourceNode* FindNodeToClear(const UTribeMemberComponent* Member, const AResourceNode* Avoid = nullptr) const;
 	/** Where what was cleared at From is laid down: dry, open ground just off the footprint. */
 	FVector GetPileSpot(const FVector& From) const;
+	/** A building (not Except) stands there, or within Margin of there. */
+	static bool IsTaken(const UObject* Ctx, const FVector& Where, float Margin, const ABuildingActor* Except = nullptr);
 	/** Left the job before it was done (sent elsewhere, driven off): not called back to it by itself. */
 	bool HasLeft(const UTribeMemberComponent* Member) const;
 	/** Half its width, upright. Bounds are no use on a planet, where a building may lie on its side. */
@@ -241,6 +243,8 @@ protected:
 	/** Every second on one of the player's sites: idle Braves nearby join in. */
 	void CallNearbyBraves();
 	void MoveUnitsOffFootprint();
+	/** Dry, walkable ground Beyond the footprint's farthest corner that no building takes: towards From, or the next best side. */
+	FVector GetSpotBeside(const FVector& From, float Beyond) const;
 	UPROPERTY(Transient) UProceduralMeshComponent* Marker = nullptr;
 	UPROPERTY(Transient) TArray<UStaticMeshComponent*> Frame;
 	/** Levelling done since the ground last moved (it moves in steps: each one rebuilds collision). */

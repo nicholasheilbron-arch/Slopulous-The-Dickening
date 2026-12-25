@@ -11,6 +11,7 @@
 #include "Game/ShamanGameData.h"
 #include "Terrain/ShamanSpace.h"
 #include "World/ResourceNode.h"
+#include "World/ShamanGround.h"
 #include "World/ShamanSacredGround.h"
 #include "Core/ShamanLog.h"
 #include "Engine/World.h"
@@ -161,6 +162,22 @@ void UShamanSettlementAISubsystem::UpdateAlarm(int32 TribeId, FSettlement& S, co
 
 // ---- Reading the world --------------------------------------------------------------------------------------------------
 
+void UShamanSettlementAISubsystem::WatchSite(FSettlement& S, ABuildingActor* Site)
+{
+	float Progress = 0.f;
+	if (Site)
+	{
+		const FConstructionState& C = Site->GetConstructionState();
+		Progress = C.WorkDone + C.LevelDone + C.Delivered.Wood + C.Delivered.Food + C.Delivered.Stone + C.Delivered.Ore + C.Delivered.Obsidian;
+	}
+	if (S.Site.Get() == Site && Progress <= S.SiteProgress + KINDA_SMALL_NUMBER) return;
+	// Another one, or somebody got there and did something: whoever fails has only itself to blame.
+	S.Site = Site;
+	S.SiteProgress = Progress;
+	S.SiteFailures = 0;
+	S.SiteFailedBy.Reset();
+}
+
 void UShamanSettlementAISubsystem::ReviewOrders(FSettlement& S, const FSettlementAIConfig& Config)
 {
 	S.Avoid.RemoveAll([this](const FAvoid& A) { return !A.Target.IsValid() || Clock >= A.Until; });
@@ -171,7 +188,7 @@ void UShamanSettlementAISubsystem::ReviewOrders(FSettlement& S, const FSettlemen
 		AActor* Target = S.Orders[I].Target.Get();
 		if (T && T->State == ETribeTaskState::Failed && Target)
 		{
-			if (Target == S.Site.Get()) ++S.SiteFailures;
+			if (Target == S.Site.Get()) { ++S.SiteFailures; S.SiteFailedBy.Add(S.Orders[I].Member); }
 			else S.Avoid.Add({ Target, Clock + Config.RetrySeconds });
 		}
 		S.Orders.RemoveAtSwap(I);
@@ -238,6 +255,22 @@ void UShamanSettlementAISubsystem::CollectNodes(int32 TribeId, const FSettlement
 	for (const TPair<float, AResourceNode*>& F : Found) Out.Add(F.Value);
 }
 
+bool UShamanSettlementAISubsystem::FitsIn(const FBuildingFootprint& Footprint, const FSettlementAIConfig& Config) const
+{
+	const FShamanGround Ground(this);
+	const float Rise = FMath::Tan(FMath::DegreesToRadians(UShamanGameData::Get(this)->Construction.BankSlopeDegrees));
+	const float Height = Ground.HeightAt(Footprint.Centre);
+	for (TActorIterator<ABuildingActor> It(GetWorld()); It; ++It)
+	{
+		if (It->IsPendingKillPending()) continue;
+		const FBuildingFootprint Other = It->GetFootprint();
+		if (FShamanSpace::HorizontalDistance(this, Footprint.Centre, Other.Centre) > Footprint.GetReach() + Other.GetReach() + 2.f * Config.StreetWidth) continue;
+		const float Gap = Footprint.GapTo(this, Other);
+		if (Gap < Config.StreetWidth || FMath::Abs(Ground.HeightAt(Other.Centre) - Height) > Gap * Rise) return false;
+	}
+	return true;
+}
+
 bool UShamanSettlementAISubsystem::FindSpot(int32 TribeId, FName BuildingId, const FSettlement& S, const FSettlementAIConfig& Config,
 	FVector& OutSpot, float& OutYaw) const
 {
@@ -264,10 +297,11 @@ bool UShamanSettlementAISubsystem::FindSpot(int32 TribeId, FName BuildingId, con
 				return Points.ContainsByPredicate([&](const FVector& P) { return FShamanSpace::HorizontalDistance(this, P, Spot) < Limit; });
 			};
 			if (TooClose(S.BadSpots, ShamanSettlementAI::BadSpotRadius) || TooClose(Nodes, KeepClear)) continue;
-			const FPlacementCheck Check = Construction->CheckPlacement(TribeId, BuildingId, Spot);
-			if (!Check.IsOk()) continue;
+			const float Yaw = FShamanSpace::HorizontalDirection(this, Spot, Anchor).Rotation().Yaw;
+			const FPlacementCheck Check = Construction->CheckPlacement(TribeId, BuildingId, Spot, Yaw);
+			if (!Check.IsOk() || !FitsIn(Construction->GetFootprintAt(*Row, Check.Ground, Yaw), Config)) continue;
 			OutSpot = Check.Ground;
-			OutYaw = FShamanSpace::HorizontalDirection(this, Check.Ground, Anchor).Rotation().Yaw;
+			OutYaw = Yaw;
 			return true;
 		}
 	return false;
@@ -286,6 +320,7 @@ void UShamanSettlementAISubsystem::NoteOrder(FSettlement& S, const UTribeMemberC
 	FOrder O;
 	O.TaskId = Member->GetCurrentTaskId();
 	O.Target = Target;
+	O.Member = const_cast<UTribeMemberComponent*>(Member);
 	if (O.TaskId != INDEX_NONE) S.Orders.Add(O);
 }
 
@@ -337,6 +372,8 @@ void UShamanSettlementAISubsystem::StaffBuilding(FSettlement& S, ABuildingActor*
 {
 	int32 Have = 0;
 	for (const FWorker& W : Workers) if (W.bBuilding && W.Target == Building) ++Have;
+	// Free Braves, then gatherers, and only then the ones that didn't get there before.
+	for (const bool bFailedBefore : { false, true })
 	for (const bool bTakeGatherers : { false, true })
 		while (Have < Wanted)
 		{
@@ -345,6 +382,7 @@ void UShamanSettlementAISubsystem::StaffBuilding(FSettlement& S, ABuildingActor*
 			for (FWorker& W : Workers)
 			{
 				if (bTakeGatherers ? !W.bGathering : !W.bFree) continue;
+				if ((Building == S.Site.Get() && S.SiteFailedBy.Contains(W.Member)) != bFailedBefore) continue;
 				const float D = FShamanSpace::HorizontalDistance(this, W.Unit->GetActorLocation(), Building->GetActorLocation());
 				if (D < BestD) { BestD = D; Best = &W; }
 			}
@@ -450,15 +488,16 @@ void UShamanSettlementAISubsystem::Decide(int32 TribeId, FSettlement& S, const F
 	// 1. The site in hand.
 	const TArray<ABuildingActor*> Sites = Construction->GetSites(TribeId);
 	ABuildingActor* Site = Sites.Num() > 0 ? Sites[0] : nullptr;
-	if (S.Site.Get() != Site) { S.Site = Site; S.SiteFailures = 0; }
-	if (Site && S.SiteFailures >= ShamanSettlementAI::SiteFailureLimit)
+	WatchSite(S, Site);
+	// One Brave that is stuck somewhere says nothing about the site: several must have failed, if there are several.
+	if (Site && S.SiteFailures >= ShamanSettlementAI::SiteFailureLimit && S.SiteFailedBy.Num() >= FMath::Min(2, NumWorkers))
 	{
 		UE_LOG(LogShaman, Log, TEXT("[Settlement] tribe %d gives up its %s site: nobody can reach it."), TribeId, *Site->BuildingId.ToString());
 		S.BadSpots.Add(Site->GetActorLocation());
 		Construction->CancelSite(Site);
 		for (FWorker& W : Workers) if (W.bBuilding && W.Target == Site) { W.bBuilding = false; W.Target = nullptr; } // free next time
 		Site = nullptr;
-		S.Site = nullptr;
+		WatchSite(S, nullptr);
 	}
 	if (Site)
 	{
@@ -508,7 +547,7 @@ void UShamanSettlementAISubsystem::Decide(int32 TribeId, FSettlement& S, const F
 			if (Hut && !W.Unit->IsInsideBuilding()) AddDemand(Hut->GetRow().TrainCost); // it pays at the door
 			Plan.Add(FString::Printf(TEXT("training a %s"), Hut ? *Hut->GetTrainsUnitId().ToString() : TEXT("Brave")));
 		}
-	if (!bTraineeOut && NumWorkers > Config.MinWorkers)
+	if (!bTraineeOut && NumWorkers > FSettlementRules::WorkersKept(Config, Tribes->GetFollowerCount(TribeId)))
 	{
 		TArray<FName> Trainable;
 		for (int32 I = Huts.Num() - 1; I >= 0; --I)
@@ -561,8 +600,7 @@ void UShamanSettlementAISubsystem::Decide(int32 TribeId, FSettlement& S, const F
 				FPlacementCheck Check;
 				if (ABuildingActor* NewSite = Construction->PlaceSite(TribeId, Next, Spot, Yaw, Check))
 				{
-					S.Site = NewSite;
-					S.SiteFailures = 0;
+					WatchSite(S, NewSite);
 					StaffBuilding(S, NewSite, FSettlementRules::BuildersWanted(Config, NumWorkers, Row->MaxBuilders), Workers);
 					Plan.Add(FString::Printf(TEXT("started %s"), *Next.ToString()));
 				}

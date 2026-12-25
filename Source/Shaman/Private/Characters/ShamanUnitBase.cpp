@@ -378,7 +378,7 @@ void AShamanUnitBase::LeaveTower()
 	{
 		const FVector Spot = FShamanSpace::OffsetAlongGround(this, Foot, Facing.GetRotated(i * 45.f) * Out);
 		if (Ground.IsEditable() && (Ground.HeightAt(Spot) < 0.f || FMath::Abs(Ground.HeightAt(Spot) - Ground.HeightAt(Foot)) > 150.f)) continue;
-		if (AShamanSpellActor::IsDeadlyGround(this, Spot)) continue;
+		if (AShamanSpellActor::IsDeadlyGround(this, Spot) || ABuildingActor::IsTaken(this, Spot, 45.f, B)) continue;
 		Best = Spot;
 		break;
 	}

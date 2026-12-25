@@ -10,10 +10,10 @@ USTRUCT(BlueprintType)
 struct SHAMAN_API FPlanetResourceConfig
 {
 	GENERATED_BODY()
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlements") int32 Trees = 24;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlements") int32 Food = 6;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlements") int32 Stone = 4;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlements") int32 Ore = 2;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlements") int32 Trees = 36;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlements") int32 Food = 12;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlements") int32 Stone = 8;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlements") int32 Ore = 6;
 	/** Kept free around a settlement's middle (uu). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlements") float ClearRadius = 900.f;
 	/** A settlement's own resources lie within this; the ones of the wide world don't. */
@@ -21,11 +21,11 @@ struct SHAMAN_API FPlanetResourceConfig
 	/** Where there is too little land, look as far as this. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlements") float MaxAreaRadius = 7000.f;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="World") int32 Forests = 22;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="World") int32 Forests = 30;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="World") int32 TreesPerForest = 10;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="World") int32 WorldFood = 24;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="World") int32 WorldStone = 16;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="World") int32 WorldOre = 10;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="World") int32 WorldFood = 48;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="World") int32 WorldStone = 32;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="World") int32 WorldOre = 30;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Placement") float ForestRadius = 900.f;
 	/** Between any two of them: units fit through a forest. */

@@ -17,6 +17,10 @@
 #include "Core/ShamanDebug.h"
 #include "Core/ShamanLog.h"
 #include "Engine/World.h"
+#include "Camera/CameraActor.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "TimerManager.h"
+#include "UnrealClient.h"
 #include "GameFramework/WorldSettings.h"
 #include "Engine/Engine.h"
 #include "Engine/DirectionalLight.h"
@@ -244,6 +248,35 @@ void AShamanPlanetGameMode::ShamanEnemyPassive(bool bPassive)
 {
 	if (UTribeSubsystem* Tribes = GetWorld()->GetSubsystem<UTribeSubsystem>()) Tribes->SetTribePassive(1, bPassive);
 	if (GEngine) GEngine->AddOnScreenDebugMessage(-1, 5.f, FColor::Yellow, bPassive ? TEXT("The enemy tribe is harmless.") : TEXT("The enemy tribe fights back."));
+}
+
+void AShamanPlanetGameMode::ShamanFilmVillage(float EverySeconds, int32 Shots)
+{
+	const UTribeSubsystem* Tribes = GetWorld()->GetSubsystem<UTribeSubsystem>();
+	const ABuildingActor* Village = Tribes ? Tribes->GetReincarnationCircle(1) : nullptr;
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	if (!Village || !PC || Shots <= 0) return;
+	ShamanEnemyPassive(false);
+	const FVector At = Village->GetActorLocation(), Up = FShamanSpace::GetUp(this, At);
+	const FVector From = FShamanSpace::OffsetAlongGround(this, At, FVector2D(-2300.f, 0.f)) + Up * 2300.f;
+	ACameraActor* Eye = GetWorld()->SpawnActor<ACameraActor>(From, FRotationMatrix::MakeFromXZ(At - From, Up).Rotator());
+	if (!Eye) return;
+	PC->SetViewTarget(Eye);
+	FilmShot = 0;
+	FilmClock = 0.0;
+	GetWorldTimerManager().SetTimer(FilmTimer, FTimerDelegate::CreateWeakLambda(this, [this, Shots]() { FilmVillageShot(FilmShot++, Shots); }), FMath::Max(1.f, EverySeconds), true, 1.f);
+}
+
+void AShamanPlanetGameMode::FilmVillageShot(int32 Shot, int32 Shots)
+{
+	if (Shot >= Shots) { UKismetSystemLibrary::QuitGame(this, nullptr, EQuitPreference::Quit, false); return; }
+	const UTribeSubsystem* Tribes = GetWorld()->GetSubsystem<UTribeSubsystem>();
+	const double Now = FPlatformTime::Seconds();
+	UE_LOG(LogShaman, Display, TEXT("FILM shot %d at %.0f s: %d buildings, %d followers, %.1f ms a frame"), Shot, GetWorld()->GetTimeSeconds(), Tribes->GetBuildings(1).Num(), Tribes->GetFollowerCount(1),
+		FilmClock > 0.0 && GFrameCounter > FilmFrame ? (Now - FilmClock) * 1000.0 / (GFrameCounter - FilmFrame) : 0.0);
+	FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Village_%02d.png"), Shot), false, false);
+	FilmClock = Now;
+	FilmFrame = GFrameCounter;
 }
 
 void AShamanPlanetGameMode::GiveAllSpells(AShamanCharacter* S) const

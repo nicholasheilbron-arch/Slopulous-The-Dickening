@@ -1,6 +1,6 @@
 # SHAMAN: start here (next session)
 
-State on 2026-12-24. All 271 tests pass.
+State on 2026-12-24. 280 tests; all pass, except that `Shaman.Planet.VolcanoLavaBombs` fails now and then by chance (see the milestone B handoff).
 
 **Where to work:** branch `feature/enemy-planet` in `C:\Shaman UE5`, cut from `ue5/port`, which holds everything before it (`feature/planet-resources` is merged and pushed). Backups are in `_Archive` (ignored by Git): never edit or commit them.
 
@@ -30,6 +30,7 @@ Log: `Saved/Logs/Shaman.log` (editor session). A useful bug report says what you
 
 ## Waiting for the PM's check
 Steps are in each handoff. Newest first:
+00000. `SHAMAN_Enemy_Planet_B_Expansion.md`: the enemy keeps growing after its build order; walking on steep ground, for your units too
 0000. `SHAMAN_Enemy_Planet_A_Village.md`: the enemy builds its village on planets; resources, births near water, spacing of buildings, squeezing past
 000. `SHAMAN_Circle_Flash_Minimap_Spell_Tiles.md`: the circle's flash, the map, spell tiles, god-tier spells
 00. `SHAMAN_Building_Placement_And_Side_Panel.md`: footprint preview, levelling, clearing, the panel on the left
@@ -41,6 +42,7 @@ Steps are in each handoff. Newest first:
 5. `SHAMAN_Phase5_Remaining_Spells.md`, `SHAMAN_Phase4_4_Hypnotize.md`
 
 Open questions:
+- Second settlements: a new circle by prayer, a price in resources, rebirth at any circle? (`SHAMAN_Proposal_Second_Settlement.md`)
 - Is folding the side panel up the toggle the PM meant?
 - The circle's flash: are 8 s (Braves) and 4 s (Warriors) of fleeing right?
 - Are the times for levelling and clearing a building's ground right?
@@ -66,9 +68,9 @@ Open questions:
 ## Next slice: the enemy tribe as a real opponent on planets
 Three milestones, one at a time: stop after each, report, wait for the PM's OK.
 
-- **A, the village: done, waiting for the PM's check** (`SHAMAN_Enemy_Planet_A_Village.md`).
-- **B, expansion: next.** After its build order the enemy keeps growing: houses as its population needs them, more training buildings as its army grows, guard towers facing the threat, building outwards to new resources when those nearby run out. It must not wall itself in, build into the sea or crowd the player's village. A size limit as data per tribe and level, 0 = none (the default). Start from seeds 5 and 7, where it finds no room for a third house (`FindSpot`, `PlacementRadius`, the build zone). Also propose, without building it, how a second settlement could work for both tribes.
-- **C, raids.** First raid after 600 s (now 360), set per level; Braves may join; targets are the player and any other tribe, not Wildmen. If a target can't be reached: another one, or stay home. Today a raid never leaves while the player has only the circle, which can't be damaged. Keep: least defended building first, a quiet start, rest between raids, raids grow with the army, survivors retreat when losing. Check against the circle's flash, lava, swamps, guard towers and ground changed on the way. RAID! must work in RTS mode and show on the round map. Save and load in the middle of a raid.
+- **A, the village: done** (`SHAMAN_Enemy_Planet_A_Village.md`).
+- **B, expansion: done, waiting for the PM's check; not committed** (`SHAMAN_Enemy_Planet_B_Expansion.md`).
+- **C, raids: next, after the PM's OK on B.** First raid after 600 s (now 360), set per level; Braves may join; targets are the player and any other tribe, not Wildmen. If a target can't be reached: another one, or stay home. Today a raid never leaves while the player has only the circle, which can't be damaged. Keep: least defended building first, a quiet start, rest between raids, raids grow with the army, survivors retreat when losing. Check against the circle's flash, lava, swamps, guard towers and ground changed on the way. RAID! must work in RTS mode and show on the round map. Save and load in the middle of a raid.
 
 Not in this phase: the enemy Shaman's choice of spells, difficulty levels, scouting and fog, new units or buildings.
 

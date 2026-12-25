@@ -9,7 +9,9 @@
 #include "Buildings/ShamanTrainingSubsystem.h"
 #include "Characters/ShamanUnitBase.h"
 #include "Game/ShamanGameData.h"
+#include "Navigation/ShamanSurfaceNavigation.h"
 #include "Terrain/ShamanSpace.h"
+#include "Terrain/ShamanTerrainSubsystem.h"
 #include "World/ResourceNode.h"
 #include "World/ShamanGround.h"
 #include "World/ShamanSacredGround.h"
@@ -25,6 +27,11 @@ namespace ShamanSettlementAI
 	constexpr int32 SiteFailureLimit = 3;
 	constexpr float BadSpotRadius = 400.f;
 	constexpr float NodeClearance = 150.f; // free ground kept between a new building and a resource node
+	constexpr float RingStep = 250.f;
+	constexpr float SpotSpacing = 400.f;   // between the places tried on one ring
+	constexpr float ClearSpotWorth = 1000.f; // how much farther out a place may be that needs no tree felled
+	constexpr float VillageEdge = 700.f;   // a tower stands this far outside the last building on the enemy's way
+	constexpr float OutpostGain = 500.f;   // an outpost is at least this much nearer to what it is for
 
 	bool IsBuildTag(const FGameplayTag& Tag)
 	{
@@ -236,9 +243,7 @@ void UShamanSettlementAISubsystem::CollectNodes(int32 TribeId, const FSettlement
 {
 	FVector Anchor;
 	if (!GetWorld()->GetSubsystem<UTribeSubsystem>()->GetSettlementAnchor(TribeId, Anchor)) return;
-	TArray<FVector> HostileBuildings;
-	for (TActorIterator<ABuildingActor> It(GetWorld()); It; ++It)
-		if (!It->IsPendingKillPending() && It->GetTribeId() >= 0 && It->GetTribeId() != TribeId) HostileBuildings.Add(It->GetActorLocation());
+	const TArray<FVector> HostileBuildings = GetHostileBuildings(TribeId), DropOffs = GetDropOffs(TribeId);
 
 	TArray<TPair<float, AResourceNode*>> Found;
 	for (TActorIterator<AResourceNode> It(GetWorld()); It; ++It)
@@ -246,13 +251,105 @@ void UShamanSettlementAISubsystem::CollectNodes(int32 TribeId, const FSettlement
 		AResourceNode* N = *It;
 		if (N->IsPendingKillPending() || N->IsDepleted() || N->IsSubmerged() || IsAvoided(S, N)) continue;
 		const FVector Where = N->GetActorLocation();
-		const float D = FShamanSpace::HorizontalDistance(this, Anchor, Where);
-		if (D > Config.GatherRadius) continue;
+		const float FromCentre = FShamanSpace::HorizontalDistance(this, Anchor, Where);
+		float D = DropOffs.Num() > 0 ? TNumericLimits<float>::Max() : FromCentre;
+		for (const FVector& P : DropOffs) D = FMath::Min(D, FShamanSpace::HorizontalDistance(this, P, Where));
+		if (FromCentre > Config.GatherRadius && D > Config.OutpostDistance) continue;
 		if (HostileBuildings.ContainsByPredicate([&](const FVector& B) { return FShamanSpace::HorizontalDistance(this, B, Where) < Config.AvoidHostileRadius; })) continue;
 		Found.Emplace(D, N);
 	}
 	Found.Sort([](const TPair<float, AResourceNode*>& A, const TPair<float, AResourceNode*>& B) { return A.Key < B.Key; });
 	for (const TPair<float, AResourceNode*>& F : Found) Out.Add(F.Value);
+}
+
+TArray<FVector> UShamanSettlementAISubsystem::GetDropOffs(int32 TribeId) const
+{
+	TArray<FVector> Out;
+	for (const ABuildingActor* B : GetWorld()->GetSubsystem<UTribeSubsystem>()->GetBuildings(TribeId))
+		if (B && !B->IsPendingKillPending() && B->IsResourceDropOff()) Out.Add(B->GetActorLocation());
+	return Out;
+}
+
+TArray<FVector> UShamanSettlementAISubsystem::GetHostileBuildings(int32 TribeId) const
+{
+	TArray<FVector> Out;
+	for (TActorIterator<ABuildingActor> It(GetWorld()); It; ++It)
+		if (!It->IsPendingKillPending() && It->GetTribeId() >= 0 && It->GetTribeId() != TribeId) Out.Add(It->GetActorLocation());
+	return Out;
+}
+
+AResourceNode* UShamanSettlementAISubsystem::FindOutpostTarget(int32 TribeId, const FSettlement& S, const FSettlementAIConfig& Config) const
+{
+	FVector Anchor;
+	const TArray<FVector> DropOffs = GetDropOffs(TribeId);
+	if (Config.OutpostId.IsNone() || DropOffs.Num() == 0 || !GetWorld()->GetSubsystem<UTribeSubsystem>()->GetSettlementAnchor(TribeId, Anchor)) return nullptr;
+	// What the tribe uses: food for meals, and whatever its buildings and trainees cost.
+	bool bUsed[FSettlementNeeds::Num] = {};
+	bUsed[(int32)EResourceType::Food] = Config.MealFoodPerFollower > 0.f;
+	TArray<FName> Ids = Config.BuildOrder;
+	Ids.Add(Config.HousingId);
+	if (Config.BuildingsPerTower > 0) Ids.Add(Config.TowerId);
+	for (const FName& Id : Ids)
+		if (const FBuildingRow* Row = UShamanConstructionSubsystem::FindBuildingRow(this, Id))
+			for (int32 I = 0; I < FSettlementNeeds::Num; ++I)
+				bUsed[I] |= Row->Cost.Get((EResourceType)I) > 0 || (!Row->TrainsUnitId.IsNone() && Row->TrainCost.Get((EResourceType)I) > 0);
+
+	const TArray<FVector> Hostile = GetHostileBuildings(TribeId);
+	int32 Near[FSettlementNeeds::Num] = {};
+	AResourceNode* Beyond[FSettlementNeeds::Num] = {};
+	float BeyondD[FSettlementNeeds::Num];
+	for (float& D : BeyondD) D = TNumericLimits<float>::Max();
+	for (TActorIterator<AResourceNode> It(GetWorld()); It; ++It)
+	{
+		AResourceNode* N = *It;
+		const int32 Type = (int32)N->GetResourceType();
+		if (!bUsed[Type] || N->IsPendingKillPending() || N->IsDepleted() || N->IsSubmerged() || IsAvoided(S, N)) continue;
+		const FVector Where = N->GetActorLocation();
+		float D = TNumericLimits<float>::Max();
+		for (const FVector& P : DropOffs) D = FMath::Min(D, FShamanSpace::HorizontalDistance(this, P, Where));
+		if (D > Config.OutpostDistance && (D >= BeyondD[Type] || FShamanSpace::HorizontalDistance(this, Anchor, Where) > Config.ExploreRadius)) continue;
+		if (Hostile.ContainsByPredicate([&](const FVector& B) { return FShamanSpace::HorizontalDistance(this, B, Where) < Config.AvoidHostileRadius; })) continue;
+		if (D <= Config.OutpostDistance) Near[Type] += N->Remaining;
+		else { BeyondD[Type] = D; Beyond[Type] = N; }
+	}
+	int32 Best = INDEX_NONE;
+	for (int32 I = 0; I < FSettlementNeeds::Num; ++I)
+		if (Beyond[I] && Near[I] < Config.OutpostBelow && (Best == INDEX_NONE || Near[I] < Near[Best])) Best = I;
+	return Best == INDEX_NONE ? nullptr : Beyond[Best];
+}
+
+bool UShamanSettlementAISubsystem::WalkTo(const FVector& From, const FVector& To, TArray<FVector>& Out) const
+{
+	constexpr double Step = 150.0;
+	const UShamanTerrainSubsystem* Terrain = UShamanTerrainSubsystem::Get(this);
+	FShamanSurfacePath Path;
+	if (Terrain && Terrain->IsPlanetActive()) Path = FShamanSurfaceNavigation::Get().FindPath(*Terrain, From, To);
+	else { Path.bValid = true; Path.Points.Add(To); }
+	FVector Last = From;
+	for (const FVector& P : Path.Points)
+	{
+		const int32 N = FMath::Max(1, FMath::CeilToInt32(FVector::Dist(Last, P) / Step));
+		for (int32 I = 1; I <= N; ++I) Out.Add(FMath::Lerp(Last, P, (double)I / N));
+		Last = P;
+	}
+	return Path.bValid && !Path.bPartial;
+}
+
+bool UShamanSettlementAISubsystem::ClosesPassage(const FBuildingFootprint& Footprint, const FSettlementAIConfig& Config) const
+{
+	const UShamanTerrainSubsystem* Terrain = UShamanTerrainSubsystem::Get(this);
+	if (!Terrain || !Terrain->IsPlanetActive()) return false;
+	// Round the building, in the middle of the street it keeps: other buildings are never that close.
+	constexpr int32 Points = 24;
+	const float R = Footprint.GetReach() + Config.StreetWidth * 0.5f;
+	TArray<bool> Open;
+	for (int32 I = 0; I < Points; ++I)
+	{
+		const float A = 2.f * PI * I / Points;
+		const FTerrainSample T = Terrain->QueryTerrain(FShamanSpace::OffsetAlongGround(this, Footprint.Centre, FVector2D(FMath::Cos(A), FMath::Sin(A)) * R));
+		Open.Add(T.bValid && T.bWalkable && T.WaterDepth <= 0.f);
+	}
+	return FSettlementRules::ClosesPassage(Open);
 }
 
 bool UShamanSettlementAISubsystem::FitsIn(const FBuildingFootprint& Footprint, const FSettlementAIConfig& Config) const
@@ -271,40 +368,174 @@ bool UShamanSettlementAISubsystem::FitsIn(const FBuildingFootprint& Footprint, c
 	return true;
 }
 
-bool UShamanSettlementAISubsystem::FindSpot(int32 TribeId, FName BuildingId, const FSettlement& S, const FSettlementAIConfig& Config,
-	FVector& OutSpot, float& OutYaw) const
+bool UShamanSettlementAISubsystem::FindSpotAround(int32 TribeId, FName BuildingId, const FVector& Around, float FirstRing, float LastRing, const FSettlement& S,
+	const FSettlementAIConfig& Config, FVector& OutSpot, float& OutYaw, TFunctionRef<bool(const FVector&)> Allowed) const
 {
+	using namespace ShamanSettlementAI;
 	const UShamanConstructionSubsystem* Construction = UShamanConstructionSubsystem::Get(this);
 	const FBuildingRow* Row = UShamanConstructionSubsystem::FindBuildingRow(this, BuildingId);
-	const UTribeSubsystem* Tribes = GetWorld()->GetSubsystem<UTribeSubsystem>();
 	FVector Anchor;
-	if (!Row || !Tribes->GetSettlementAnchor(TribeId, Anchor)) return false;
+	if (!Row || !GetWorld()->GetSubsystem<UTribeSubsystem>()->GetSettlementAnchor(TribeId, Anchor)) return false;
+	const float KeepClear = Row->GetFootprintRadius() + NodeClearance;
 	TArray<FVector> Nodes;
 	for (TActorIterator<AResourceNode> It(GetWorld()); It; ++It)
-		if (!It->IsPendingKillPending()) Nodes.Add(It->GetActorLocation());
+		if (!It->IsPendingKillPending() && FShamanSpace::HorizontalDistance(this, Around, It->GetActorLocation()) <= LastRing + KeepClear) Nodes.Add(It->GetActorLocation());
+	const TArray<FVector> Hostile = GetHostileBuildings(TribeId);
 
-	const float Footprint = Row->GetFootprintRadius();
-	const float KeepClear = Footprint + ShamanSettlementAI::NodeClearance;
-	constexpr int32 Spokes = 12;
+	bool bFound = false; // a place with trees on it, so far
+	float FoundRing = 0.f;
 	int32 Ring = 0;
-	for (float R = Footprint + 300.f; R <= Config.PlacementRadius; R += 250.f, ++Ring) // rings outwards: a compact settlement
+	int32 Tried = 0, Refused[(int32)EPlacementResult::SpoiledGround + 1] = {}, Crowded = 0, Closing = 0;
+	for (float R = FirstRing; R <= LastRing; R += RingStep, ++Ring) // rings outwards: a compact settlement
+	{
+		if (bFound && R > FoundRing + ClearSpotWorth) break;
+		const int32 Spokes = R <= 0.f ? 1 : FMath::Max(12, FMath::CeilToInt(2.f * PI * R / SpotSpacing));
 		for (int32 K = 0; K < Spokes; ++K)
 		{
 			const float A = 2.f * PI * (K + (Ring % 2) * 0.5f) / Spokes;
-			const FVector Spot = FShamanSpace::OffsetAlongGround(this, Anchor, FVector2D(FMath::Cos(A), FMath::Sin(A)) * R);
+			const FVector Spot = FShamanSpace::OffsetAlongGround(this, Around, FVector2D(FMath::Cos(A), FMath::Sin(A)) * R);
 			auto TooClose = [&](const TArray<FVector>& Points, float Limit)
 			{
 				return Points.ContainsByPredicate([&](const FVector& P) { return FShamanSpace::HorizontalDistance(this, P, Spot) < Limit; });
 			};
-			if (TooClose(S.BadSpots, ShamanSettlementAI::BadSpotRadius) || TooClose(Nodes, KeepClear)) continue;
+			if (!Construction->IsInBuildZone(TribeId, Spot) || !Allowed(Spot)) continue;
+			if (TooClose(S.BadSpots, BadSpotRadius) || TooClose(Hostile, Config.HostileBuildDistance)) continue;
+			const bool bClear = !TooClose(Nodes, KeepClear);
+			if (!bClear && bFound) continue;
+			++Tried;
 			const float Yaw = FShamanSpace::HorizontalDirection(this, Spot, Anchor).Rotation().Yaw;
 			const FPlacementCheck Check = Construction->CheckPlacement(TribeId, BuildingId, Spot, Yaw);
-			if (!Check.IsOk() || !FitsIn(Construction->GetFootprintAt(*Row, Check.Ground, Yaw), Config)) continue;
+			if (!Check.IsOk()) { ++Refused[(int32)Check.Result]; continue; }
+			const FBuildingFootprint Footprint = Construction->GetFootprintAt(*Row, Check.Ground, Yaw);
+			if (!FitsIn(Footprint, Config)) { ++Crowded; continue; }
+			if (ClosesPassage(Footprint, Config)) { ++Closing; continue; }
 			OutSpot = Check.Ground;
 			OutYaw = Yaw;
-			return true;
+			if (bClear) return true;
+			bFound = true;
+			FoundRing = R;
 		}
-	return false;
+	}
+	if (!bFound)
+	{
+		FString Why;
+		for (int32 I = 0; I < UE_ARRAY_COUNT(Refused); ++I) if (Refused[I] > 0) Why += FString::Printf(TEXT(", %d %s"), Refused[I], FConstructionRules::PlacementName((EPlacementResult)I));
+		UE_LOG(LogShaman, Log, TEXT("[Settlement] tribe %d: no place for a %s within %.0f m. Of %d tried: %d no street or uneven, %d would close a passage%s."),
+			TribeId, *BuildingId.ToString(), LastRing / 100.f, Tried, Crowded, Closing, *Why);
+	}
+	return bFound;
+}
+
+bool UShamanSettlementAISubsystem::FindSpot(int32 TribeId, FName BuildingId, const AResourceNode* Outpost, FSettlement& S, const FSettlementAIConfig& Config,
+	FVector& OutSpot, float& OutYaw) const
+{
+	using namespace ShamanSettlementAI;
+	const UTribeSubsystem* Tribes = GetWorld()->GetSubsystem<UTribeSubsystem>();
+	const UShamanConstructionSubsystem* Construction = UShamanConstructionSubsystem::Get(this);
+	const FBuildingRow* Row = UShamanConstructionSubsystem::FindBuildingRow(this, BuildingId);
+	FVector Anchor;
+	if (!Row || !Tribes->GetSettlementAnchor(TribeId, Anchor)) return false;
+
+	if (Outpost)
+	{
+		// On the way the Braves will walk, as near to it as the build zone goes. A long way takes several, one after another.
+		const FVector Goal = Outpost->GetActorLocation();
+		TArray<FVector> Way;
+		if (!WalkTo(Anchor, Goal, Way))
+		{
+			S.Avoid.Add({ const_cast<AResourceNode*>(Outpost), Clock + Config.RetrySeconds * 5.f });
+			return false;
+		}
+		float Now = TNumericLimits<float>::Max();
+		for (const FVector& P : GetDropOffs(TribeId)) Now = FMath::Min(Now, FShamanSpace::HorizontalDistance(this, P, Goal));
+		auto Nearer = [&](const FVector& P) { return FShamanSpace::HorizontalDistance(this, P, Goal) <= Now - OutpostGain; };
+		int32 Tries = 0;
+		for (int32 I = Way.Num() - 1; I >= 0 && Tries < 3; --I)
+		{
+			if (!Construction->IsInBuildZone(TribeId, Way[I]) || !Nearer(Way[I])) continue;
+			if (FindSpotAround(TribeId, BuildingId, Way[I], 0.f, 800.f, S, Config, OutSpot, OutYaw, Nearer)) return true;
+			++Tries;
+			I -= 4;
+		}
+		return false;
+	}
+	if (BuildingId == Config.TowerId)
+	{
+		// Where the nearest other tribe would come in: the first place on the way there that is outside the village.
+		FVector Threat;
+		float Best = TNumericLimits<float>::Max();
+		for (int32 Id = 0; Id < Tribes->GetNumTribes(); ++Id)
+		{
+			FVector Other;
+			if (Id == TribeId || Tribes->IsTribeEliminated(Id) || !Tribes->GetSettlementAnchor(Id, Other)) continue;
+			const float D = FShamanSpace::HorizontalDistance(this, Anchor, Other);
+			if (D < Best) { Best = D; Threat = Other; }
+		}
+		TArray<FVector> Way, Towers, Others;
+		for (const ABuildingActor* B : Tribes->GetBuildings(TribeId))
+			if (B && !B->IsPendingKillPending()) (B->BuildingId == Config.TowerId ? Towers : Others).Add(B->GetActorLocation());
+		if (Best < TNumericLimits<float>::Max()) WalkTo(Anchor, Threat, Way);
+		FVector Gate = Anchor;
+		for (const FVector& P : Way)
+		{
+			if (!Construction->IsInBuildZone(TribeId, P)) break;
+			Gate = P;
+			if (!Others.ContainsByPredicate([&](const FVector& B) { return FShamanSpace::HorizontalDistance(this, B, P) < VillageEdge; })) break;
+		}
+		if (FindSpotAround(TribeId, BuildingId, Gate, 0.f, 2500.f, S, Config, OutSpot, OutYaw, [&](const FVector& P)
+			{ return !Towers.ContainsByPredicate([&](const FVector& T) { return FShamanSpace::HorizontalDistance(this, T, P) < Config.TowerSpacing; }); })) return true;
+		return false;
+	}
+	// Far from water few are born: once the build order's houses stand, new ones move towards it, as far as the build zone goes.
+	// Where water is so far that hardly anybody would be born, the first houses do too.
+	int32 Houses = 0;
+	for (const FName& Id : Config.BuildOrder) if (Id == Config.HousingId) --Houses;
+	for (const ABuildingActor* B : Tribes->GetBuildings(TribeId)) if (B && !B->IsPendingKillPending() && B->BuildingId == Config.HousingId) ++Houses;
+	FVector Water;
+	if (BuildingId == Config.HousingId && Config.WaterSearchRadius > 0.f)
+	{
+		const float D = UShamanPopulationSubsystem::FindWaterDistance(this, Anchor, Config.WaterSearchRadius, &Water);
+		const FPopulationConfig& Births = UShamanGameData::Get(this)->Population;
+		const float Dry = Houses >= 0 ? Births.NearWaterDistance : (Births.NearWaterDistance + Births.FarWaterDistance) * 0.5f;
+		if (D > Dry && D < Config.WaterSearchRadius)
+		{
+			TArray<FVector> Way;
+			WalkTo(Anchor, Water, Way);
+			FVector End = Anchor;
+			for (const FVector& P : Way) if (Construction->IsInBuildZone(TribeId, P)) End = P;
+			if (FindSpotAround(TribeId, BuildingId, End, 0.f, 1500.f, S, Config, OutSpot, OutYaw, [](const FVector&) { return true; })) return true;
+		}
+	}
+	return FindSpotAround(TribeId, BuildingId, Anchor, Row->GetFootprintRadius() + 300.f, Config.PlacementRadius, S, Config, OutSpot, OutYaw, [](const FVector&) { return true; });
+}
+
+void UShamanSettlementAISubsystem::ManTowers(int32 TribeId, TArray<FString>& Plan) const
+{
+	const UTribeSubsystem* Tribes = GetWorld()->GetSubsystem<UTribeSubsystem>();
+	const TArray<AShamanUnitBase*> Followers = Tribes->GetFollowers(TribeId);
+	int32 Manned = 0, Towers = 0;
+	for (ABuildingActor* B : Tribes->GetBuildings(TribeId))
+	{
+		if (!B || B->IsPendingKillPending() || !B->IsGuardTower()) continue;
+		++Towers;
+		if (B->GetTowerOccupant() || Followers.ContainsByPredicate([B](const AShamanUnitBase* U)
+			{ return U && U->IsAlive() && U->GetOrder() == EFollowerOrder::ManTower && U->GetOrderTarget() == B; })) { ++Manned; continue; }
+		if (B->IsBurning()) continue;
+		AShamanUnitBase* Best = nullptr;
+		float BestD = TNumericLimits<float>::Max();
+		for (AShamanUnitBase* U : Followers)
+		{
+			// Only those who throw farther from up there, and only the ones a raid could take: at home, with nothing to do.
+			if (!U || !U->IsAlive() || !U->HasRangedAttack() || U->GetOrder() != EFollowerOrder::GuardHome || U->IsPanicking() || U->IsListening()
+				|| U->IsInsideBuilding() || (U->TribeMember && U->TribeMember->HasTask())) continue;
+			const float D = FShamanSpace::HorizontalDistance(this, U->GetActorLocation(), B->GetActorLocation());
+			if (D < BestD) { BestD = D; Best = U; }
+		}
+		if (!Best) continue;
+		Best->SetTowerOrder(B);
+		++Manned;
+	}
+	if (Towers > 0) Plan.Add(FString::Printf(TEXT("%d of %d tower(s) manned"), Manned, Towers));
 }
 
 // ---- Orders -------------------------------------------------------------------------------------------------------------
@@ -322,6 +553,18 @@ void UShamanSettlementAISubsystem::NoteOrder(FSettlement& S, const UTribeMemberC
 	O.Target = Target;
 	O.Member = const_cast<UTribeMemberComponent*>(Member);
 	if (O.TaskId != INDEX_NONE) S.Orders.Add(O);
+}
+
+bool UShamanSettlementAISubsystem::CanGetTo(int32 TribeId, const AResourceNode* Node) const
+{
+	const UShamanTerrainSubsystem* Terrain = UShamanTerrainSubsystem::Get(this);
+	FVector Anchor;
+	if (!Terrain || !Terrain->IsPlanetActive() || !GetWorld()->GetSubsystem<UTribeSubsystem>()->GetSettlementAnchor(TribeId, Anchor)) return true;
+	const FShamanSurfacePath Path = FShamanSurfaceNavigation::Get().FindPath(*Terrain, Anchor, Node->GetActorLocation());
+	if (!Path.bPartial || Path.Points.Num() == 0) return true;
+	// As near as the task has to get (FUnitTaskExecutor::IssueMove): a tree at the waterline is felled from the shore.
+	const float Near = (UShamanGameData::Get(this)->TaskExecution.ActorArrivalRadius + Node->GetSimpleCollisionRadius()) * 0.75f;
+	return FShamanSpace::HorizontalDistance(this, Path.Points.Last(), Node->GetActorLocation()) <= Near;
 }
 
 bool UShamanSettlementAISubsystem::OrderGather(FSettlement& S, FWorker& Worker, AResourceNode* Node)
@@ -480,7 +723,10 @@ void UShamanSettlementAISubsystem::Decide(int32 TribeId, FSettlement& S, const F
 	int32 HousingSpots = 0, Residents = 0;
 	for (const ABuildingActor* B : Tribes->GetBuildings(TribeId)) if (B && !B->IsPendingKillPending() && B->IsHouse()) HousingSpots += B->GetPopulationCapacity();
 	for (const FWorker& W : Workers) if (W.bResident) ++Residents;
-	const int32 ResidentsWanted = FSettlementRules::ResidentsWanted(Config, NumWorkers, HousingSpots);
+	const bool bFull = FSettlementRules::IsFull(Config, Tribes->GetFollowerCount(TribeId)); // no more births: nobody stays in the houses
+	const int32 ResidentsWanted = bFull ? 0 : FSettlementRules::ResidentsWanted(Config, NumWorkers, HousingSpots);
+	if (bFull)
+		for (FWorker& W : Workers) if (W.bResident && CallFromHome(S, W)) --Residents;
 	for (const bool bTakeGatherers : { false, true })
 		for (FWorker& W : Workers)
 			if (Residents < ResidentsWanted && (bTakeGatherers ? W.bGathering && !W.Member->IsCarrying() : W.bFree) && SendHome(TribeId, S, W)) ++Residents;
@@ -535,26 +781,25 @@ void UShamanSettlementAISubsystem::Decide(int32 TribeId, FSettlement& S, const F
 				break;
 			}
 
-	// 3. Training: one spare Brave at a time.
+	// 3. Training: one spare Brave per training building.
 	TArray<ABuildingActor*> Huts;
 	Training->GetTrainingBuildings(TribeId, Huts);
-	bool bTraineeOut = false;
+	TMap<FName, int32> Army; // and those on their way to join it
+	for (const AShamanUnitBase* U : Tribes->GetFollowers(TribeId)) ++Army.FindOrAdd(U->UnitId);
 	for (const FWorker& W : Workers)
 		if (W.bTraining)
 		{
-			bTraineeOut = true;
-			const ABuildingActor* Hut = Cast<ABuildingActor>(W.Target);
+			ABuildingActor* Hut = Cast<ABuildingActor>(W.Target);
+			if (Hut) { Huts.Remove(Hut); ++Army.FindOrAdd(Hut->GetTrainsUnitId()); }
 			if (Hut && !W.Unit->IsInsideBuilding()) AddDemand(Hut->GetRow().TrainCost); // it pays at the door
 			Plan.Add(FString::Printf(TEXT("training a %s"), Hut ? *Hut->GetTrainsUnitId().ToString() : TEXT("Brave")));
 		}
-	if (!bTraineeOut && NumWorkers > FSettlementRules::WorkersKept(Config, Tribes->GetFollowerCount(TribeId)))
+	if (Huts.Num() > 0 && NumWorkers > FSettlementRules::WorkersKept(Config, Tribes->GetFollowerCount(TribeId)))
 	{
 		TArray<FName> Trainable;
 		for (int32 I = Huts.Num() - 1; I >= 0; --I)
 			if (Huts[I]->IsBurning() || IsAvoided(S, Huts[I]) || !CanObtain(Huts[I]->GetRow().TrainCost)) Huts.RemoveAt(I);
 		for (const ABuildingActor* H : Huts) Trainable.AddUnique(H->GetTrainsUnitId());
-		TMap<FName, int32> Army;
-		for (const AShamanUnitBase* U : Tribes->GetFollowers(TribeId)) ++Army.FindOrAdd(U->UnitId);
 		const FName UnitId = FSettlementRules::PickTrainee(Config, Trainable, Army);
 		ABuildingActor* const* Hut = UnitId.IsNone() ? nullptr : Huts.FindByPredicate([UnitId](const ABuildingActor* H) { return H->GetTrainsUnitId() == UnitId; });
 		if (Hut)
@@ -576,26 +821,41 @@ void UShamanSettlementAISubsystem::Decide(int32 TribeId, FSettlement& S, const F
 		}
 	}
 
+	ManTowers(TribeId, Plan);
+
 	// 4. The next building, placed once the stockpile holds all of it (so its builders never stand around).
 	if (!Site)
 	{
 		TMap<FName, int32> Have;
-		for (const ABuildingActor* B : Tribes->GetBuildings(TribeId)) if (B && !B->IsPendingKillPending()) ++Have.FindOrAdd(B->BuildingId);
+		for (const ABuildingActor* B : Tribes->GetBuildings(TribeId)) if (B && !B->IsPendingKillPending() && !B->GetRow().bIsReincarnationSite) ++Have.FindOrAdd(B->BuildingId);
+		AResourceNode* Beyond = Config.bKeepGrowing ? FindOutpostTarget(TribeId, S, Config) : nullptr;
+		FSettlementGrowth Growth;
+		Growth.bWantsOutpost = Beyond != nullptr;
+		for (const AShamanUnitBase* U : Tribes->GetFollowers(TribeId)) 
+			if (U && U->IsAlive() && U->GetRow().Role != EUnitRole::Brave) { ++Growth.Trained; Growth.Throwers += U->HasRangedAttack() ? 1 : 0; }
+		for (const FName& Id : Config.BuildOrder)
+			if (const FBuildingRow* R = UShamanConstructionSubsystem::FindBuildingRow(this, Id)) if (!R->TrainsUnitId.IsNone()) Growth.Trainers.Add(R->TrainsUnitId, Id);
+		TArray<FName> Cramped;
+		for (auto It = S.NoRoom.CreateIterator(); It; ++It) { if (Clock >= It.Value()) It.RemoveCurrent(); else Cramped.Add(It.Key()); }
+		for (const FName& Id : Cramped) Plan.Add(FString::Printf(TEXT("no room for %s"), *Id.ToString()));
 		const FName Next = FSettlementRules::NextBuilding(Config, Have, Tribes->GetFollowerCount(TribeId), Tribes->GetPopulationCapacity(TribeId), [&](FName Id)
 		{
 			const FBuildingRow* Row = UShamanConstructionSubsystem::FindBuildingRow(this, Id);
-			return Row && Row->bPlayerBuildable && CanObtain(Row->Cost) && (Row->TrainsUnitId.IsNone() || CanObtain(Row->TrainCost));
-		}, HousingSpots - NumWorkers <= Config.OpenSpotMargin);
+			return Row && Row->bPlayerBuildable && !Cramped.Contains(Id) && CanObtain(Row->Cost) && (Row->TrainsUnitId.IsNone() || CanObtain(Row->TrainCost));
+		}, HousingSpots - NumWorkers <= Config.OpenSpotMargin, Growth);
+		// A campfire can be the heart of the village or an outpost: an outpost only once the build order has its own.
+		int32 Planned = 0;
+		for (const FName& Id : Config.BuildOrder) if (Id == Next) ++Planned;
+		const AResourceNode* Outpost = Next == Config.OutpostId && Have.FindRef(Next) >= Planned ? Beyond : nullptr;
 		const FBuildingRow* Row = UShamanConstructionSubsystem::FindBuildingRow(this, Next);
-		if (Row && Clock < S.NextPlacement) Plan.Add(FString::Printf(TEXT("no room for %s"), *Next.ToString()));
-		else if (Row)
+		if (Row)
 		{
 			const bool bPay = CanPayOnTop(Row->Cost);
 			AddDemand(Row->Cost);
 			FVector Spot;
 			float Yaw = 0.f;
 			if (!bPay) Plan.Add(FString::Printf(TEXT("saving for %s"), *Next.ToString()));
-			else if (FindSpot(TribeId, Next, S, Config, Spot, Yaw))
+			else if (FindSpot(TribeId, Next, Outpost, S, Config, Spot, Yaw))
 			{
 				FPlacementCheck Check;
 				if (ABuildingActor* NewSite = Construction->PlaceSite(TribeId, Next, Spot, Yaw, Check))
@@ -607,7 +867,7 @@ void UShamanSettlementAISubsystem::Decide(int32 TribeId, FSettlement& S, const F
 			}
 			else
 			{
-				S.NextPlacement = Clock + Config.RetrySeconds;
+				S.NoRoom.Add(Next, Clock + Config.RetrySeconds);
 				UE_LOG(LogShaman, Log, TEXT("[Settlement] tribe %d found no room for a %s."), TribeId, *Next.ToString());
 			}
 		}
@@ -636,15 +896,25 @@ void UShamanSettlementAISubsystem::Decide(int32 TribeId, FSettlement& S, const F
 	if (Residents > ResidentsWanted && !Workers.ContainsByPredicate([](const FWorker& W) { return W.bFree; }) && FSettlementRules::PickResource(Goals, Short))
 		for (FWorker& W : Workers)
 			if (W.bResident && CallFromHome(S, W)) { --Residents; break; }
+	TSet<const AResourceNode*> Known; // there is a way to these
 	for (FWorker& W : Workers)
 	{
 		EResourceType Type;
 		if (W.bFree && FSettlementRules::PickResource(Needs, Type))
 		{
-			AResourceNode* const* Node = Nodes.FindByPredicate([&](const AResourceNode* N) { return N->GetResourceType() == Type && N->HasFreeSlotFor(W.Member); });
-			if (Node && OrderGather(S, W, *Node)) ++Needs.Gatherers[(int32)Type];
+			AResourceNode* Node = nullptr;
+			while (AResourceNode* const* Next = Nodes.FindByPredicate([&](const AResourceNode* N) { return N->GetResourceType() == Type && N->HasFreeSlotFor(W.Member); }))
+			{
+				Node = *Next;
+				if (Known.Contains(Node) || CanGetTo(TribeId, Node)) { Known.Add(Node); break; }
+				// Behind a cliff, perhaps one the tribe made itself when it levelled a site. As good as gone: others, or an outpost.
+				S.Avoid.Add({ Node, Clock + Config.RetrySeconds * 5.f });
+				Nodes.Remove(Node);
+				Node = nullptr;
+			}
+			if (Node && OrderGather(S, W, Node)) ++Needs.Gatherers[(int32)Type];
 		}
-		if (W.bFree && SendHome(TribeId, S, W)) ++Residents; // nothing to do: home, if there is room
+		if (W.bFree && !bFull && SendHome(TribeId, S, W)) ++Residents; // nothing to do: home, if there is room
 		if (W.bGathering) ++Gathering;
 	}
 	Plan.Add(FString::Printf(TEXT("%d of %d Brave(s) gathering, %d at home"), Gathering, NumWorkers, Residents));

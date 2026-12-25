@@ -102,8 +102,10 @@ protected:
 	uint32 HashHeights(int32 Samples) const;
 	void DrawPlanetDebug() const;
 	void FilmVillageShot(int32 Shot, int32 Shots);
+	void AimFilmCamera();
 
-	FTimerHandle FilmTimer;
+	TWeakObjectPtr<AActor> FilmEye;
+	FTimerHandle FilmTimer, FilmShutter;
 	double FilmClock = 0.0;
 	uint64 FilmFrame = 0;
 	int32 FilmShot = 0;

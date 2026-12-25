@@ -334,14 +334,19 @@ void AShamanUnitAIController::SqueezePast(AShamanUnitBase* U)
 	if (!bHasSurfaceGoal || U->GetVelocity().SizeSquared() > FMath::Square(60.f)) { LastFreeTime = Now; return; }
 	if (Now - LastFreeTime < 0.5) return;
 	LastFreeTime = Now;
+	bool bCrowd = false;
 	const UTribeSubsystem* Tribes = GetWorld()->GetSubsystem<UTribeSubsystem>();
-	if (!Tribes || U->GetTribeId() < 0) return;
-	for (AShamanUnitBase* Other : Tribes->GetFollowers(U->GetTribeId()))
-	{
-		if (!IsValid(Other) || Other == U || !Other->IsAlive() || Other->IsInsideBuilding() || Squeezing.Contains(Other) || !Touches(Other, 20.f)) continue;
-		PassThrough(U, Other, true);
-		Squeezing.Add(Other);
-	}
+	if (Tribes && U->GetTribeId() >= 0)
+		for (AShamanUnitBase* Other : Tribes->GetFollowers(U->GetTribeId()))
+		{
+			if (!IsValid(Other) || Other == U || !Other->IsAlive() || Other->IsInsideBuilding() || Squeezing.Contains(Other) || !Touches(Other, 20.f)) continue;
+			PassThrough(U, Other, true);
+			Squeezing.Add(Other);
+			bCrowd = true;
+		}
+	// Nobody in the way, and still no headway: pushed off its way, below a cliff perhaps. Another way, from here.
+	const UShamanTerrainSubsystem* Terrain = UShamanTerrainSubsystem::Get(this);
+	if (!bCrowd && Terrain && LastMoveGoal.X != FLT_MAX && Now - SurfacePathTime >= 1.5) FindSurfacePath(*Terrain, LastMoveGoal, SurfaceAcceptance);
 }
 
 void AShamanUnitAIController::SteerOnSurface(AShamanUnitBase* U)
@@ -349,7 +354,19 @@ void AShamanUnitAIController::SteerOnSurface(AShamanUnitBase* U)
 	if (bHasSurfaceGoal || Squeezing.Num() > 0) SqueezePast(U);
 	if (!bHasSurfaceGoal) { LastFreeTime = GetWorld()->GetTimeSeconds(); return; }
 	const FVector Here = U->GetActorLocation();
-	while (SurfaceIndex < SurfacePath.Num() - 1 && FShamanSpace::HorizontalDistance(this, Here, SurfacePath[SurfaceIndex]) <= 50.f) ++SurfaceIndex;
+	// Near a corner of its way it turns, but it cuts the corner only where the ground allows it: beside a ramp or a cliff
+	// it would step over the edge, slide down and start all over again.
+	const UShamanTerrainSubsystem* Terrain = UShamanTerrainSubsystem::Get(this);
+	auto CanTurn = [&]()
+	{
+		const FVector& Corner = SurfacePath[SurfaceIndex];
+		const float Left = FShamanSpace::HorizontalDistance(this, Here, Corner);
+		if (Left > 50.f) return false;
+		if (Left <= 25.f || !Terrain || !Terrain->IsPlanetActive()) return true;
+		if (SurfaceIndex > 0 && FVector::DotProduct(Here - Corner, Corner - SurfacePath[SurfaceIndex - 1]) > 0.0) return true; // past it already
+		return FShamanSurfaceNavigation::IsGroundClear(*Terrain, Here, SurfacePath[SurfaceIndex + 1]);
+	};
+	while (SurfaceIndex < SurfacePath.Num() - 1 && CanTurn()) ++SurfaceIndex;
 	if (!SurfacePath.IsValidIndex(SurfaceIndex) || FShamanSpace::HorizontalDistance(this, Here, SurfacePath.Last()) <= SurfaceAcceptance)
 	{
 		bHasSurfaceGoal = false;
@@ -597,7 +614,10 @@ void AShamanUnitAIController::FollowOrders(AShamanUnitBase* U)
 		ABuildingActor* Post = Cast<ABuildingActor>(U->GetOrderTarget());
 		if (!IsValid(Post) || !Post->IsGuardTower() || Post->GetTribeId() != U->GetTribeId() || (Post->GetTowerOccupant() && Post->GetTowerOccupant()->IsShaman()))
 		{
-			U->SetOrder(EFollowerOrder::HoldPosition, Here); // gone, or the Shaman took it
+			// Gone, or the Shaman took it. The player's wait there for orders; a computer tribe's go home.
+			const UTribeSubsystem* Tribes = GetWorld()->GetSubsystem<UTribeSubsystem>();
+			const FTribeDefinition* Def = Tribes ? Tribes->GetDefinition(U->GetTribeId()) : nullptr;
+			U->SetOrder(Def && !Def->bPlayerControlled ? Def->DefaultFollowerOrder : EFollowerOrder::HoldPosition, Here);
 			return;
 		}
 		if (U->IsAtTower(Post)) { StopMovement(); LastMoveGoal = FVector(FLT_MAX); U->EnterTower(Post); return; } // on fire: waits here

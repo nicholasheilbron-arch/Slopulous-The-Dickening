@@ -52,12 +52,40 @@ struct SHAMAN_API FSettlementAIConfig
 
 	/** Seconds between decisions. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlement", meta=(ClampMin="0.1")) float DecisionSeconds = 2.f;
-	/** Braves gather within this distance of the settlement (nearest node first)... */
+	/** Braves gather within this distance of the settlement, or OutpostDistance of any place they can bring it to (nearest node first)... */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlement", meta=(ClampMin="0")) float GatherRadius = 6000.f;
 	/** ...but never this close to another tribe's building. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlement", meta=(ClampMin="0")) float AvoidHostileRadius = 3500.f;
-	/** Farthest a new building is placed from the settlement centre (it must also be in the build zone). */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlement", meta=(ClampMin="0")) float PlacementRadius = 2500.f;
+	/** Farthest a new building is placed from the settlement centre (it must also be in the build zone). Outposts may go farther. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlement", meta=(ClampMin="0")) float PlacementRadius = 6000.f;
+	/** Nothing is built this close to another tribe's building. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlement", meta=(ClampMin="0")) float HostileBuildDistance = 3500.f;
+
+	/** Once BuildOrder stands the tribe goes on: houses, training buildings, towers, outposts (below). Off = a level's fixed
+	 *  plan: BuildOrder is all there will ever be, and only what is lost of it is built again. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlement|Growth") bool bKeepGrowing = true;
+	/** Most buildings, the Reincarnation Circle not counted. 0 = no limit. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlement|Growth", meta=(ClampMin="0")) int32 MaxBuildings = 0;
+	/** With this many followers nobody lives in the houses any more, so nobody is born. 0 = no limit. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlement|Growth", meta=(ClampMin="0")) int32 MaxFollowers = 0;
+	/** Houses beyond BuildOrder are built towards water up to this far from the centre, if the centre isn't near any (births need it);
+	 *  the first ones too where it is very far. 0 = no matter. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlement|Growth", meta=(ClampMin="0")) float WaterSearchRadius = 10000.f;
+	/** One more training building than BuildOrder has for every this many trained units beyond the first so many. 0 = never. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlement|Growth", meta=(ClampMin="0")) int32 TrainedPerTrainingBuilding = 8;
+	/** Guard towers: one for every BuildingsPerTower other buildings (0 = none), where the nearest enemy's way enters the village.
+	 *  Never more than the tribe has units that throw farther from one. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlement|Growth") FName TowerId = TEXT("GuardTower");
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlement|Growth", meta=(ClampMin="0")) int32 BuildingsPerTower = 6;
+	/** Towers are at least this far apart. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlement|Growth", meta=(ClampMin="0")) float TowerSpacing = 900.f;
+	/** Outpost: a place to bring resources to. One is built towards the nearest wood, food, stone or ore beyond once less than
+	 *  OutpostBelow of it is left within OutpostDistance of every such place. None = the tribe never builds outwards. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlement|Growth") FName OutpostId = TEXT("Campfire");
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlement|Growth", meta=(ClampMin="0")) float OutpostDistance = 3500.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlement|Growth", meta=(ClampMin="0")) int32 OutpostBelow = 10;
+	/** How far from the settlement centre it looks for resources to build towards. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlement|Growth", meta=(ClampMin="0")) float ExploreRadius = 12000.f;
 
 	/** Clear ground kept round every building, so that people get through the village (at least the BuildingSpacing everyone keeps). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlement", meta=(ClampMin="0")) float StreetWidth = 250.f;
@@ -83,12 +111,30 @@ struct SHAMAN_API FSettlementNeeds
 	bool bReachable[Num] = {}; // a usable node exists
 };
 
+/** What decides how a settlement goes on after its build order. */
+struct SHAMAN_API FSettlementGrowth
+{
+	int32 Trained = 0;           // followers that are not Braves
+	int32 Throwers = 0;          // ...of those, the ones that throw farther from a tower
+	bool bWantsOutpost = false;
+	/** Training buildings of the build order: the unit each trains -> its id. */
+	TMap<FName, FName> Trainers;
+};
+
 /** The decisions, free of actors (Shaman.Settlement.Rules). */
 struct SHAMAN_API FSettlementRules
 {
-	/** Next building to place, or None. Have counts finished buildings and sites. CanBuild filters ids. */
+	/** Next building to place, or None. Have counts finished buildings and sites, without the circle. CanBuild filters ids. */
 	static FName NextBuilding(const FSettlementAIConfig& Config, const TMap<FName, int32>& Have, int32 Followers, int32 Capacity,
-		TFunctionRef<bool(FName)> CanBuild, bool bNeedSpots = false);
+		TFunctionRef<bool(FName)> CanBuild, bool bNeedSpots = false, const FSettlementGrowth& Growth = FSettlementGrowth());
+	/** The training building to add for an army this large, or None: the one furthest below its unit's share. */
+	static FName NextTrainingBuilding(const FSettlementAIConfig& Config, const TMap<FName, int32>& Have, const FSettlementGrowth& Growth,
+		TFunctionRef<bool(FName)> CanBuild);
+	/** The tribe has as many followers as it may. */
+	static bool IsFull(const FSettlementAIConfig& Config, int32 Followers) { return Config.MaxFollowers > 0 && Followers >= Config.MaxFollowers; }
+	/** Open: can one walk there, for points all the way round a spot. True if building on the spot could cut the ground in two:
+	 *  what is closed lies on more than one side. */
+	static bool ClosesPassage(const TArray<bool>& Open);
 	/** Braves that should live in houses. */
 	static int32 ResidentsWanted(const FSettlementAIConfig& Config, int32 Braves, int32 HousingSpots);
 	/** The unit type furthest below its share, of those the tribe can train now. Ties go to the earlier entry. */

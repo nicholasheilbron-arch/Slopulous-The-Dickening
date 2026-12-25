@@ -7,9 +7,15 @@ FSettlementAIConfig::FSettlementAIConfig()
 }
 
 FName FSettlementRules::NextBuilding(const FSettlementAIConfig& Config, const TMap<FName, int32>& Have, int32 Followers,
-	int32 Capacity, TFunctionRef<bool(FName)> CanBuild, bool bNeedSpots)
+	int32 Capacity, TFunctionRef<bool(FName)> CanBuild, bool bNeedSpots, const FSettlementGrowth& Growth)
 {
-	if (!Config.HousingId.IsNone() && Capacity - Followers <= Config.HousingMargin && CanBuild(Config.HousingId)) return Config.HousingId;
+	int32 Total = 0;
+	for (const TPair<FName, int32>& H : Have) Total += H.Value;
+	if (Config.MaxBuildings > 0 && Total >= Config.MaxBuildings) return NAME_None;
+	int32 Planned = 0; // houses of the build order
+	for (const FName& Id : Config.BuildOrder) if (Id == Config.HousingId) ++Planned;
+	const bool bHousing = !Config.HousingId.IsNone() && !IsFull(Config, Followers) && (Config.bKeepGrowing || Have.FindRef(Config.HousingId) < Planned);
+	if (bHousing && Capacity - Followers <= Config.HousingMargin && CanBuild(Config.HousingId)) return Config.HousingId;
 	TMap<FName, int32> Wanted;
 	for (const FName& Id : Config.BuildOrder)
 	{
@@ -18,8 +24,46 @@ FName FSettlementRules::NextBuilding(const FSettlementAIConfig& Config, const TM
 		++N;
 		if (Have.FindRef(Id) < N && CanBuild(Id)) return Id;
 	}
-	if (bNeedSpots && !Config.HousingId.IsNone() && CanBuild(Config.HousingId)) return Config.HousingId;
+	if (Config.bKeepGrowing)
+	{
+		if (Growth.bWantsOutpost && !Config.OutpostId.IsNone() && CanBuild(Config.OutpostId)) return Config.OutpostId;
+		const int32 Towers = Have.FindRef(Config.TowerId);
+		if (Config.BuildingsPerTower > 0 && Towers < Growth.Throwers && !Config.TowerId.IsNone() && Total - Towers >= (Towers + 1) * Config.BuildingsPerTower && CanBuild(Config.TowerId)) return Config.TowerId;
+		const FName Hut = NextTrainingBuilding(Config, Have, Growth, CanBuild);
+		if (!Hut.IsNone()) return Hut;
+	}
+	if (bNeedSpots && bHousing && CanBuild(Config.HousingId)) return Config.HousingId;
 	return NAME_None;
+}
+
+FName FSettlementRules::NextTrainingBuilding(const FSettlementAIConfig& Config, const TMap<FName, int32>& Have, const FSettlementGrowth& Growth,
+	TFunctionRef<bool(FName)> CanBuild)
+{
+	if (Config.TrainedPerTrainingBuilding <= 0) return NAME_None;
+	int32 Planned = 0, Standing = 0;
+	for (const TPair<FName, FName>& T : Growth.Trainers)
+	{
+		for (const FName& Id : Config.BuildOrder) if (Id == T.Value) ++Planned;
+		Standing += Have.FindRef(T.Value);
+	}
+	if (Standing >= Planned + FMath::Max(0, Growth.Trained / Config.TrainedPerTrainingBuilding - 1)) return NAME_None;
+	FName Best;
+	float BestScore = TNumericLimits<float>::Max();
+	for (const FSettlementTrainee& E : Config.ArmyMix)
+	{
+		const FName* Hut = Growth.Trainers.Find(E.UnitId);
+		if (E.Weight <= 0.f || !Hut || !CanBuild(*Hut)) continue;
+		const float Score = (Have.FindRef(*Hut) + 1) / E.Weight;
+		if (Score < BestScore - KINDA_SMALL_NUMBER) { BestScore = Score; Best = *Hut; }
+	}
+	return Best;
+}
+
+bool FSettlementRules::ClosesPassage(const TArray<bool>& Open)
+{
+	int32 Sides = 0; // where open ground ends, going round
+	for (int32 I = 0; I < Open.Num(); ++I) Sides += Open[I] && !Open[(I + 1) % Open.Num()] ? 1 : 0;
+	return Sides > 1;
 }
 
 int32 FSettlementRules::ResidentsWanted(const FSettlementAIConfig& Config, int32 Braves, int32 HousingSpots)

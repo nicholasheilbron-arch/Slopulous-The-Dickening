@@ -6,9 +6,11 @@
 #include "Characters/HealthComponent.h"
 #include "Characters/ShamanUnitAIController.h"
 #include "Characters/ShamanCharacterMovementComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Engine/OverlapResult.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "Navigation/ShamanSurfaceNavigation.h"
 #include "Tribes/ShamanPopulationSubsystem.h"
 #include "Tribes/ShamanRaidSubsystem.h"
 #include "Tribes/ShamanSettlementAISubsystem.h"
@@ -69,6 +71,44 @@ namespace ShamanEnemySoakPrivate
 		const FVector2D Along = Way.GetSafeNormal();
 		FString Profile;
 		for (int32 i = -1; i <= 6; ++i) Profile += FString::Printf(TEXT(" %.0f"), G.T->GetTerrainHeight(FShamanSpace::OffsetAlongGround(G.W.World, At, Along * (i * 50.f))) - G.T->GetTerrainHeight(At));
+		// The whole way from here: how long each leg is and how steep its steepest 25 uu are, up or down.
+		FString Legs;
+		if (C && C->GetNextWaypoint() != At)
+		{
+			const TArray<FVector>& Way2 = C->GetSurfacePath();
+			FVector From = At;
+			for (int32 i = FMath::Max(0, Way2.IndexOfByKey(Next)); i < Way2.Num(); ++i)
+			{
+				const float Length = FShamanSpace::HorizontalDistance(G.W.World, From, Way2[i]);
+				const int32 N = FMath::Max(1, FMath::CeilToInt(Length / 25.f));
+				float Steepest = 0.f, Before = G.T->GetTerrainHeight(From);
+				for (int32 k = 1; k <= N; ++k)
+				{
+					const float H = G.T->GetTerrainHeight(FMath::Lerp(From, Way2[i], (double)k / N));
+					const float Angle = FMath::RadiansToDegrees(FMath::Atan2(H - Before, Length / N));
+					if (FMath::Abs(Angle) > FMath::Abs(Steepest)) Steepest = Angle;
+					Before = H;
+				}
+				Legs += FString::Printf(TEXT(" %.0f (%.0f deg)"), Length, Steepest);
+				From = Way2[i];
+			}
+		}
+		UE_LOG(LogTemp, Display, TEXT("SOAK watch %d s: %s legs:%s"), Second, *U->GetName(), *Legs);
+		for (const ABuildingActor* Near : G.W.Tribes->GetBuildings(1))
+		{
+			if (!IsValid(Near) || FVector::Dist(Near->GetActorLocation(), At) > 450.f) continue;
+			const FBuildingFootprint F = Near->GetFootprint();
+			const FVector Right = FVector::CrossProduct(Near->GetActorUpVector(), F.Forward).GetSafeNormal();
+			auto On = [&](const FVector& P) { return FVector2D(FVector::DotProduct(P - F.Centre, F.Forward), FVector::DotProduct(P - F.Centre, Right)); };
+			const FVector2D Me = On(At), To = On(C ? C->GetNextWaypoint() : At);
+			TArray<FOverlapResult> In;
+			FCollisionQueryParams Mine;
+			Mine.AddIgnoredActor(U);
+			G.W.World->OverlapMultiByChannel(In, At, U->GetActorQuat(), ECC_Pawn, FCollisionShape::MakeCapsule(U->GetCapsuleComponent()->GetScaledCapsuleRadius(), U->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()), Mine);
+			FString Inside;
+			for (const FOverlapResult& O : In) if (O.bBlockingHit && O.GetActor()) Inside += TEXT(" ") + O.GetActor()->GetName();
+			UE_LOG(LogTemp, Display, TEXT("SOAK watch %d s: beside %s (half %.0f %.0f round %d): at %.0f %.0f, going to %.0f %.0f, own radius %.0f, in:%s"), Second, *Near->GetName(), F.Half.X, F.Half.Y, F.bRound ? 1 : 0, Me.X, Me.Y, To.X, To.Y, U->GetCapsuleComponent()->GetScaledCapsuleRadius(), *Inside);
+		}
 		const FVector2D V = FShamanSpace::GroundOffset(G.W.World, At, At + U->GetVelocity());
 		UE_LOG(LogTemp, Display, TEXT("SOAK watch %d s: %s, custom mode %d, slope %.0f, feet %.0f over ground, next waypoint %.0f away, speed towards it %.0f, across %.0f, up %.0f; ground every 50 uu that way:%s"), Second, *U->GetName(), (int32)U->GetCharacterMovement()->CustomMovementMode,
 			FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(S.Normal, S.Up), -1.0, 1.0))), FVector::Dist(At, S.Location) - 88.f, Way.Size(), FVector2D::DotProduct(V, Along), FVector2D::CrossProduct(Along, V), FVector::DotProduct(U->GetVelocity(), S.Up), *Profile);
@@ -98,11 +138,19 @@ namespace ShamanEnemySoakPrivate
 		TSet<TWeakObjectPtr<UTribeMemberComponent>> Watched;
 		int32 Now = 0;
 		TSet<TWeakObjectPtr<ABuildingActor>> Seen, Done;
-		double Worst = 0.0, Spent = 0.0;
+		double Worst = 0.0, Spent = 0.0, LongestTick = 0.0; // the longest one of this minute
+		int32 Hitches = 0;                                 // ticks of this minute over 16 ms
 		for (int32 Second = 1; Second <= FMath::RoundToInt(Minutes * 60.f); ++Second)
 		{
 			const double T0 = FPlatformTime::Seconds();
-			G.Run(1.f);
+			for (int32 Tick = 0; Tick < 20; ++Tick)
+			{
+				const double Began = FPlatformTime::Seconds();
+				G.Run(0.05f);
+				const double Ms = (FPlatformTime::Seconds() - Began) * 1000.0;
+				LongestTick = FMath::Max(LongestTick, Ms);
+				Hitches += Ms > 16.0 ? 1 : 0;
+			}
 			const double Took = FPlatformTime::Seconds() - T0;
 			Spent += Took;
 			Worst = FMath::Max(Worst, Took);
@@ -142,7 +190,30 @@ namespace ShamanEnemySoakPrivate
 			for (const ABuildingActor* B : G.W.Tribes->GetBuildings(1)) { if (B->IsHouse()) Housing += B->GetPopulationCapacity(); Finished += B->IsComplete() ? 1 : 0; }
 			UE_LOG(LogTemp, Display, TEXT("SOAK seed %d %02d:00: %s; %d buildings, %d housing spots; stock %s; %s; %s; %.1f ms a tick"), Seed, Second / 60, *Army(G, 1), Finished, Housing,
 				*Tribe->GetStockpile().ToString(), *AI->Describe(1), *Raids->Describe(1), Spent * 1000.0 / (60 * 20));
-			Spent = 0.0;
+			UE_LOG(LogTemp, Display, TEXT("SOAK seed %d %02d:00 LONGEST tick %.0f ms, %d of 1200 over 16 ms"), Seed, Second / 60, LongestTick, Hitches);
+			Spent = LongestTick = 0.0;
+			Hitches = 0;
+			// What lies near enough to be gathered and can't be walked to from the circle, or whether a building can't.
+			if (const ABuildingActor* Heart = G.Circle(1))
+			{
+				FString Cut;
+				int32 Looked = 0;
+				auto Look = [&](const AActor* A, const FString& What, float Allowed)
+				{
+					const FVector At = A->GetActorLocation();
+					++Looked;
+					const FShamanSurfacePath P = FShamanSurfaceNavigation::Get().FindPath(*G.T, Heart->GetActorLocation(), At);
+					const float Short = FShamanSpace::HorizontalDistance(G.W.World, P.Points.Last(), At);
+					if (!P.bPartial || Short <= Allowed) return;
+					const FTerrainSample S = G.T->QueryTerrain(P.Points.Last());
+					Cut += FString::Printf(TEXT(" %s %s %.0f m off, way ends %.0f short, slope there %.0f, water %.0f;"), *What, *A->GetName().Replace(TEXT("ResourceNode_"), TEXT("#")), FVector::Dist(At, Heart->GetActorLocation()) / 100.f, Short,
+						FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(S.Normal, S.Up), -1.0, 1.0))), S.WaterDepth);
+				};
+				for (const AResourceNode* Node : G.Nodes())
+					if (!Node->IsDepleted() && Node->GetResourceType() != EResourceType::Wood && FShamanSpace::HorizontalDistance(G.W.World, Node->GetActorLocation(), Heart->GetActorLocation()) < 5000.f) Look(Node, Node->ResourceId.ToString(), 250.f);
+				for (const ABuildingActor* B : G.W.Tribes->GetBuildings(1)) if (B != Heart) Look(B, B->BuildingId.ToString(), B->GetFootprint().GetReach() + 150.f);
+				if (!Cut.IsEmpty()) UE_LOG(LogTemp, Display, TEXT("SOAK seed %d %02d:00 CUTOFF of %d:%s"), Seed, Second / 60, Looked, *Cut);
+			}
 			if (Second % 300 == 0) UE_LOG(LogTemp, Display, TEXT("SOAK seed %d %02d:00 HOUSING %s"), Seed, Second / 60, *UShamanPopulationSubsystem::Get(G.W.World)->Describe(1).Replace(TEXT("\n"), TEXT(" | ")));
 		}
 		int32 Mine = 0;

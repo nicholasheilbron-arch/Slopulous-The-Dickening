@@ -84,6 +84,7 @@ namespace ShamanSettlementTestsPrivate
 			Defs[1].Settlement.bEnabled = bEnabled;
 			Defs[1].Settlement.ResidentShare = ResidentShare; // 0: these tests are about the workers
 			Defs[1].Settlement.BuildOrder = { TEXT("Campfire"), TEXT("House"), HutBuildingId };
+			Defs[1].Settlement.OutpostId = NAME_None; // these tests count every piece of wood; outposts: Shaman.Planet.Expansion
 			W.Tribes->InitTribes(Defs, W.Data->Reincarnation);
 
 			AI = UShamanSettlementAISubsystem::Get(W.World);

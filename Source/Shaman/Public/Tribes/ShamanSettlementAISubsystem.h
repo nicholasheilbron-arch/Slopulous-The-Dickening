@@ -17,11 +17,12 @@ class UTribeMemberComponent;
  * the same systems and at the same prices: Task.Gather.*, UShamanConstructionSubsystem (sites, builders, repair) and
  * UShamanTrainingSubsystem (trainees). Nothing is free or instant for the computer.
  *
- * Every FSettlementAIConfig::DecisionSeconds, per tribe: read the world, keep one building going, train a spare Brave,
- * send the rest to gather what is short. A tribe that lost its circle prays for a new one first. When an enemy comes close, Braves drop their work and the unit AI fights.
+ * Every FSettlementAIConfig::DecisionSeconds, per tribe: read the world, keep one building going, train spare Braves (one per
+ * training building), man the guard towers, send the rest to gather what is short. After its build order the village goes on
+ * growing (Settlement|Growth), within the limits of its FSettlementAIConfig. A tribe that lost its circle prays for a new one first. When an enemy comes close, Braves drop their work and the unit AI fights.
  *
  * Nothing here is saved: the plan is worked out again from the world, so it carries on after a load.
- * Raids: UShamanRaidSubsystem. Territory and spell choice are later Phase 4 milestones.
+ * Raids: UShamanRaidSubsystem. Spell choice is a later Phase 4 milestone.
  */
 UCLASS()
 class SHAMAN_API UShamanSettlementAISubsystem : public UTickableWorldSubsystem
@@ -53,7 +54,7 @@ private:
 		TWeakObjectPtr<UTribeComponent> Tribe; // a different one = a new world: start over
 		double NextDecision = 0.0;
 		double AlarmUntil = -1.0;
-		double NextPlacement = 0.0;
+		TMap<FName, double> NoRoom;            // building id -> when to look for a place for it again
 		TArray<FOrder> Orders;                 // tasks given, to notice the ones that fail
 		TArray<FAvoid> Avoid;
 		TWeakObjectPtr<ABuildingActor> Site;
@@ -89,7 +90,22 @@ private:
 	bool IsHostileNear(const TArray<AShamanUnitBase*>& Hostiles, const FVector& Where, float ExtraRadius, const FSettlementAIConfig& Config) const;
 	/** Usable nodes in reach, nearest to the settlement first. */
 	void CollectNodes(int32 TribeId, const FSettlement& S, const FSettlementAIConfig& Config, TArray<AResourceNode*>& Out) const;
-	bool FindSpot(int32 TribeId, FName BuildingId, const FSettlement& S, const FSettlementAIConfig& Config, FVector& OutSpot, float& OutYaw) const;
+	/** Where the tribe builds BuildingId next: towers towards the threat, outposts towards Outpost, all else round the centre. */
+	bool FindSpot(int32 TribeId, FName BuildingId, const AResourceNode* Outpost, FSettlement& S, const FSettlementAIConfig& Config, FVector& OutSpot, float& OutYaw) const;
+	/** The first good place on rings round Around, FirstRing to LastRing. One clear of trees and rocks if there is one about as near. */
+	bool FindSpotAround(int32 TribeId, FName BuildingId, const FVector& Around, float FirstRing, float LastRing, const FSettlement& S,
+		const FSettlementAIConfig& Config, FVector& OutSpot, float& OutYaw, TFunctionRef<bool(const FVector&)> Allowed) const;
+	/** Ground points every step or so along the way from From to To. False if one can't get there (Out leads as near as it goes). */
+	bool WalkTo(const FVector& From, const FVector& To, TArray<FVector>& Out) const;
+	/** Something the tribe uses is running out near its drop-offs: the nearest node of it beyond them. */
+	AResourceNode* FindOutpostTarget(int32 TribeId, const FSettlement& S, const FSettlementAIConfig& Config) const;
+	/** Where the tribe's Braves bring what they gather. */
+	TArray<FVector> GetDropOffs(int32 TribeId) const;
+	TArray<FVector> GetHostileBuildings(int32 TribeId) const;
+	/** A building there would close a way along the water, a cliff or between the two. */
+	bool ClosesPassage(const FBuildingFootprint& Footprint, const FSettlementAIConfig& Config) const;
+	/** Sends a free unit that throws from afar up every empty tower. */
+	void ManTowers(int32 TribeId, TArray<FString>& Plan) const;
 	/** A street's width from every building, and about as high as its neighbours: levelling leaves no cliff between them. */
 	bool FitsIn(const FBuildingFootprint& Footprint, const FSettlementAIConfig& Config) const;
 	bool IsAvoided(const FSettlement& S, const AActor* Target) const;
@@ -97,6 +113,8 @@ private:
 	/** Ends a task this system gave. False for tasks from anyone else. */
 	bool Release(FSettlement& S, UTribeMemberComponent* Member, FName Reason);
 	bool OrderGather(FSettlement& S, FWorker& Worker, AResourceNode* Node);
+	/** One can walk to Node from the settlement. */
+	bool CanGetTo(int32 TribeId, const AResourceNode* Node) const;
 	/** Sends free Braves, then gatherers, to Building until it has Wanted builders. */
 	void StaffBuilding(FSettlement& S, ABuildingActor* Building, int32 Wanted, TArray<FWorker>& Workers);
 	/** Without a circle everything else waits: every Brave that has room prays at the nearest sacred ground. */

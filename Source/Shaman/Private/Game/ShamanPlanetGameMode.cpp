@@ -257,24 +257,42 @@ void AShamanPlanetGameMode::ShamanFilmVillage(float EverySeconds, int32 Shots)
 	APlayerController* PC = GetWorld()->GetFirstPlayerController();
 	if (!Village || !PC || Shots <= 0) return;
 	ShamanEnemyPassive(false);
-	const FVector At = Village->GetActorLocation(), Up = FShamanSpace::GetUp(this, At);
-	const FVector From = FShamanSpace::OffsetAlongGround(this, At, FVector2D(-2300.f, 0.f)) + Up * 2300.f;
-	ACameraActor* Eye = GetWorld()->SpawnActor<ACameraActor>(From, FRotationMatrix::MakeFromXZ(At - From, Up).Rotator());
-	if (!Eye) return;
-	PC->SetViewTarget(Eye);
+	FilmEye = GetWorld()->SpawnActor<ACameraActor>();
+	if (!FilmEye.IsValid()) return;
+	AimFilmCamera();
+	PC->SetViewTarget(FilmEye.Get());
 	FilmShot = 0;
 	FilmClock = 0.0;
 	GetWorldTimerManager().SetTimer(FilmTimer, FTimerDelegate::CreateWeakLambda(this, [this, Shots]() { FilmVillageShot(FilmShot++, Shots); }), FMath::Max(1.f, EverySeconds), true, 1.f);
 }
 
+void AShamanPlanetGameMode::AimFilmCamera()
+{
+	// Over the middle of the village, far enough away for all of it.
+	const UTribeSubsystem* Tribes = GetWorld()->GetSubsystem<UTribeSubsystem>();
+	const ABuildingActor* Village = Tribes->GetReincarnationCircle(1);
+	if (!Village || !FilmEye.IsValid()) return;
+	const FVector Home = Village->GetActorLocation();
+	FBox2D Box(ForceInit);
+	Box += FVector2D::ZeroVector;
+	for (const ABuildingActor* B : Tribes->GetBuildings(1)) if (IsValid(B)) Box += FShamanSpace::GroundOffset(this, Home, B->GetActorLocation());
+	const FVector2D Middle = Box.GetCenter();
+	const float Away = FMath::Max(2300.0, Box.GetExtent().GetMax() * 1.3 + 700.0);
+	const FVector At = FShamanSpace::OffsetAlongGround(this, Home, Middle), Up = FShamanSpace::GetUp(this, At);
+	const FVector From = FShamanSpace::OffsetAlongGround(this, At, FVector2D(-Away, 0.f)) + Up * Away;
+	FilmEye->SetActorLocationAndRotation(From, FRotationMatrix::MakeFromXZ(At - From, Up).Rotator());
+}
+
 void AShamanPlanetGameMode::FilmVillageShot(int32 Shot, int32 Shots)
 {
+	AimFilmCamera();
 	if (Shot >= Shots) { UKismetSystemLibrary::QuitGame(this, nullptr, EQuitPreference::Quit, false); return; }
 	const UTribeSubsystem* Tribes = GetWorld()->GetSubsystem<UTribeSubsystem>();
 	const double Now = FPlatformTime::Seconds();
 	UE_LOG(LogShaman, Display, TEXT("FILM shot %d at %.0f s: %d buildings, %d followers, %.1f ms a frame"), Shot, GetWorld()->GetTimeSeconds(), Tribes->GetBuildings(1).Num(), Tribes->GetFollowerCount(1),
 		FilmClock > 0.0 && GFrameCounter > FilmFrame ? (Now - FilmClock) * 1000.0 / (GFrameCounter - FilmFrame) : 0.0);
-	FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Village_%02d.png"), Shot), false, false);
+	// A moment after the camera has moved, or the picture is blurred.
+	GetWorldTimerManager().SetTimer(FilmShutter, FTimerDelegate::CreateLambda([Shot]() { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Village_%02d.png"), Shot), false, false); }), 0.8f, false);
 	FilmClock = Now;
 	FilmFrame = GFrameCounter;
 }

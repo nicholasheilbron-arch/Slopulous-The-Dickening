@@ -13,6 +13,7 @@
 #include "Player/ShamanPlayerController.h"
 #include "Player/ShamanSelectionComponent.h"
 #include "Terrain/ShamanSpace.h"
+#include "Terrain/ShamanTerrainSubsystem.h"
 #include "Components/CapsuleComponent.h"
 #include "Terrain/PlanetFrame.h"
 #include "Camera/PlayerCameraManager.h"
@@ -71,7 +72,8 @@ void AShamanHUD::DrawHUD()
 
 	AShamanCharacter* S = Cast<AShamanCharacter>(GetOwningPawn());
 	const AShamanGameMode* GM = GetWorld()->GetAuthGameMode<AShamanGameMode>();
-	if (GM) DrawLine(FString::Printf(TEXT("Seed %d"), GM->GetLayout().Seeds.WorldSeed), SW - 110.f * UI, 10.f * UI, FLinearColor(1, 1, 1, 0.45f), 0.8f * UI);
+	const UShamanTerrainSubsystem* Planet = UShamanTerrainSubsystem::Get(this);
+	if (GM) DrawLine(FString::Printf(TEXT("Seed %d"), Planet && Planet->IsPlanetActive() ? Planet->GetPlanetSettings().Seed : GM->GetLayout().Seeds.WorldSeed), SW - 110.f * UI, 10.f * UI, FLinearColor(1, 1, 1, 0.45f), 0.8f * UI);
 	const AShamanPlayerController* SPC = Cast<AShamanPlayerController>(PlayerOwner);
 	const bool bRTS = SPC && SPC->GetControlMode() == EShamanControlMode::RTS;
 	if (SPC) DrawControlOverlay(SPC, SW, SH, UI);

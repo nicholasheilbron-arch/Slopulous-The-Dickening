@@ -73,6 +73,9 @@ private:
 	bool SweepFloor(const FVector& Location, const FQuat& Rotation, const FVector& Up, float Distance, FHitResult& OutHit) const;
 	/** Analytic ground radius under Location (from the terrain subsystem), or -1 when unknown. */
 	float GetAnalyticGroundRadius(const FVector& Location) const;
+	/** How far over the ground under its middle a unit's feet are when it stands there: on a slope the round capsule touches
+	 *  uphill of the middle. Any lower and it is wedged into the hillside. */
+	float GetSlopeClearance(const FVector& Location) const;
 	/** The ground under Location lies under water that units don't walk into (UShamanTerrainSubsystem::IsOffLimitsWater). */
 	bool IsSeaAt(const FVector& Location) const;
 	/** Walking on from Location this way ends in the sea: it is there already, or down a bank too steep to stand on. */
@@ -83,6 +86,8 @@ private:
 	bool RescueFromBelowGround();
 	FQuat GetUprightQuat(const FVector& Up) const;
 	void SlideTangent(const FVector& Delta, float RemainingTime, const FHitResult& Hit, const FVector& Up);
+	/** Walks the rest of Delta up a slope that can be walked: straight on, at the pace a slide would have. */
+	void ClimbSlope(const FVector& Delta, const FVector& Normal, const FVector& Up);
 
 	bool bPlanetActive = false;
 	FPlanetFrame Frame;

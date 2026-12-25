@@ -102,4 +102,4 @@ In: the Phase 1 slice, tribe simulation, tasks, RTS controls, gathering, constru
 
 `PlanetTest` is the sandbox: all spells but the god-tier ones, 6 Braves per tribe, a passive enemy tribe. The newest milestones await the PM's check in the editor.
 
-Path-finding and resource nodes on planets are in (`FPlanetResources` lays them out from the seed). The newest work is on branch `feature/enemy-planet`: the enemy builds its village on planets (milestone A, `Handoffs/SHAMAN_Enemy_Planet_A_Village.md`). Next, after the PM's OK: expansion (B), then raids (C). Details, open questions and known gaps: `Handoffs/SHAMAN_Next_Session.md`.
+Path-finding and resource nodes on planets are in (`FPlanetResources` lays them out from the seed). The newest work is on branch `feature/enemy-planet`: the enemy builds its village on planets (milestone A, `Handoffs/SHAMAN_Enemy_Planet_A_Village.md`) and keeps growing: houses, training buildings, guard towers, outposts (milestone B, `Handoffs/SHAMAN_Enemy_Planet_B_Expansion.md`, awaits the PM's OK). Then: raids (C). Details, open questions and known gaps: `Handoffs/SHAMAN_Next_Session.md`.

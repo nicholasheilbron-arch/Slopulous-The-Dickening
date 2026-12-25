@@ -22,6 +22,7 @@ namespace ShamanRaids
 {
 	constexpr double StepSeconds = 0.5;
 	constexpr float HomeRadius = 3000.f;      // a trained unit this close to its settlement is home
+	constexpr float BuildingRadius = 1200.f;  // ...and so is one this close to any building of its tribe
 	constexpr float MusterDistance = 1200.f;  // from the settlement's anchor towards the target
 	constexpr float MusteredRadius = 700.f;
 	constexpr int32 MaxReachChecks = 5;       // path searches per choice of target
@@ -231,7 +232,10 @@ void UShamanRaidSubsystem::CollectFighters(int32 TribeId, TArray<AShamanUnitBase
 		++OutArmy;
 		if (U->GetOrder() != EFollowerOrder::GuardHome || (U->TribeMember && U->TribeMember->HasTask())) continue;
 		if (U->IsPanicking() || U->IsListening() || U->IsInsideBuilding()) continue;
-		if (bAnchor && FShamanSpace::HorizontalDistance(this, U->GetActorLocation(), Anchor) > ShamanRaids::HomeRadius) continue; // not back yet
+		// Not back yet: neither near the centre nor at any other building (the village grows far beyond its centre).
+		const FVector At = U->GetActorLocation();
+		if (bAnchor && FShamanSpace::HorizontalDistance(this, At, Anchor) > ShamanRaids::HomeRadius
+			&& !Tribes->GetBuildings(TribeId).ContainsByPredicate([&](const ABuildingActor* B) { return B && !B->IsPendingKillPending() && FShamanSpace::HorizontalDistance(this, At, B->GetActorLocation()) <= ShamanRaids::BuildingRadius; })) continue;
 		OutFree.Add(U);
 	}
 }

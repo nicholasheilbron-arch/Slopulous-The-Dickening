@@ -227,7 +227,7 @@ void UShamanPopulationSubsystem::RehouseSettlers(int32 TribeId, UTribeComponent*
 
 // ---- Births -------------------------------------------------------------------------------------------------------------
 
-float UShamanPopulationSubsystem::FindWaterDistance(const UObject* WorldContext, const FVector& From, float MaxDistance)
+float UShamanPopulationSubsystem::FindWaterDistance(const UObject* WorldContext, const FVector& From, float MaxDistance, FVector* OutWhere)
 {
 	float Depth = 0.f;
 	if (!ShamanPopulation::WaterDepth(WorldContext, From, Depth)) return -1.f;
@@ -239,7 +239,11 @@ float UShamanPopulationSubsystem::FindWaterDistance(const UObject* WorldContext,
 		{
 			const float A = 2.f * PI * I / Points;
 			const FVector P = FShamanSpace::OffsetAlongGround(WorldContext, From, FVector2D(FMath::Cos(A), FMath::Sin(A)) * R);
-			if (ShamanPopulation::WaterDepth(WorldContext, P, Depth) && Depth > ShamanPopulation::MinWaterDepth) return R;
+			if (ShamanPopulation::WaterDepth(WorldContext, P, Depth) && Depth > ShamanPopulation::MinWaterDepth)
+			{
+				if (OutWhere) *OutWhere = P;
+				return R;
+			}
 		}
 	}
 	return MaxDistance;

@@ -68,5 +68,7 @@ private:
 struct SHAMAN_API FShamanSurfaceNavigation
 {
 	static const IShamanSurfacePathfinder& Get();
+	/** The ground from A straight to B can be walked, well clear of steep edges and water. Buildings and trees are not looked at. */
+	static bool IsGroundClear(const UShamanTerrainSubsystem& Terrain, const FVector& A, const FVector& B);
 	static void Set(TSharedPtr<IShamanSurfacePathfinder> Pathfinder);
 };

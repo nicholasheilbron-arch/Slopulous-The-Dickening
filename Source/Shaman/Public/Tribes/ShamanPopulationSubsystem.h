@@ -70,7 +70,7 @@ public:
 
 	/** Ground distance to the nearest water within MaxDistance (MaxDistance if there is none), -1 when the world has no
 	 *  terrain to ask. */
-	static float FindWaterDistance(const UObject* WorldContext, const FVector& From, float MaxDistance);
+	static float FindWaterDistance(const UObject* WorldContext, const FVector& From, float MaxDistance, FVector* OutWhere = nullptr);
 
 private:
 	void Step(float Seconds);

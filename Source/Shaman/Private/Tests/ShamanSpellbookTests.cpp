@@ -43,18 +43,18 @@ namespace ShamanSpellbookTestsPrivate
 		static constexpr float Land = 300.f;
 
 		/** Height: ground by position; none = no terrain actor, everything at Z 0. */
-		explicit FBookFixture(TFunction<float(const FVector2D&)> Height = nullptr, int32 GridN = 41)
+		explicit FBookFixture(TFunction<float(const FVector2D&)> Height = nullptr, int32 Side = 41)
 		{
 			if (Height)
 			{
 				FWorldLayout L;
-				L.GridVertices = GridN;
+				L.GridVertices = Side;
 				L.CellSize = 200.f;
-				L.HalfSize = (GridN - 1) * L.CellSize * 0.5f;
+				L.HalfSize = (Side - 1) * L.CellSize * 0.5f;
 				L.MinHeight = -300.f;
 				L.MaxHeight = 900.f;
-				for (int32 X = 0; X < GridN; ++X)
-					for (int32 Y = 0; Y < GridN; ++Y) L.Heights.Add(Height(FVector2D(-L.HalfSize + X * L.CellSize, -L.HalfSize + Y * L.CellSize)));
+				for (int32 X = 0; X < Side; ++X)
+					for (int32 Y = 0; Y < Side; ++Y) L.Heights.Add(Height(FVector2D(-L.HalfSize + X * L.CellSize, -L.HalfSize + Y * L.CellSize)));
 				Terrain = W.World->SpawnActorDeferred<AShamanTerrainActor>(AShamanTerrainActor::StaticClass(), FTransform::Identity);
 				Terrain->Build(L, nullptr);
 				Terrain->FinishSpawning(FTransform::Identity);

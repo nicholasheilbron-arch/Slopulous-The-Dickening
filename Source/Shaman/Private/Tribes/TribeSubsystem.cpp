@@ -11,6 +11,7 @@
 #include "Core/ShamanTargetRules.h"
 #include "Core/ShamanLog.h"
 #include "Game/ShamanGameData.h"
+#include "Terrain/ShamanSpace.h"
 #include "Engine/DataTable.h"
 #include "Engine/World.h"
 #include "TimerManager.h"
@@ -382,6 +383,19 @@ void UTribeSubsystem::DoRebirth(int32 TribeId)
 
 void UTribeSubsystem::RefreshSettlement(FTribeState& T)
 {
+	if (!T.Def.bPlayerControlled && T.Circle.Get())
+	{
+		// A computer tribe builds campfires far out, by the resources: its centre stays the one nearest its circle.
+		ABuildingActor* Best = nullptr;
+		float BestD = TNumericLimits<float>::Max();
+		for (const TWeakObjectPtr<ABuildingActor>& B : T.Buildings)
+		{
+			if (!B.IsValid() || B->IsPendingKillPending() || !B->IsGatheringPoint()) continue;
+			const float D = FShamanSpace::HorizontalDistance(this, B->GetActorLocation(), T.Circle->GetActorLocation());
+			if (D < BestD) { BestD = D; Best = B.Get(); }
+		}
+		T.Settlement.GatheringPoint = Best;
+	}
 	const ABuildingActor* A = T.Settlement.GatheringPoint.Get();
 	if (!A) A = T.Circle.Get();
 	T.Settlement.bHasAnchor = A != nullptr;

@@ -225,6 +225,15 @@ float UShamanCharacterMovementComponent::GetAnalyticGroundRadius(const FVector& 
 	return Frame.Radius + T->GetTerrainHeight(Location); // height-only query (cheap; called every movement step)
 }
 
+float UShamanCharacterMovementComponent::GetSlopeClearance(const FVector& Location) const
+{
+	const UShamanTerrainSubsystem* T = Terrain.Get();
+	if (!T || !T->IsPlanetActive() || !CharacterOwner) return 0.f;
+	const FTerrainSample S = T->QueryTerrain(Location);
+	const float Cos = FMath::Clamp((float)FVector::DotProduct(S.Normal, S.Up), 0.4f, 1.f);
+	return S.bValid ? CharacterOwner->GetCapsuleComponent()->GetScaledCapsuleRadius() * (1.f / Cos - 1.f) : 0.f;
+}
+
 bool UShamanCharacterMovementComponent::IsSeaAt(const FVector& Location) const
 {
 	const UShamanTerrainSubsystem* T = Terrain.Get();
@@ -282,7 +291,7 @@ bool UShamanCharacterMovementComponent::RescueFromBelowGround()
 	if (BottomR >= GroundR - FallThroughTolerance) return false;
 	// Below the terrain (collision not built yet, or the ground was raised under us): put the unit back on top.
 	const FVector Up = Frame.GetUp(Loc);
-	UpdatedComponent->SetWorldLocationAndRotation(Frame.Center + Up * (GroundR + HalfHeight + 5.f), GetUprightQuat(Up), false, nullptr, ETeleportType::TeleportPhysics);
+	UpdatedComponent->SetWorldLocationAndRotation(Frame.Center + Up * (GroundR + HalfHeight + GetSlopeClearance(Loc) + 5.f), GetUprightQuat(Up), false, nullptr, ETeleportType::TeleportPhysics);
 	Velocity = FVector::VectorPlaneProject(Velocity, Up);
 	++GroundRescues;
 	return true;
@@ -302,6 +311,19 @@ void UShamanCharacterMovementComponent::SlideTangent(const FVector& Delta, float
 	}
 	FHitResult SlideHit = Hit;
 	UMovementComponent::SlideAlongSurface(Delta, RemainingTime, Normal, SlideHit, false); // impact already handled by the caller
+}
+
+void UShamanCharacterMovementComponent::ClimbSlope(const FVector& Delta, const FVector& Normal, const FVector& Up)
+{
+	// As far as sliding along the slope would take it, but in the direction it walks: a slide leads downhill whenever a unit
+	// crosses a slope at an angle, and off the side of a ramp.
+	const FVector Way = FVector::VectorPlaneProject(Delta, Up).GetSafeNormal();
+	const double Length = FVector::VectorPlaneProject(FVector::VectorPlaneProject(Delta, Normal), Up).Size();
+	if (Way.IsNearlyZero() || Length < KINDA_SMALL_NUMBER) return;
+	const FVector Flat = Way * Length, Along = Flat - Up * (FVector::DotProduct(Flat, Normal) / FVector::DotProduct(Normal, Up));
+	FHitResult Next(1.f);
+	SafeMoveUpdatedComponent(Along, GetUprightQuat(Up), true, Next);
+	if (Next.IsValidBlockingHit()) SlideTangent(Along, 1.f - Next.Time, Next, Up);
 }
 
 void UShamanCharacterMovementComponent::PhysPlanetWalk(float DeltaTime, int32 Iterations)
@@ -334,7 +356,8 @@ void UShamanCharacterMovementComponent::PhysPlanetWalk(float DeltaTime, int32 It
 			if (Hit.IsValidBlockingHit())
 			{
 				HandleImpact(Hit, Step, Delta);
-				SlideTangent(Delta, 1.f - Hit.Time, Hit, Up);
+				if (!Hit.bStartPenetrating && IsWalkable(Hit) && FVector::DotProduct(Hit.Normal, Up) >= GetWalkableFloorZ()) ClimbSlope(Delta * (1.f - Hit.Time), Hit.Normal, Up);
+				else SlideTangent(Delta, 1.f - Hit.Time, Hit, Up);
 				// Like PhysWalking: velocity follows what the move actually achieved (no speed kept into walls).
 				if (Step > KINDA_SMALL_NUMBER)
 					Velocity = FVector::VectorPlaneProject((UpdatedComponent->GetComponentLocation() - Start) / Step, Up);
@@ -374,7 +397,7 @@ void UShamanCharacterMovementComponent::PhysPlanetWalk(float DeltaTime, int32 It
 			const float BottomR = Frame.GetDistanceFromCenter(Loc) - HalfHeight;
 			if (GroundR >= 0.f && BottomR - GroundR <= ProbeDist)
 			{
-				UpdatedComponent->SetWorldLocationAndRotation(Frame.Center + NewUp * (GroundR + HalfHeight + 2.f), Rot);
+				UpdatedComponent->SetWorldLocationAndRotation(Frame.Center + NewUp * (GroundR + HalfHeight + GetSlopeClearance(Loc) + 2.f), Rot);
 			}
 			else
 			{
@@ -405,10 +428,23 @@ void UShamanCharacterMovementComponent::PhysPlanetFall(float DeltaTime, int32 It
 		const float Terminal = GetPhysicsVolume() ? GetPhysicsVolume()->TerminalVelocity : 4000.f;
 		Velocity = Velocity.GetClampedToMaxSize(Terminal);
 
-		const FVector Delta = Velocity * Step;
+		const FVector Delta = Velocity * Step, Before = UpdatedComponent->GetComponentLocation();
 		FHitResult Hit(1.f);
 		SafeMoveUpdatedComponent(Delta, GetUprightQuat(Up), true, Hit);
 
+		if (Hit.bStartPenetrating && FVector::DistSquared(Before, UpdatedComponent->GetComponentLocation()) < 0.01f * Delta.SizeSquared())
+		{
+			// Wedged into a steep hillside: it would hang there for ever. Out of it, and it slides down from there.
+			const float Ground = GetAnalyticGroundRadius(Before), Half = CharacterOwner->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+			const float Free = Ground + Half + GetSlopeClearance(Before) + 5.f;
+			if (Ground >= 0.f && Frame.GetDistanceFromCenter(Before) < Free)
+			{
+				UpdatedComponent->SetWorldLocation(Frame.Center + Up * Free, false, nullptr, ETeleportType::TeleportPhysics);
+				Velocity = FVector::ZeroVector;
+				++GroundRescues;
+				continue;
+			}
+		}
 		if (Hit.IsValidBlockingHit())
 		{
 			const FVector HitUp = Frame.GetUp(Hit.Location);

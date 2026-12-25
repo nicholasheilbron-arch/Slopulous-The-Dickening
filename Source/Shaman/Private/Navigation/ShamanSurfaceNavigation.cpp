@@ -7,11 +7,19 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Algo/Reverse.h"
+#include "HAL/IConsoleManager.h"
 
 namespace ShamanSurfaceNavPrivate
 {
 	/** Ways keep this far below the steepest slope a unit can stand on: right at the limit it slips back down for ever. */
-	constexpr float SlopeMargin = 2.f;
+	constexpr float SlopeMargin = 4.f;
+	/** ...and this far from the edge of steep ground: who walks along the lip of a cliff slips off it. */
+	constexpr float CliffMargin = 60.f;
+	/** A step of the grid that has a cliff on one side counts as this many. */
+	constexpr float LedgeCost = 4.f;
+
+	static TAutoConsoleVariable<int32> CVarCheckLabels(TEXT("Shaman.Nav.CheckLabels"), 0,
+		TEXT("1: after every change of the ground, compare the connected land worked out for that area with a full calculation (slow, for tests)."));
 
 	static TSharedPtr<IShamanSurfacePathfinder>& Active()
 	{
@@ -81,6 +89,8 @@ struct FPlanetGridPathfinder::FNavGrid
 	TArray<uint8> Walk;                       // this point, by itself
 	TArray<uint8> Cliff;                      // the cell from this point to the next in I and J has a face nobody can climb
 	TArray<int32> Label;                      // connected walkable land; -1 = not walkable
+	int32 NextLabel = 0;
+	TArray<int32> Local;                      // scratch for RelabelAround: -1 outside the area, otherwise 0 or the piece of land + 1
 	TArray<uint32> PatchSeen;
 	/** Points on the seams exist once per face: Canon gives the one that stands for all, Twins the others. */
 	TMap<int32, int32> Canon;
@@ -125,6 +135,7 @@ struct FPlanetGridPathfinder::FNavGrid
 		Walk.SetNumZeroed(Num);
 		Cliff.SetNumZeroed(Num);
 		Label.Init(-1, Num);
+		Local.Init(-1, Num);
 		Cost.SetNumZeroed(Num);
 		From.SetNumZeroed(Num);
 		Stamp.SetNumZeroed(Num);
@@ -176,12 +187,13 @@ struct FPlanetGridPathfinder::FNavGrid
 					if (A != 0 && B != 0 && (!Walk[Node + A * Side] || !Walk[Node + B])) continue; // no cutting across a corner
 					// Across a cell: not up its cliff. Along the line between two cells: one of them will do.
 					const int32 CI = FMath::Min(I, I + A), CJ = FMath::Min(J, J + B);
-					if (IsCliff(F, CI, CJ) && ((A != 0 && B != 0) || IsCliff(F, CI - (A == 0 ? 1 : 0), CJ - (B == 0 ? 1 : 0)))) continue;
+					const bool bCliff = IsCliff(F, CI, CJ), bOther = !(A != 0 && B != 0) && IsCliff(F, CI - (A == 0 ? 1 : 0), CJ - (B == 0 ? 1 : 0));
+					if (bCliff && (bOther || (A != 0 && B != 0))) continue;
 					const int32 Next = Node + A * Side + B;
 					const int32 C = CanonOf(Next);
 					if (!CanWalk(C)) continue;
 					const float D = Dist(Node, Next), Rise = FMath::Abs(Field->GetGridHeight(Next) - Field->GetGridHeight(Node));
-					if (Rise <= MaxRise * D) Fn(C, FMath::Sqrt(D * D + Rise * Rise));
+					if (Rise <= MaxRise * D) Fn(C, FMath::Sqrt(D * D + Rise * Rise) * (bCliff || bOther ? ShamanSurfaceNavPrivate::LedgeCost : 1.f));
 				}
 		};
 		const auto* Same = OnSeam(CanonNode) ? Twins.Find(CanonNode) : nullptr;
@@ -189,44 +201,177 @@ struct FPlanetGridPathfinder::FNavGrid
 		else Around(CanonNode);
 	}
 
-	/** Catches up with the ground. Only patches that changed are looked at; the labels are redone if that changed anything. */
+	/** Numbers the connected land of the whole planet: about 60 ms. */
+	void LabelAll(TArray<int32>& Out, int32& OutNext) const
+	{
+		Out.Init(-1, Walk.Num());
+		TArray<int32> Open;
+		OutNext = 0;
+		for (int32 Node = 0; Node < Out.Num(); ++Node)
+		{
+			if (!Walk[Node] || Out[Node] >= 0 || CanonOf(Node) != Node || !CanWalk(Node)) continue;
+			Out[Node] = OutNext;
+			Open.Add(Node);
+			while (Open.Num() > 0)
+			{
+				const int32 N = Open.Pop(EAllowShrinking::No);
+				ForEachNeighbour(N, [&](int32 C, float) { if (Out[C] < 0) { Out[C] = OutNext; Open.Add(C); } });
+			}
+			++OutNext;
+		}
+	}
+
+	/** The same for a change of the ground in some patches only. Everything outside them is as connected as before. */
+	void RelabelAround(const TArray<int32>& Patches)
+	{
+		TArray<int32> Area;
+		auto Add = [&](int32 Node) { const int32 C = CanonOf(Node); if (Local[C] < 0) { Local[C] = 0; Area.Add(C); } };
+		for (const int32 K : Patches)
+		{
+			const FPlanetHeightField::FPatch& P = Field->GetPatches()[K];
+			for (int32 I = P.I0; I <= P.I0 + FPlanetHeightField::PatchCells; ++I)
+				for (int32 J = P.J0; J <= P.J0 + FPlanetHeightField::PatchCells; ++J) Add(Field->GridIndex(P.Face, I, J));
+		}
+		// Two points more on every side. Steps up to one point outside the patches may have changed; those of the rim have not.
+		int32 Rim = 0;
+		for (int32 Round = 0, From0 = 0; Round < 2; ++Round)
+		{
+			Rim = Area.Num();
+			for (int32 K = From0; K < Rim; ++K)
+			{
+				auto Around = [&](int32 Node)
+				{
+					const int32 J = Node % Side, I = (Node / Side) % Side;
+					for (int32 A = -1; A <= 1; ++A)
+						for (int32 B = -1; B <= 1; ++B)
+							if (I + A >= 0 && J + B >= 0 && I + A < Side && J + B < Side) Add(Node + A * Side + B);
+				};
+				const int32 N = Area[K];
+				const auto* Same = OnSeam(N) ? Twins.Find(N) : nullptr;
+				if (Same) for (const int32 T : *Same) Around(T);
+				else Around(N);
+			}
+			From0 = Rim;
+		}
+		// The pieces of land in the area, by itself.
+		int32 Pieces = 0;
+		TArray<int32> Open;
+		for (const int32 Node : Area)
+		{
+			if (Local[Node] != 0 || !CanWalk(Node)) continue;
+			Local[Node] = ++Pieces;
+			Open.Add(Node);
+			while (Open.Num() > 0)
+			{
+				const int32 N = Open.Pop(EAllowShrinking::No);
+				ForEachNeighbour(N, [&](int32 C, float) { if (Local[C] == 0) { Local[C] = Pieces; Open.Add(C); } });
+			}
+		}
+		// The rim says which land outside each piece belongs to. The same land in two pieces: either they are still connected
+		// somewhere outside, or the change cut it in two. Go outwards from all of them in turn, until they meet or one ends.
+		TArray<int32> Group; // union-find over the pieces
+		for (int32 P = 0; P <= Pieces; ++P) Group.Add(P);
+		auto GroupOf = [&](int32 P) { while (Group[P] != P) P = Group[P] = Group[Group[P]]; return P; };
+		TMap<int32, TArray<int32, TInlineAllocator<4>>> PiecesOf; // by label
+		for (int32 K = Rim; K < Area.Num(); ++K)
+			if (Local[Area[K]] > 0 && Label[Area[K]] >= 0) PiecesOf.FindOrAdd(Label[Area[K]]).AddUnique(Local[Area[K]]);
+		struct FFlood { TArray<int32> Nodes; int32 Next = 0; };
+		TMap<int32, FFlood> Floods; // by piece
+		for (const auto& It : PiecesOf) if (It.Value.Num() > 1) for (const int32 P : It.Value) Floods.FindOrAdd(P);
+		if (Floods.Num() > 0)
+			for (int32 K = Rim; K < Area.Num(); ++K) if (FFlood* F = Floods.Find(Local[Area[K]])) F->Nodes.Add(Area[K]);
+		auto IsOpen = [&](int32 G) { for (const auto& F : Floods) if (GroupOf(F.Key) == G && F.Value.Next < F.Value.Nodes.Num()) return true; return false; };
+		auto IsSettled = [&]()
+		{
+			for (const auto& It : PiecesOf)
+			{
+				int32 Going = 0; // different open groups of this land
+				for (const int32 P : It.Value)
+				{
+					const int32 G = GroupOf(P);
+					if (It.Value.Num() > 1 && Going != G && IsOpen(G)) { if (Going != 0) return false; Going = G; }
+				}
+			}
+			return true;
+		};
+		TArray<int32> Outside; // reached by the floods
+		while (!IsSettled())
+			for (auto& It : Floods)
+				for (int32 Step = 0; Step < 64 && It.Value.Next < It.Value.Nodes.Num(); ++Step)
+				{
+					const int32 N = It.Value.Nodes[It.Value.Next++];
+					ForEachNeighbour(N, [&](int32 C, float)
+					{
+						if (Local[C] > 0) { Group[GroupOf(Local[C])] = GroupOf(It.Key); return; }
+						Local[C] = It.Key;
+						Outside.Add(C);
+						It.Value.Nodes.Add(C);
+					});
+				}
+		TArray<int32> LabelOf;
+		LabelOf.Init(-1, Pieces + 1);
+		TMap<int32, int32> Merged; // label -> the one it is now
+		for (const auto& It : PiecesOf)
+		{
+			// The land keeps its number where the search is still going, or everywhere if it was never cut.
+			int32 Keeps = 0;
+			for (const int32 P : It.Value) if (Keeps == 0 || (Floods.Num() > 0 && IsOpen(GroupOf(P)))) Keeps = GroupOf(P);
+			if (LabelOf[Keeps] < 0) LabelOf[Keeps] = It.Key;
+			else Merged.Add(It.Key, LabelOf[Keeps]);
+		}
+		for (int32 P = 1; P <= Pieces; ++P) if (LabelOf[GroupOf(P)] < 0) LabelOf[GroupOf(P)] = NextLabel++;
+		if (Merged.Num() > 0)
+			for (int32& L : Label) if (const int32* Now = L >= 0 ? Merged.Find(L) : nullptr) L = *Now;
+		Area.Append(Outside);
+		for (const int32 Node : Area)
+		{
+			Label[Node] = Local[Node] > 0 ? LabelOf[GroupOf(Local[Node])] : -1;
+			Local[Node] = -1;
+		}
+	}
+
+	/** The same land has the same label, whatever its number. */
+	bool IsLabelledRight() const
+	{
+		TArray<int32> Right;
+		int32 Num = 0;
+		LabelAll(Right, Num);
+		TMap<int32, int32> There, Back;
+		for (int32 Node = 0; Node < Right.Num(); ++Node)
+			if ((Right[Node] < 0) != (Label[Node] < 0) || There.FindOrAdd(Right[Node], Label[Node]) != Label[Node] || Back.FindOrAdd(Label[Node], Right[Node]) != Right[Node]) return false;
+		return true;
+	}
+
+	/** Catches up with the ground. Only patches that changed are looked at. */
 	void Refresh(uint32 NowRevision)
 	{
 		if (Revision == NowRevision) return;
 		Revision = NowRevision;
-		bool bChanged = false;
+		TArray<int32> Changed;
 		const TArray<FPlanetHeightField::FPatch>& Patches = Field->GetPatches();
 		for (int32 K = 0; K < Patches.Num(); ++K)
 		{
 			const uint32 R = Field->GetPatchRevision(K);
 			if (PatchSeen[K] == R) continue;
 			PatchSeen[K] = R;
+			Changed.Add(K);
 			for (int32 I = Patches[K].I0; I <= Patches[K].I0 + FPlanetHeightField::PatchCells; ++I)
 				for (int32 J = Patches[K].J0; J <= Patches[K].J0 + FPlanetHeightField::PatchCells; ++J)
 				{
 					const int32 Node = Field->GridIndex(Patches[K].Face, I, J);
 					const uint8 New = ComputeWalk(Node) ? 1 : 0;
 					const uint8 NewCliff = ComputeCliff(Node) ? 1 : 0;
-					bChanged |= New != Walk[Node] || NewCliff != Cliff[Node];
 					Walk[Node] = New;
 					Cliff[Node] = NewCliff;
 				}
 		}
-		if (!bChanged) return;
-		Label.Init(-1, Label.Num());
-		TArray<int32> Open;
-		int32 Next = 0;
-		for (int32 Node = 0; Node < Label.Num(); ++Node)
+		if (Changed.Num() == 0) return;
+		if (Changed.Num() > Patches.Num() / 4) { LabelAll(Label, NextLabel); return; }
+		RelabelAround(Changed);
+		if (ShamanSurfaceNavPrivate::CVarCheckLabels.GetValueOnAnyThread() != 0)
 		{
-			if (!Walk[Node] || Label[Node] >= 0 || CanonOf(Node) != Node || !CanWalk(Node)) continue;
-			Label[Node] = Next;
-			Open.Add(Node);
-			while (Open.Num() > 0)
-			{
-				const int32 N = Open.Pop(EAllowShrinking::No);
-				ForEachNeighbour(N, [&](int32 C, float) { if (Label[C] < 0) { Label[C] = Next; Open.Add(C); } });
-			}
-			++Next;
+			if (IsLabelledRight()) { UE_LOG(LogTemp, Display, TEXT("Nav: %d patch(es) relabelled, as the full calculation"), Changed.Num()); }
+			else { UE_LOG(LogTemp, Error, TEXT("Nav: %d patch(es) relabelled, but the full calculation says otherwise"), Changed.Num()); }
 		}
 	}
 
@@ -354,7 +499,7 @@ namespace ShamanSurfaceNavPrivate
 	};
 
 	/** Walks the great circle from A to B. True: nothing in the way. OutLast: how far one gets. */
-	bool IsLineClear(const UShamanTerrainSubsystem& Terrain, const FObstacles* Obstacles, const FVector& A, const FVector& B, float Spacing, FVector* OutLast = nullptr)
+	bool IsLineClear(const UShamanTerrainSubsystem& Terrain, const FObstacles* Obstacles, const FVector& A, const FVector& B, float Spacing, FVector* OutLast = nullptr, bool bLastSteps = false)
 	{
 		const FPlanetFrame F = Terrain.GetPlanetFrame();
 		const FVector DA = F.GetDirection(A), DB = F.GetDirection(B);
@@ -362,8 +507,8 @@ namespace ShamanSurfaceNavPrivate
 		const FVector Tangent = (DB - DA * FVector::DotProduct(DA, DB)).GetSafeNormal();
 		const FVector Side = FVector::CrossProduct(DA, Tangent);
 		const int32 Steps = FMath::Max(1, FMath::CeilToInt32(Angle * F.Radius / Spacing));
-		const double MinUp = Obstacles ? FMath::Cos(FMath::DegreesToRadians(Terrain.GetPlanetSettings().MaxWalkableSlopeDeg - SlopeMargin)) : -1.0; // the last steps may be steeper
-		const FPlanetHeightField* Field = Obstacles && Terrain.GetBackend() ? Terrain.GetBackend()->GetHeightField() : nullptr;
+		const double MinUp = !bLastSteps ? FMath::Cos(FMath::DegreesToRadians(Terrain.GetPlanetSettings().MaxWalkableSlopeDeg - SlopeMargin)) : -1.0; // the last steps may be steeper
+		const FPlanetHeightField* Field = !bLastSteps && Terrain.GetBackend() ? Terrain.GetBackend()->GetHeightField() : nullptr;
 		const float MaxRise = FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(Terrain.GetPlanetSettings().MaxWalkableSlopeDeg - SlopeMargin, 1.f, 80.f)));
 		for (int32 i = 1; i <= Steps; ++i)
 		{
@@ -372,6 +517,8 @@ namespace ShamanSurfaceNavPrivate
 			const FTerrainSample S = Terrain.QueryTerrainDirection(D);
 			if (!S.bValid || !S.bWalkable || Terrain.IsOffLimitsWater(S.Location) || FVector::DotProduct(S.Normal, S.Up) < MinUp) return false;
 			if (Field && Field->GetFaceRise(D) > MaxRise) return false;
+			if (Field && (Field->GetFaceRise((D + Side * (CliffMargin / F.Radius)).GetSafeNormal()) > MaxRise
+				|| Field->GetFaceRise((D - Side * (CliffMargin / F.Radius)).GetSafeNormal()) > MaxRise)) return false;
 			// Along the shore, keep a shoulder's width from the water.
 			if (S.WaterDepth > 0.f || Terrain.GetTerrainHeight(S.Location) - Terrain.GetPlanetSettings().SeaLevelOffset < 40.f)
 				if (i < Steps && (Terrain.IsOffLimitsWater(S.Location + Side * 40.f) || Terrain.IsOffLimitsWater(S.Location - Side * 40.f))) return false;
@@ -380,6 +527,11 @@ namespace ShamanSurfaceNavPrivate
 		}
 		return true;
 	}
+}
+
+bool FShamanSurfaceNavigation::IsGroundClear(const UShamanTerrainSubsystem& Terrain, const FVector& A, const FVector& B)
+{
+	return ShamanSurfaceNavPrivate::IsLineClear(Terrain, nullptr, A, B, 50.f);
 }
 
 FPlanetGridPathfinder::FPlanetGridPathfinder() {}
@@ -421,10 +573,20 @@ FShamanSurfacePath FPlanetGridPathfinder::FindPath(const UShamanTerrainSubsystem
 
 	FNavGrid* Grid = GetGrid(Terrain);
 	const int32 Total = Grid->Label.Num();
-	const int32 First = Grid->FindNearest(StartDir, 4000, [&](int32 N) { return Grid->Label[N] >= 0; });
+	// Where it gets on the grid: not up a cliff it stands below, if there is any other way.
+	const float StartHeight = Terrain.GetTerrainHeight(StartAt);
+	const float Climb = FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(Terrain.GetPlanetSettings().MaxWalkableSlopeDeg - SlopeMargin, 1.f, 80.f)));
+	// ...and not through the wall of the house it stands beside.
+	auto Behind = [&](const FVector& At, int32 N) { return Obstacles.InWallBetween(At, Frame.GetPointAt(FVector(Grid->Dirs[N]), Grid->Field->GetGridHeight(N))); };
+	int32 First = Grid->FindNearest(StartDir, 200, [&](int32 N)
+	{
+		return Grid->Label[N] >= 0 && !Behind(StartAt, N) && Grid->Field->GetGridHeight(N) - StartHeight <= Climb * FVector::Dist(StartDir, FVector(Grid->Dirs[N])) * Frame.Radius;
+	});
+	if (First == INDEX_NONE) First = Grid->FindNearest(StartDir, 4000, [&](int32 N) { return Grid->Label[N] >= 0; });
 	if (First == INDEX_NONE) { Path.bPartial = true; Path.Points.Add(StartAt); return Path; } // in the middle of nowhere
 	const int32 Land = Grid->Label[First];
-	const int32 Last = Grid->FindNearest(GoalDir, Total, [&](int32 N) { return Grid->Label[N] == Land; });
+	int32 Last = Grid->FindNearest(GoalDir, 60, [&](int32 N) { return Grid->Label[N] == Land && !Behind(GoalAt, N); });
+	if (Last == INDEX_NONE) Last = Grid->FindNearest(GoalDir, Total, [&](int32 N) { return Grid->Label[N] == Land; });
 
 	// A*. Start and goal are connected, so it always gets there; walls cost a lot but never cut anything off.
 	struct FOpen { float Estimate; int32 Node; };
@@ -463,7 +625,7 @@ FShamanSurfacePath FPlanetGridPathfinder::FindPath(const UShamanTerrainSubsystem
 	Raw.Insert(StartAt, 0);
 	// From the last grid point on to the goal itself, or as near as one can get.
 	FVector End = Raw.Last();
-	Path.bPartial = !IsLineClear(Terrain, nullptr, Raw.Last(), GoalAt, 40.f, &End);
+	Path.bPartial = !IsLineClear(Terrain, nullptr, Raw.Last(), GoalAt, 40.f, &End, true);
 	Raw.Add(End);
 
 	// Straighten it: from each point go on to the furthest one in a straight line.

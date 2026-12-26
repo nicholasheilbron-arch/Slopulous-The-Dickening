@@ -30,6 +30,7 @@ namespace
 #include "Navigation/ShamanSurfaceNavigation.h"
 #include "Navigation/PathFollowingComponent.h"
 #include "TribeComponent.h"
+#include "TribeRegistrySubsystem.h"
 #include "TribeMemberComponent.h"
 #include "NavigationSystem.h"
 #include "Engine/World.h"
@@ -195,7 +196,7 @@ void AShamanUnitAIController::Think(AShamanUnitBase* U)
 		U->TryMeleeAttack(nullptr);
 	}
 	else if (AActor* T = Target.Get()) Engage(U, T);
-	else FollowOrders(U);
+	else if (!TryRecruit(U)) FollowOrders(U);
 	// Mirror what this AI is doing into the tribe simulation state (shown while the unit holds no executing task).
 	if (U->TribeMember)
 	{
@@ -462,7 +463,7 @@ void AShamanUnitAIController::UpdateTarget(AShamanUnitBase* U)
 	for (const FOverlapResult& H : Hits)
 	{
 		AActor* A = H.GetActor();
-		if (!A || !FShamanTargetRules::CanTarget(U, A, ESpellTargetFilter::EnemiesOnly, false)) continue;
+		if (!A || !FShamanTargetRules::CanTarget(U, A, ESpellTargetFilter::EnemiesOnly, false) || U->IsAtPeaceWith(A)) continue;
 		if (const IShamanDamageReceiver* R = Cast<IShamanDamageReceiver>(A)) if (R->IsFlying() && !U->HasRangedAttack()) continue; // an Angel of Death
 		if (FShamanSpace::HorizontalDistance(this, A->GetActorLocation(), Anchor) > Leash) continue;
 		const float D = FVector::DistSquared(A->GetActorLocation(), U->GetActorLocation());
@@ -479,11 +480,42 @@ bool AShamanUnitAIController::TryCastAt(AShamanUnitBase* U, AActor* T)
 	for (const FName& Id : S->Spells->KnownSpellIds)
 	{
 		const FSpellRow* Row = S->Spells->GetSpellRow(Id);
-		if (!Row || Row->bSuperSpell || Row->TargetFilter == ESpellTargetFilter::FriendlyOnly) continue;
+		if (!Row || Row->bSuperSpell || Row->TargetFilter == ESpellTargetFilter::FriendlyOnly || Row->TargetFilter == ESpellTargetFilter::WildmenOnly) continue;
 		if (Dist > S->Spells->GetRangeUnits(Id)) continue;
 		if (S->Spells->Mana < Row->ManaCost || S->Spells->GetCooldownRemaining(Id) > 0.f) continue;
 		StopMovement();
 		if (S->TryCastSpell(Id, T->GetActorLocation())) return true;
+	}
+	return false;
+}
+
+bool AShamanUnitAIController::TryRecruit(AShamanUnitBase* U)
+{
+	const double Now = GetWorld()->GetTimeSeconds();
+	AShamanCharacter* S = Now >= NextRecruitLook ? Cast<AShamanCharacter>(U) : nullptr;
+	if (!S || !S->Spells || S->GetOrder() == EFollowerOrder::AttackTarget) return false;
+	NextRecruitLook = Now + 2.0;
+	const FTribeDefinition* Def = UShamanGameData::Get(this)->GetTribe(S->GetTribeId());
+	const UTribeComponent* Tribe = UTribeComponent::FindTribeFor(S);
+	const UTribeRegistrySubsystem* Registry = UTribeRegistrySubsystem::Get(this);
+	if (!Def || Def->bPlayerControlled || !Tribe || !Registry || !Tribe->CanAddFollowers()) return false;
+	for (const FName& Id : TArray<FName>(S->Spells->KnownSpellIds))
+	{
+		const FSpellRow* Row = S->Spells->GetSpellRow(Id);
+		if (!Row || Row->bSuperSpell || Row->TargetFilter != ESpellTargetFilter::WildmenOnly) continue;
+		if (S->Spells->Mana < Row->ManaCost || S->Spells->GetCooldownRemaining(Id) > 0.f) continue;
+		const float Range = S->Spells->GetRangeUnits(Id);
+		TArray<UTribeMemberComponent*> Near;
+		Registry->GetMembersInRadius(S->GetActorLocation(), Range, Near); // closest first
+		for (const UTribeMemberComponent* M : Near)
+		{
+			if (!M || !M->CanBeConvertedTo(S->GetTribeId(), EConversionKind::Recruit)) continue;
+			const FVector At = M->GetOwner()->GetActorLocation();
+			if (S->Spells->GetCastDistance(At) > Range) continue;
+			StopMovement();
+			if (S->TryCastSpell(Id, At)) return true;
+			break;
+		}
 	}
 	return false;
 }

@@ -25,6 +25,8 @@ enum class ERaidPhase : uint8
  * Resting -> Mustering -> Raiding -> Resting. A few Braves go along, the Shaman never does. Raids in progress are saved.
  * On planets the way is real: raiders gather on it outside their village, wait for each other near the target, and pick
  * another target or go home when the ground changed and they can't get there any more.
+ * A tribe with FRaidConfig::bOnlyWhenProvoked keeps the peace instead (IsAtPeace, which the unit and settlement AI ask too)
+ * until it is attacked or an enemy comes near its buildings; then a party with its Shaman goes after whoever did it.
  * The raiders know where every building stands, and see who stands around it unless invisible or indoors.
  */
 UCLASS()
@@ -55,6 +57,12 @@ public:
 	/** Tests and console: the rest is over. */
 	void EndRest(int32 TribeId);
 
+	/** Causer (or whoever threw or owns it) hurt, killed, preached to or took over Victim. Provokes a tribe that keeps the peace, unless
+	 *  it was out on a raid or on the other tribe's own ground: defending oneself is no provocation. */
+	static void NotifyAttack(const AActor* Victim, AActor* Causer, const AController* By = nullptr);
+	/** TribeId keeps the peace and has nothing against OtherTribe now: its units leave them alone. */
+	bool IsAtPeace(int32 TribeId, int32 OtherTribe) const;
+
 	/** Tests: use Config for TribeId in this world instead of its definition. */
 	void SetConfigOverride(int32 TribeId, const FRaidConfig& Config) { Overrides.Add(TribeId, Config); }
 
@@ -63,6 +71,14 @@ public:
 	void RestoreSaveStates(const TArray<FShamanSavedRaid>& States, const FShamanSaveContext& Ctx);
 
 private:
+	/** A provocation not forgotten yet. */
+	struct FGrudge
+	{
+		double Since = 0.0;
+		double Until = 0.0;
+		bool bAttacked = false;                // more than coming too close
+		TWeakObjectPtr<AShamanUnitBase> Culprit;
+	};
 	struct FRaid
 	{
 		TWeakObjectPtr<UTribeComponent> Tribe; // a different one = a new world: start over
@@ -81,9 +97,21 @@ private:
 		double RallyUntil = -1.0;              // < 0: nobody is near the target yet
 		uint32 GroundRevision = 0;             // of the last look at whether they can still get there
 		double NextWayCheck = 0.0;
+		TMap<int32, FGrudge> Grudges;          // by tribe
 	};
 
 	const FRaidConfig* GetConfig(int32 TribeId) const;
+	/** The tribe's raids, begun if there are none or the world is a new one. */
+	FRaid& FindRaid(int32 TribeId, UTribeComponent* TC, const FRaidConfig& Config);
+	void AddGrudge(int32 TribeId, FRaid& R, const FRaidConfig& Config, AShamanUnitBase* Culprit, int32 CulpritTribe, bool bAttacked);
+	/** Enemies too close to a building provoke; old grudges are forgotten. */
+	void UpdateGrudges(int32 TribeId, FRaid& R, const FRaidConfig& Config);
+	void TryRetaliate(int32 TribeId, FRaid& R, const FRaidConfig& Config);
+	/** Unit can be gone after: seen, outside, and not too far from the village if it only came too close. */
+	bool IsWorthFighting(int32 TribeId, const AShamanUnitBase* Unit, const FRaidConfig& Config, bool bAttacked) const;
+	/** The nearest of OfTribe to From worth fighting, within PursuitDistance. */
+	AShamanUnitBase* PickOpponent(int32 TribeId, int32 OfTribe, const FVector& From, const FRaidConfig& Config, bool bAttacked) const;
+	bool IsNearBuildings(int32 TribeId, const FVector& Where, float Radius) const;
 	void Step(int32 TribeId, FRaid& R, const FRaidConfig& Config);
 	/** The first near the target wait for the others. True: they attack now. */
 	bool Rally(FRaid& R, const FRaidConfig& Config);
@@ -94,8 +122,8 @@ private:
 	float WalkSeconds(const FRaid& R, const FVector& From) const;
 	/** Where to gather: on the way to the target, outside the village. */
 	FVector FindMusterPoint(int32 TribeId, const FVector& Anchor, const AActor* Target) const;
-	/** Braves that could go: strolling or gathering with empty hands, then those who live in houses, nearest to Where first. OutAll: all Braves of the tribe. */
-	void CollectBraves(int32 TribeId, const FVector& Where, TArray<AShamanUnitBase*>& Out, int32& OutAll) const;
+	/** Braves that could go: strolling or gathering with empty hands, then those who live in houses, nearest to Where first. bUrgent: builders too. OutAll: all Braves of the tribe. */
+	void CollectBraves(int32 TribeId, const FVector& Where, TArray<AShamanUnitBase*>& Out, int32& OutAll, bool bUrgent = false) const;
 	void TryLaunch(int32 TribeId, FRaid& R, const FRaidConfig& Config);
 	/** Trained units that are home and free to go. OutArmy: all trained units of the tribe. */
 	void CollectFighters(int32 TribeId, TArray<AShamanUnitBase*>& OutFree, int32& OutArmy) const;

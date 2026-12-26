@@ -39,4 +39,6 @@ namespace ShamanVisuals
 	SHAMAN_API bool TeamColorsEnabled();
 	SHAMAN_API void SetTeamColorsEnabled(bool bEnabled);
 	SHAMAN_API FLinearColor GetTeamColor(int32 TribeId, int32 PlayerTribeId);
+	/** The same, but with several enemy tribes in the game each has its own colour (FTribeDefinition::Color). */
+	SHAMAN_API FLinearColor GetTeamColor(const UObject* WorldContext, int32 TribeId, int32 PlayerTribeId);
 }

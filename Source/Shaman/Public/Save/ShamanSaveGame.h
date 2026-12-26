@@ -42,6 +42,17 @@ struct SHAMAN_API FShamanSavedTribe
 	UPROPERTY() int32 FullPopulation = 0;
 };
 
+/** Somebody who provoked a tribe that keeps the peace (version 18). */
+USTRUCT()
+struct SHAMAN_API FShamanSavedGrudge
+{
+	GENERATED_BODY()
+	UPROPERTY() int32 TribeId = INDEX_NONE;
+	UPROPERTY() float Remaining = 0.f;
+	UPROPERTY() bool bAttacked = false;
+	UPROPERTY() int32 CulpritRecord = INDEX_NONE;
+};
+
 /** A tribe's raid, or its rest between raids (Phase 4.2, version 8). Units and the target are record ids. */
 USTRUCT()
 struct SHAMAN_API FShamanSavedRaid
@@ -61,6 +72,8 @@ struct SHAMAN_API FShamanSavedRaid
 	/** Version 17. Older raids just go on. */
 	UPROPERTY() bool bRallied = true;
 	UPROPERTY() float RallyRemaining = -1.f;
+	/** Version 18: who provoked the tribe. */
+	UPROPERTY() TArray<FShamanSavedGrudge> Grudges;
 };
 
 /**

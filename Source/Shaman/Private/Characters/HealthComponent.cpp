@@ -1,6 +1,7 @@
 #include "Characters/HealthComponent.h"
 #include "Core/ShamanInterfaces.h"
 #include "Core/ShamanDebug.h"
+#include "Tribes/ShamanRaidSubsystem.h"
 #include "GameFramework/Actor.h"
 #include "DrawDebugHelpers.h"
 
@@ -41,6 +42,7 @@ void UHealthComponent::ApplyDamage(float Damage, AActor* DamageCauser, AControll
 	LastImpact = Impact >= 0.f ? Impact : Damage;
 	SecondsSinceDamage = 0.f;
 	LastCauser = DamageCauser;
+	UShamanRaidSubsystem::NotifyAttack(GetOwner(), DamageCauser, InstigatedBy);
 	Health = FMath::Max(0.f, Health - Damage);
 	OnHealthChanged.Broadcast(Health, MaxHealth, -Damage);
 
@@ -59,6 +61,7 @@ void UHealthComponent::Kill(AActor* Killer, float Impact)
 	LastDamage = Health;
 	LastImpact = Impact >= 0.f ? Impact : LastDamage;
 	LastCauser = Killer;
+	UShamanRaidSubsystem::NotifyAttack(GetOwner(), Killer);
 	Health = 0.f;
 	OnHealthChanged.Broadcast(0.f, MaxHealth, -LastDamage);
 	Die(Killer, nullptr);

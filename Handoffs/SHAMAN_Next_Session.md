@@ -1,6 +1,6 @@
 # SHAMAN: start here (next session)
 
-State on 2026-12-24. 289 tests; all pass, except that `Shaman.Planet.VolcanoLavaBombs` fails now and then by chance (see the milestone B handoff).
+State on 2026-12-25. 294 tests; all pass, except that `Shaman.Planet.VolcanoLavaBombs` fails now and then by chance (see the milestone B handoff).
 
 **Where to work:** `C:\Shaman UE5`, in a new feature branch cut from `ue5/port`. All earlier branches are merged into `ue5/port`, and `main` (what GitHub shows) is brought up to date from it. The project now starts on the map `PlanetTest`. Backups are in `_Archive` (ignored by Git): never edit or commit them.
 
@@ -13,6 +13,8 @@ State on 2026-12-24. 289 tests; all pass, except that `Shaman.Planet.VolcanoLava
 - Commit and push only when asked. Author `nheilbro`, no email address (the project's git settings do this). The repository is public: no personal details in files or messages.
 
 ## Try things out
+For fighting and spells: map `Content/Maps/BattlePlanet` (three enemy tribes that keep the peace until provoked, fast mana; `SHAMAN_Battle_Planet.md`).
+
 Map `Content/Maps/PlanetTest`. You start with all spells but the four god-tier ones, 6 Braves and an empty stockpile, with trees, berries, stone and ore around you; a harmless enemy tribe is about 70 m away. Console (`~`):
 
 | Command | Does |
@@ -31,6 +33,7 @@ Log: `Saved/Logs/Shaman.log` (editor session). A useful bug report says what you
 
 ## Waiting for the PM's check
 Steps are in each handoff. Newest first:
+0000000. `SHAMAN_Battle_Planet.md`: the map `BattlePlanet` for fighting and spells, three tribes that fight only when provoked
 000000. `SHAMAN_Enemy_Planet_C_Raids.md`: raids on planets, RAID! on the round map, groups that share a way
 00000. `SHAMAN_Enemy_Planet_B_Expansion.md`: the enemy keeps growing after its build order; walking on steep ground, for your units too
 0000. `SHAMAN_Enemy_Planet_A_Village.md`: the enemy builds its village on planets; resources, births near water, spacing of buildings, squeezing past
@@ -62,7 +65,7 @@ Open questions:
 ## Known gaps
 - Saves made before resource nodes came to planets load without any.
 - Someone thrown into a cold crater can't walk out: its walls are too steep.
-- The enemy Shaman only uses her starting spells and doesn't use towers.
+- The enemy Shaman only uses her starting spells (Convert only on Wildmen in range) and doesn't use towers.
 - Moving ground follows the 2 m grid, so a sharp new edge at the waterline looks stepped.
 - Consecrating new ground by prayer where no circle stood isn't built.
 
@@ -83,5 +86,5 @@ Good to know: `HorizontalDirection(...).Rotation().Yaw` decides which way its bu
 - `Tools/import_tables.py`: loads the CSVs into the data tables (editor closed).
 - To check the real map without the editor: write a temporary automation test with latent commands and run `UnrealEditor-Cmd.exe <project> /Game/Maps/PlanetTest -game -RenderOffscreen -windowed -ResX=1280 -ResY=720 -unattended -nosplash -NoSound -ExecCmds="Automation RunTests <Name>; Quit" -TestExit="Automation Test Queue Empty" -abslog=<file>`. `FScreenshotRequest::RequestScreenshot` gives pictures. Delete the test and rebuild afterwards.
 - A test name must not begin with another test's full name plus a dot: the shorter one silently stops running.
-- **Standalone game:** `RunUAT.bat BuildCookRun -project=<project> -platform=Win64 -clientconfig=Development -build -cook -map=/Game/Maps/PlanetTest -stage -pak -iostore -package -archive -archivedirectory=<folder>` (about 8 minutes from a fresh clone). Anything the code loads by name must be listed under `DirectoriesToAlwaysCook` in `Config/DefaultGame.ini`, or it is missing only in the packaged game. The console works in it.
+- **Standalone game:** `RunUAT.bat BuildCookRun -project=<project> -platform=Win64 -clientconfig=Development -build -cook -map=/Game/Maps/PlanetTest+/Game/Maps/BattlePlanet -stage -pak -iostore -package -archive -archivedirectory=<folder>` (about 8 minutes from a fresh clone). Anything the code loads by name must be listed under `DirectoriesToAlwaysCook` in `Config/DefaultGame.ini`, or it is missing only in the packaged game. The console works in it.
 - Leave `.mcp.json` uncommitted.

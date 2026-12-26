@@ -10,6 +10,8 @@
 #include "Buildings/ShamanConstructionSubsystem.h"
 #include "Player/ShamanPlayerController.h"
 #include "Tribes/ShamanRaidSubsystem.h"
+#include "Tribes/TribeMana.h"
+#include "Navigation/ShamanSurfaceNavigation.h"
 #include "World/ShamanGround.h"
 #include "World/SurfaceProbeActor.h"
 #include "World/PlanetWaterActor.h"
@@ -183,7 +185,7 @@ ABuildingActor* AShamanPlanetGameMode::PutBuilding(FName Id, int32 Tribe, const 
 	return B;
 }
 
-bool AShamanPlanetGameMode::FindEnemySite(FVector2D& OutOffset) const
+bool AShamanPlanetGameMode::FindEnemySite(FVector2D& OutOffset, float Spacing) const
 {
 	const UShamanTerrainSubsystem* TerrainSys = UShamanTerrainSubsystem::Get(this);
 	auto IsLand = [&](const FVector2D& P)
@@ -198,32 +200,58 @@ bool AShamanPlanetGameMode::FindEnemySite(FVector2D& OutOffset) const
 			const FVector2D Site = FVector2D(FMath::Cos(A), FMath::Sin(A)) * (EnemyDistance + Farther);
 			bool bLand = IsLand(Site);
 			for (int32 k = 0; k < 8 && bLand; ++k) bLand = IsLand(Site + FVector2D(FMath::Cos(k * PI / 4.f), FMath::Sin(k * PI / 4.f)) * 1100.f);
-			if (bLand) { OutOffset = Site; return true; }
+			if (!bLand) continue;
+			const FVector Here = GroundAt(Site);
+			if (Spacing > 0.f && Settlements.ContainsByPredicate([&](const FVector& S) { return FShamanSpace::HorizontalDistance(this, S, Here) < Spacing; })) continue;
+			if (bEnemiesInReach && !FShamanSurfaceNavigation::Get().IsReachable(*TerrainSys, GroundAt(FVector2D::ZeroVector), Here, 300.f)) continue;
+			OutOffset = Site;
+			return true;
 		}
 	return false;
 }
 
-void AShamanPlanetGameMode::SpawnEnemyTribe()
+void AShamanPlanetGameMode::SpawnEnemyTribe(int32 Tribe)
 {
 	UTribeSubsystem* Tribes = GetWorld()->GetSubsystem<UTribeSubsystem>();
 	FVector2D Site;
-	if (!Tribes || Tribes->GetNumTribes() < 2) return;
-	Tribes->SetTribePassive(1, bEnemyPassive);
-	if (!FindEnemySite(Site)) { UE_LOG(LogShaman, Warning, TEXT("Planet: no land for the enemy tribe near the start.")); return; }
-	SpawnCircle(1, Site);
-	SpawnUnit(ShamanClass, ActiveData->ShamanUnitId, 1, UnitSpawnAt(Site, 100.f)); // on their circle
+	if (!Tribes) return;
+	Tribes->SetTribePassive(Tribe, bEnemyPassive);
+	bool bFound = false;
+	for (float Spacing = TribeSpacing; !bFound; Spacing *= 0.8f)
+	{
+		bFound = FindEnemySite(Site, Spacing > 4000.f ? Spacing : 0.f);
+		if (Spacing <= 4000.f) break;
+	}
+	if (!bFound) { UE_LOG(LogShaman, Warning, TEXT("Planet: no land for enemy tribe %d near the start."), Tribe); return; }
+	SpawnCircle(Tribe, Site);
+	SpawnUnit(ShamanClass, ActiveData->ShamanUnitId, Tribe, UnitSpawnAt(Site, 100.f)); // on their circle
 	for (int32 i = 0; i < NumBraves; ++i)
 	{
 		const float A = 2.f * PI * (i + 0.5f) / FMath::Max(1, NumBraves);
-		SpawnUnit(UnitClass, ActiveData->BraveUnitId, 1, UnitSpawnAt(Site + FVector2D(FMath::Cos(A), FMath::Sin(A)) * 700.f, 95.f));
+		SpawnUnit(UnitClass, ActiveData->BraveUnitId, Tribe, UnitSpawnAt(Site + FVector2D(FMath::Cos(A), FMath::Sin(A)) * 700.f, 95.f));
 	}
-	UE_LOG(LogShaman, Log, TEXT("Planet: enemy tribe %.0f m from the start, %s"), Site.Size() / 100.f, bEnemyPassive ? TEXT("passive") : TEXT("active"));
+	// Their Wildmen: the first dry spot around the village.
+	for (int32 k = 0; k < 16 && WildmenPerEnemy > 0; ++k)
+	{
+		const FVector2D Camp = Site + FVector2D(FMath::Cos(k * PI / 8.f), FMath::Sin(k * PI / 8.f)) * 2200.f;
+		const FTerrainSample S = UShamanTerrainSubsystem::Get(this)->QueryTerrain(GroundAt(Camp));
+		if (!S.bWalkable || S.bUnderwater || S.Height < 60.f) continue;
+		Camps.Add(S.Location);
+		for (int32 i = 0; i < WildmenPerEnemy; ++i)
+		{
+			const float A = 2.f * PI * i / WildmenPerEnemy;
+			SpawnUnit(UnitClass, ActiveData->WildmanUnitId, -1, UnitSpawnAt(Camp + FVector2D(FMath::Cos(A), FMath::Sin(A)) * 250.f, 95.f));
+		}
+		break;
+	}
+	UE_LOG(LogShaman, Log, TEXT("Planet: enemy tribe %d %.0f m from the start, %s"), Tribe, Site.Size() / 100.f, bEnemyPassive ? TEXT("passive") : TEXT("active"));
 }
 
 void AShamanPlanetGameMode::SpawnResources()
 {
 	const double T0 = FPlatformTime::Seconds();
-	const TArray<FPlanetResources::FKeepFree> KeepFree = { { GroundAt(FVector2D(900.f, 0.f)), 550.f }, { GroundAt(WildmenAt), 500.f } };
+	TArray<FPlanetResources::FKeepFree> KeepFree = { { GroundAt(FVector2D(900.f, 0.f)), 550.f }, { GroundAt(WildmenAt), 500.f } };
+	for (const FVector& Camp : Camps) KeepFree.Add({ Camp, 500.f });
 	const TArray<FPlanetResourceSpot> Spots = FPlanetResources::Generate(*UShamanTerrainSubsystem::Get(this), Settlements, KeepFree, Planet.Seed, Resources);
 	const double T1 = FPlatformTime::Seconds();
 	for (const FPlanetResourceSpot& S : Spots)
@@ -256,7 +284,8 @@ void AShamanPlanetGameMode::SetUpTribes()
 
 void AShamanPlanetGameMode::ShamanEnemyPassive(bool bPassive)
 {
-	if (UTribeSubsystem* Tribes = GetWorld()->GetSubsystem<UTribeSubsystem>()) Tribes->SetTribePassive(1, bPassive);
+	if (UTribeSubsystem* Tribes = GetWorld()->GetSubsystem<UTribeSubsystem>())
+		for (int32 Id = 1; Id < Tribes->GetNumTribes(); ++Id) Tribes->SetTribePassive(Id, bPassive);
 	if (GEngine) GEngine->AddOnScreenDebugMessage(-1, 5.f, FColor::Yellow, bPassive ? TEXT("The enemy tribe is harmless.") : TEXT("The enemy tribe fights back."));
 }
 
@@ -341,7 +370,14 @@ void AShamanPlanetGameMode::ShamanRaidTest(int32 Fighters)
 	}
 	ShamanEnemyPassive(false);
 	// The raids have noticed the awake tribe by then.
-	GetWorldTimerManager().SetTimer(RaidTestTimer, FTimerDelegate::CreateWeakLambda(this, [this]() { if (UShamanRaidSubsystem* Raids = UShamanRaidSubsystem::Get(this)) Raids->EndRest(1); }), 3.f, false);
+	GetWorldTimerManager().SetTimer(RaidTestTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		UShamanRaidSubsystem* Raids = UShamanRaidSubsystem::Get(this);
+		const UTribeSubsystem* All = GetWorld()->GetSubsystem<UTribeSubsystem>();
+		if (!Raids) return;
+		if (Raids->IsAtPeace(1, 0)) UShamanRaidSubsystem::NotifyAttack(All->GetReincarnationCircle(1), All->GetShaman(0)); // it needs a reason
+		else Raids->EndRest(1);
+	}), 3.f, false);
 }
 
 void AShamanPlanetGameMode::ShamanFilmRaid(float EverySeconds, int32 Shots)
@@ -400,7 +436,8 @@ void AShamanPlanetGameMode::SpawnPlanetContent()
 		const float A = 2.f * PI * i / FMath::Max(1, NumBraves);
 		SpawnUnit(UnitClass, ActiveData->BraveUnitId, 0, UnitSpawnAt(FVector2D(900.f + 320.f * FMath::Cos(A), 320.f * FMath::Sin(A)), 95.f));
 	}
-	if (bEnemyTribe) SpawnEnemyTribe();
+	if (bEnemyTribe)
+		for (int32 Id = 1; Id < ActiveData->Tribes.Num(); ++Id) SpawnEnemyTribe(Id);
 	SpawnResources();
 
 	// Wildmen for the Convert test.
@@ -484,10 +521,18 @@ void AShamanPlanetGameMode::StartPlay()
 	SetUpTribes();
 	if (bAllSpells)
 		if (const APlayerController* PC = GetWorld()->GetFirstPlayerController()) GiveAllSpells(Cast<AShamanCharacter>(PC->GetPawn()));
-	const FString Msg = FString::Printf(TEXT("Planet sandbox: %s%d Braves each%s. Console (~): ShamanFillSpellCharges, ShamanEnemyPassive 0"), bAllSpells ? TEXT("all spells, ") : TEXT(""), NumBraves,
-		bEnemyTribe && bEnemyPassive ? TEXT(", harmless enemy") : TEXT(""));
+	if (bFastMana)
+		if (const APlayerController* PC = GetWorld()->GetFirstPlayerController())
+			if (const AShamanCharacter* S = Cast<AShamanCharacter>(PC->GetPawn())) S->Spells->SetManaRegenLock(FTribeManaRules::MaxPerMinute(S->Spells->ManaConfig));
+	const FString Msg = GetWelcome();
 	UE_LOG(LogShaman, Log, TEXT("%s"), *Msg);
 	if (GEngine) GEngine->AddOnScreenDebugMessage(-1, 8.f, FColor::Yellow, Msg);
+}
+
+FString AShamanPlanetGameMode::GetWelcome() const
+{
+	return FString::Printf(TEXT("Planet sandbox: %s%d Braves each%s. Console (~): ShamanFillSpellCharges, ShamanEnemyPassive 0"), bAllSpells ? TEXT("all spells, ") : TEXT(""), NumBraves,
+		bEnemyTribe && bEnemyPassive ? TEXT(", harmless enemy") : TEXT(""));
 }
 
 void AShamanPlanetGameMode::RestartPlayer(AController* NewPlayer)
@@ -509,6 +554,7 @@ void AShamanPlanetGameMode::RegenerateWorld(int32 Seed)
 	if (UShamanTerrainSubsystem* T = UShamanTerrainSubsystem::Get(this)) T->ShutdownTerrain();
 	Circle = nullptr; Probe = nullptr; Sea = nullptr; Sun = nullptr; FillLight = nullptr;
 	Settlements.Reset();
+	Camps.Reset();
 	Planet.Seed = Seed;
 	EnsureWorldGenerated();
 	SetUpTribes(); // a save being loaded replaces all of it

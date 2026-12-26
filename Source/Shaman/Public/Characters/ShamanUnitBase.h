@@ -101,6 +101,8 @@ public:
 	bool ResolveGuardCentre(FVector& OutCentre);
 	FVector GetHomeLocation() const { return HomeLocation; }
 	/** Has no orders but to be at home: free for whatever its tribe's computer player wants. */
+	/** Its tribe keeps the peace with Other's (FRaidConfig::bOnlyWhenProvoked): it doesn't start a fight. */
+	bool IsAtPeaceWith(const AActor* Other) const;
 	bool IsAtLeisure() const { return Order == EFollowerOrder::GuardHome || Order == EFollowerOrder::Wander; }
 
 	// Combat

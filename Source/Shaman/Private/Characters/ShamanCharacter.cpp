@@ -88,7 +88,7 @@ void AShamanCharacter::BeginPlay()
 	}
 	Spells->OnSpellbookChanged.AddUObject(this, &AShamanCharacter::HandleSpellbookChanged);
 
-	for (const FName& Id : Data->StartingSpells) Spells->LearnSpell(Id);
+	for (const FName& Id : TribeDef && TribeDef->StartingSpells.Num() > 0 ? TribeDef->StartingSpells : Data->StartingSpells) Spells->LearnSpell(Id);
 	for (const FName& Id : Progression->GetPermanentSpells()) Spells->LearnSpell(Id); // Vault of Knowledge carry-over
 	// Map-specific discovery: spells taught by monuments on this map ("?" until learned). Monuments that begin play
 	// after this Shaman register themselves (AMonumentActor::BeginPlay).

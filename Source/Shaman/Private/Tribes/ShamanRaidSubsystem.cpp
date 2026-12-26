@@ -18,6 +18,7 @@
 #include "Terrain/ShamanTerrainSubsystem.h"
 #include "Core/ShamanLog.h"
 #include "Core/ShamanTargetRules.h"
+#include "Game/ShamanGameData.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 
@@ -32,6 +33,7 @@ namespace ShamanRaids
 	constexpr int32 MaxReachChecks = 5;       // path searches per choice of target, on flat maps
 	constexpr double WayCheckSeconds = 5.0;   // how often raiders under way see whether they can still get there
 	constexpr float ReachMargin = 300.f;      // as near as this to a building's wall is near enough
+	constexpr double GatherSeconds = 5.0;     // a provoked tribe waits this long at most for enough Braves to drop what they carry
 
 	const TCHAR* GoalName(ERaidGoal Goal)
 	{
@@ -40,6 +42,7 @@ namespace ShamanRaids
 		case ERaidGoal::Houses: return TEXT("houses");
 		case ERaidGoal::Shaman: return TEXT("the Shaman");
 		case ERaidGoal::Followers: return TEXT("followers");
+		case ERaidGoal::Provoker: return TEXT("whoever provoked it");
 		default:                return TEXT("outlying buildings");
 		}
 	}
@@ -133,6 +136,7 @@ bool UShamanRaidSubsystem::FindRaidOn(int32 TribeId, FVector& OutWhere, int32& O
 		for (const TWeakObjectPtr<AShamanUnitBase>& U : R.Raiders)
 		{
 			if (!U.IsValid() || !U->IsAlive() || U->IsInvisible()) continue;
+			if (R.Goal == ERaidGoal::Provoker && !IsNearBuildings(TribeId, R.Target->GetActorLocation(), Config->WarningRadius)) break; // a fight somewhere else
 			if (FShamanSpace::HorizontalDistance(this, U->GetActorLocation(), R.Target->GetActorLocation()) > Config->WarningRadius) continue;
 			OutWhere = R.Target->GetActorLocation();
 			OutRaiderTribe = P.Key;
@@ -152,7 +156,7 @@ FString UShamanRaidSubsystem::Describe(int32 TribeId) const
 		int32 Army = 0;
 		CollectFighters(TribeId, Free, Army);
 		return FString::Printf(TEXT("raids: %d so far, %d trained unit(s), %d free to go, %s"), R->Number, Army, Free.Num(),
-			R->RestUntil > Clock ? *FString::Printf(TEXT("none for %.0f s"), R->RestUntil - Clock) : TEXT("leaves when strong enough"));
+			R->RestUntil > Clock ? *FString::Printf(TEXT("none for %.0f s"), R->RestUntil - Clock) : GetConfig(TribeId)->bOnlyWhenProvoked ? (R->Grudges.Num() > 0 ? TEXT("provoked") : TEXT("keeps the peace")) : TEXT("leaves when strong enough"));
 	}
 	return FString::Printf(TEXT("raids: %s for %s with %d of %d, target %s"), R->Phase == ERaidPhase::Mustering ? TEXT("gathering") : TEXT("out"),
 		ShamanRaids::GoalName(R->Goal), R->Raiders.Num(), R->Started, *GetNameSafe(R->Target.Get()));
@@ -175,25 +179,173 @@ void UShamanRaidSubsystem::Advance(float Seconds)
 			continue;
 		}
 		const FRaidConfig& Config = *GetConfig(Id);
-		UTribeComponent* TC = Tribes->GetTribeComponent(Id);
-		FRaid& R = Raids.FindOrAdd(Id);
-		if (R.Tribe.Get() != TC)
-		{
-			R = FRaid();
-			R.Tribe = TC;
-			R.RestUntil = Clock + Config.FirstRaidSeconds;
-		}
-		Step(Id, R, Config);
+		Step(Id, FindRaid(Id, Tribes->GetTribeComponent(Id), Config), Config);
 	}
+}
+
+UShamanRaidSubsystem::FRaid& UShamanRaidSubsystem::FindRaid(int32 TribeId, UTribeComponent* TC, const FRaidConfig& Config)
+{
+	FRaid& R = Raids.FindOrAdd(TribeId);
+	if (R.Tribe.Get() != TC)
+	{
+		R = FRaid();
+		R.Tribe = TC;
+		R.RestUntil = Clock + (Config.bOnlyWhenProvoked ? 0.f : Config.FirstRaidSeconds);
+	}
+	return R;
+}
+
+// ---- Keeping the peace --------------------------------------------------------------------------------------------------
+
+void UShamanRaidSubsystem::NotifyAttack(const AActor* Victim, AActor* Causer, const AController* By)
+{
+	UShamanRaidSubsystem* Raids = Get(Victim);
+	if (!Raids) return;
+	const int32 TribeId = FShamanTargetRules::GetTribeOf(Victim);
+	const FRaidConfig* Config = TribeId >= 0 ? Raids->GetConfig(TribeId) : nullptr;
+	if (!Config || !Config->bOnlyWhenProvoked || !Raids->RunsTribe(TribeId)) return;
+	// It may be a projectile or a storm: whoever threw it counts.
+	AActor* Culprit = Causer;
+	if (Culprit && FShamanTargetRules::GetTribeOf(Culprit) < 0) Culprit = Culprit->GetInstigator() ? Culprit->GetInstigator() : Culprit->GetOwner();
+	if (!Culprit && By) Culprit = By->GetPawn();
+	const int32 Other = FShamanTargetRules::GetTribeOf(Culprit);
+	if (!FShamanTargetRules::AreHostile(TribeId, Other)) return;
+	const AShamanUnitBase* Unit = Cast<AShamanUnitBase>(Victim);
+	if ((Unit && Raids->IsRaiding(Unit)) || Raids->IsNearBuildings(Other, Victim->GetActorLocation(), Config->ProvokedRadius)) return;
+	FRaid& R = Raids->FindRaid(TribeId, Raids->GetWorld()->GetSubsystem<UTribeSubsystem>()->GetTribeComponent(TribeId), *Config);
+	Raids->AddGrudge(TribeId, R, *Config, Cast<AShamanUnitBase>(Culprit), Other, true);
+}
+
+bool UShamanRaidSubsystem::IsAtPeace(int32 TribeId, int32 OtherTribe) const
+{
+	const FRaidConfig* Config = FShamanTargetRules::AreHostile(TribeId, OtherTribe) ? GetConfig(TribeId) : nullptr;
+	if (!Config || !Config->bOnlyWhenProvoked) return false;
+	const FRaid* R = Raids.Find(TribeId);
+	return !R || !R->Grudges.Contains(OtherTribe);
+}
+
+bool UShamanRaidSubsystem::IsNearBuildings(int32 TribeId, const FVector& Where, float Radius) const
+{
+	for (const ABuildingActor* B : GetWorld()->GetSubsystem<UTribeSubsystem>()->GetBuildings(TribeId))
+		if (B && !B->IsPendingKillPending() && FShamanSpace::HorizontalDistance(this, B->GetActorLocation(), Where) <= Radius + B->GetFootprintRadius()) return true;
+	return false;
+}
+
+void UShamanRaidSubsystem::AddGrudge(int32 TribeId, FRaid& R, const FRaidConfig& Config, AShamanUnitBase* Culprit, int32 CulpritTribe, bool bAttacked)
+{
+	FGrudge* G = R.Grudges.Find(CulpritTribe);
+	if (!G)
+	{
+		G = &R.Grudges.Add(CulpritTribe);
+		G->Since = Clock;
+		UE_LOG(LogShaman, Log, TEXT("[Raid] tribe %d is provoked by tribe %d: %s %s."), TribeId, CulpritTribe, *GetNameSafe(Culprit), bAttacked ? TEXT("attacked") : TEXT("came too close"));
+	}
+	G->Until = Clock + Config.GrudgeSeconds;
+	// An attacker counts for more than somebody who is merely too close.
+	const bool bKnown = G->Culprit.IsValid() && G->Culprit->IsAlive();
+	if (Culprit && (!bKnown || (bAttacked && !G->bAttacked))) G->Culprit = Culprit;
+	G->bAttacked |= bAttacked;
+}
+
+void UShamanRaidSubsystem::UpdateGrudges(int32 TribeId, FRaid& R, const FRaidConfig& Config)
+{
+	const UTribeSubsystem* Tribes = GetWorld()->GetSubsystem<UTribeSubsystem>();
+	const float Hidden = FMath::Min(Config.ProvokedRadius, UShamanGameData::Get(this)->Status.InvisibleAggroRadius);
+	for (TActorIterator<AShamanUnitBase> It(GetWorld()); It; ++It)
+	{
+		AShamanUnitBase* U = *It;
+		if (!IsTargetValid(TribeId, U) || U->IsInsideBuilding()) continue;
+		const FTribeDefinition* Theirs = Tribes->GetDefinition(U->GetTribeId());
+		if (Theirs && !Theirs->bPlayerControlled && !IsRaiding(U)) continue; // a neighbour's Braves at work
+		if (IsNearBuildings(TribeId, U->GetActorLocation(), U->IsInvisible() ? Hidden : Config.ProvokedRadius)) AddGrudge(TribeId, R, Config, U, U->GetTribeId(), false);
+	}
+	for (auto It = R.Grudges.CreateIterator(); It; ++It)
+		if (Clock >= It->Value.Until && (R.Phase == ERaidPhase::Resting || R.TargetTribe != It->Key))
+		{
+			UE_LOG(LogShaman, Log, TEXT("[Raid] tribe %d is at peace with tribe %d again."), TribeId, It->Key);
+			It.RemoveCurrent();
+		}
+}
+
+bool UShamanRaidSubsystem::IsWorthFighting(int32 TribeId, const AShamanUnitBase* Unit, const FRaidConfig& Config, bool bAttacked) const
+{
+	return IsTargetValid(TribeId, Unit) && !Unit->IsInsideBuilding() && !Unit->IsInvisible()
+		&& (bAttacked || IsNearBuildings(TribeId, Unit->GetActorLocation(), Config.PursuitDistance));
+}
+
+AShamanUnitBase* UShamanRaidSubsystem::PickOpponent(int32 TribeId, int32 OfTribe, const FVector& From, const FRaidConfig& Config, bool bAttacked) const
+{
+	AShamanUnitBase* Best = nullptr;
+	float BestD = Config.PursuitDistance;
+	for (TActorIterator<AShamanUnitBase> It(GetWorld()); It; ++It)
+	{
+		if (It->GetTribeId() != OfTribe) continue;
+		const float D = FShamanSpace::HorizontalDistance(this, From, It->GetActorLocation());
+		if (D < BestD && IsWorthFighting(TribeId, *It, Config, bAttacked) && CanReach(From, *It)) { BestD = D; Best = *It; }
+	}
+	return Best;
+}
+
+void UShamanRaidSubsystem::TryRetaliate(int32 TribeId, FRaid& R, const FRaidConfig& Config)
+{
+	const UTribeSubsystem* Tribes = GetWorld()->GetSubsystem<UTribeSubsystem>();
+	FVector Anchor;
+	if (R.Grudges.Num() == 0 || Tribes->IsShamanless(TribeId) || !Tribes->GetSettlementAnchor(TribeId, Anchor)) return; // without a Shaman everybody protects the circle
+	// Attackers first, then the latest.
+	const FGrudge* G = nullptr;
+	int32 Against = INDEX_NONE;
+	for (const TPair<int32, FGrudge>& P : R.Grudges)
+		if (!G || (P.Value.bAttacked != G->bAttacked ? P.Value.bAttacked : P.Value.Until > G->Until)) { G = &P.Value; Against = P.Key; }
+	AShamanUnitBase* Target = G->Culprit.Get();
+	if (!Target || Target->GetTribeId() != Against || !IsWorthFighting(TribeId, Target, Config, G->bAttacked) || !CanReach(Anchor, Target))
+		Target = PickOpponent(TribeId, Against, Anchor, Config, G->bAttacked);
+	if (!Target) { R.RestUntil = Clock + 2.0; return; } // nobody there any more
+
+	TArray<AShamanUnitBase*> Fighters, Braves;
+	int32 Army = 0, AllBraves = 0;
+	CollectFighters(TribeId, Fighters, Army);
+	Fighters.SetNum(FMath::Min(FMath::CeilToInt(FMath::Max(0, Fighters.Num() - Config.HomeGuard) * Config.ArmyShare), Config.MaxRaiders));
+	CollectBraves(TribeId, Anchor, Braves, AllBraves, true);
+	const int32 Wanted = FRaidRules::BravesProvoked(Config, AllBraves);
+	if (Braves.Num() < Wanted && Clock < G->Since + ShamanRaids::GatherSeconds) return; // the rest still carry something
+	Braves.SetNum(FMath::Min(Braves.Num(), Wanted));
+	if (Braves.Num() + Fighters.Num() == 0) return;
+
+	R.Raiders.Reset();
+	for (AShamanUnitBase* U : Fighters) R.Raiders.Add(U);
+	for (AShamanUnitBase* U : Braves)
+	{
+		if (U->TribeMember->HasTask()) R.Tribe->CancelTask(U->TribeMember->GetCurrentTaskId(), TEXT("Raid"));
+		R.Raiders.Add(U);
+	}
+	AShamanUnitBase* Shaman = Tribes->GetShaman(TribeId);
+	const bool bShaman = Config.bShamanFights && Shaman && Shaman->IsAlive() && !Shaman->IsPanicking() && !Shaman->GetTower();
+	if (bShaman) R.Raiders.Add(Shaman);
+	R.Phase = ERaidPhase::Raiding;
+	R.Goal = ERaidGoal::Provoker;
+	SetTarget(R, Target);
+	const float Walk = WalkSeconds(R, Anchor);
+	R.PhaseUntil = Clock + Config.MaxRaidSeconds + Walk;
+	R.Started = R.Raiders.Num();
+	R.TargetsDone = 0;
+	R.NextWayCheck = 0.0;
+	R.RallyUntil = -1.0;
+	R.bRallied = FShamanSpace::HorizontalDistance(this, Anchor, Target->GetActorLocation()) <= Config.RallyDistance; // at the door: no waiting
+	++R.Number;
+	UE_LOG(LogShaman, Log, TEXT("[Raid] tribe %d goes after %s of tribe %d, %.0f s away: %d of %d Braves, %d of %d trained units%s."), TribeId, *Target->GetName(), Against, Walk,
+		Braves.Num(), AllBraves, Fighters.Num(), Army, bShaman ? TEXT(" and its Shaman") : TEXT(""));
 }
 
 // ---- One raid -----------------------------------------------------------------------------------------------------------
 
 void UShamanRaidSubsystem::Step(int32 TribeId, FRaid& R, const FRaidConfig& Config)
 {
+	if (Config.bOnlyWhenProvoked) UpdateGrudges(TribeId, R, Config);
 	if (R.Phase == ERaidPhase::Resting)
 	{
-		if (Clock >= R.RestUntil) TryLaunch(TribeId, R, Config);
+		if (Clock < R.RestUntil) return;
+		if (Config.bOnlyWhenProvoked) TryRetaliate(TribeId, R, Config);
+		else TryLaunch(TribeId, R, Config);
 		return;
 	}
 	PruneRaiders(TribeId, R);
@@ -215,8 +367,17 @@ void UShamanRaidSubsystem::Step(int32 TribeId, FRaid& R, const FRaidConfig& Conf
 	}
 
 	if (Clock >= R.PhaseUntil) { EndRaid(TribeId, R, &Config, TEXT("took too long")); return; }
+	if (R.Goal == ERaidGoal::Provoker)
+	{
+		const FGrudge* G = R.Grudges.Find(R.TargetTribe);
+		if (!IsWorthFighting(TribeId, Cast<AShamanUnitBase>(R.Target.Get()), Config, G && G->bAttacked) && !Retarget(TribeId, R, Config))
+		{
+			EndRaid(TribeId, R, &Config, TEXT("nobody left to fight"));
+			return;
+		}
+	}
 	const ABuildingActor* Present = Cast<ABuildingActor>(R.Target.Get());
-	if (!Present || !Present->IsReincarnationSite() || !IsTargetValid(TribeId, Present))
+	if (R.Goal != ERaidGoal::Provoker && (!Present || !Present->IsReincarnationSite() || !IsTargetValid(TribeId, Present)))
 		if (ABuildingActor* Circle = FindOpenCircle(TribeId, R, Config))
 		{
 			UE_LOG(LogShaman, Log, TEXT("[Raid] tribe %d turns on the circle %s: its Shaman is dead."), TribeId, *Circle->GetName());
@@ -303,6 +464,13 @@ void UShamanRaidSubsystem::SetTarget(FRaid& R, AActor* Target) const
 bool UShamanRaidSubsystem::Retarget(int32 TribeId, FRaid& R, const FRaidConfig& Config)
 {
 	const FVector From = GetCentre(R);
+	if (R.Goal == ERaidGoal::Provoker)
+	{
+		const FGrudge* G = R.Grudges.Find(R.TargetTribe);
+		AShamanUnitBase* Other = PickOpponent(TribeId, R.TargetTribe, From, Config, G && G->bAttacked);
+		if (Other) SetTarget(R, Other);
+		return Other != nullptr;
+	}
 	AActor* Next = PickTarget(TribeId, R.Goal, From, Config);
 	if (!Next && R.Goal == ERaidGoal::Followers) Next = PickTarget(TribeId, R.Goal = ERaidGoal::Shaman, From, Config);
 	else if (!Next && R.Goal != ERaidGoal::Shaman) Next = PickTarget(TribeId, ERaidGoal::Followers, From, Config);
@@ -372,7 +540,7 @@ FVector UShamanRaidSubsystem::FindMusterPoint(int32 TribeId, const FVector& Anch
 	return Best;
 }
 
-void UShamanRaidSubsystem::CollectBraves(int32 TribeId, const FVector& Where, TArray<AShamanUnitBase*>& Out, int32& OutAll) const
+void UShamanRaidSubsystem::CollectBraves(int32 TribeId, const FVector& Where, TArray<AShamanUnitBase*>& Out, int32& OutAll, bool bUrgent) const
 {
 	const UTribeSubsystem* Tribes = GetWorld()->GetSubsystem<UTribeSubsystem>();
 	const UTribeComponent* TC = Tribes->GetTribeComponent(TribeId);
@@ -388,7 +556,7 @@ void UShamanRaidSubsystem::CollectBraves(int32 TribeId, const FVector& Where, TA
 			// Building, praying and training go on. Gathering can wait, and so can having children.
 			const FTribeTask* Task = TC->FindTask(U->TribeMember->GetCurrentTaskId());
 			EResourceType Type;
-			if (!Task || !FGatherRules::ResourceOfTag(Task->Type, Type)) continue;
+			if (!Task || (!FGatherRules::ResourceOfTag(Task->Type, Type) && !(bUrgent && (Task->Type == FGameplayTag::RequestGameplayTag(TEXT("Task.Build"), false) || Task->Type == FGameplayTag::RequestGameplayTag(TEXT("Task.Repair"), false))))) continue;
 		}
 		if (FShamanSpace::HorizontalDistance(this, U->GetActorLocation(), Where) <= ShamanRaids::BraveRadius) Out.Add(U);
 	}
@@ -665,6 +833,14 @@ void UShamanRaidSubsystem::GetSaveStates(TArray<FShamanSavedRaid>& Out, const FS
 		S.TargetRecord = RecordOf(R.Target.Get());
 		for (const TWeakObjectPtr<AShamanUnitBase>& U : R.Raiders)
 			if (RecordOf(U.Get()) != INDEX_NONE) S.RaiderRecords.Add(RecordOf(U.Get()));
+		for (const TPair<int32, FGrudge>& G : R.Grudges)
+		{
+			FShamanSavedGrudge& Saved = S.Grudges.AddDefaulted_GetRef();
+			Saved.TribeId = G.Key;
+			Saved.Remaining = (float)FMath::Max(0.0, G.Value.Until - Clock);
+			Saved.bAttacked = G.Value.bAttacked;
+			Saved.CulpritRecord = RecordOf(G.Value.Culprit.Get());
+		}
 	}
 }
 
@@ -679,7 +855,7 @@ void UShamanRaidSubsystem::RestoreSaveStates(const TArray<FShamanSavedRaid>& Sta
 		FRaid& R = Raids.Add(S.TribeId);
 		R.Tribe = TC;
 		R.Phase = (ERaidPhase)FMath::Min<uint8>(S.Phase, (uint8)ERaidPhase::Raiding);
-		R.Goal = (ERaidGoal)FMath::Min<uint8>(S.Goal, (uint8)ERaidGoal::Followers);
+		R.Goal = (ERaidGoal)FMath::Min<uint8>(S.Goal, (uint8)ERaidGoal::Provoker);
 		(R.Phase == ERaidPhase::Resting ? R.RestUntil : R.PhaseUntil) = Clock + S.Remaining;
 		R.Number = S.Number;
 		R.Started = S.Started;
@@ -691,5 +867,13 @@ void UShamanRaidSubsystem::RestoreSaveStates(const TArray<FShamanSavedRaid>& Sta
 		R.TargetTribe = FShamanTargetRules::GetTribeOf(R.Target.Get());
 		for (const int32 Id : S.RaiderRecords)
 			if (AShamanUnitBase* U = Cast<AShamanUnitBase>(Ctx.RecordToActor.FindRef(Id).Get())) R.Raiders.Add(U);
+		for (const FShamanSavedGrudge& Saved : S.Grudges)
+		{
+			FGrudge& G = R.Grudges.Add(Saved.TribeId);
+			G.Since = Clock;
+			G.Until = Clock + Saved.Remaining;
+			G.bAttacked = Saved.bAttacked;
+			G.Culprit = Cast<AShamanUnitBase>(Ctx.RecordToActor.FindRef(Saved.CulpritRecord).Get());
+		}
 	}
 }

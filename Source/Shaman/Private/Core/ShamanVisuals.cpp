@@ -1,4 +1,5 @@
 #include "Core/ShamanVisuals.h"
+#include "Game/ShamanGameData.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -27,6 +28,13 @@ FLinearColor ShamanVisuals::GetTeamColor(int32 TribeId, int32 PlayerTribeId)
 	if (TribeId < 0) return FLinearColor(0.5f, 0.5f, 0.5f, 1.f);         // Wildmen / unaligned: grey
 	if (TribeId == PlayerTribeId) return FLinearColor(0.1f, 0.3f, 1.f, 1.f); // friendly: blue
 	return FLinearColor(0.95f, 0.08f, 0.06f, 1.f);                           // enemy: red
+}
+
+FLinearColor ShamanVisuals::GetTeamColor(const UObject* WorldContext, int32 TribeId, int32 PlayerTribeId)
+{
+	const UShamanGameData* Data = UShamanGameData::Get(WorldContext);
+	const FTribeDefinition* T = TribeId != PlayerTribeId && Data->Tribes.Num() > 2 ? Data->GetTribe(TribeId) : nullptr;
+	return T ? T->Color : GetTeamColor(TribeId, PlayerTribeId);
 }
 
 void ShamanVisuals::ApplyMesh(UStaticMeshComponent* Comp, const TSoftObjectPtr<UStaticMesh>& Mesh, UStaticMesh* Fallback,

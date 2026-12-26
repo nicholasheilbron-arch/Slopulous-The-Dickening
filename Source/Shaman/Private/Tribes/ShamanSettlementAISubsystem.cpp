@@ -118,9 +118,11 @@ void UShamanSettlementAISubsystem::Advance(float Seconds)
 
 void UShamanSettlementAISubsystem::CollectHostiles(int32 TribeId, TArray<AShamanUnitBase*>& Out) const
 {
+	const UShamanRaidSubsystem* Raids = UShamanRaidSubsystem::Get(this);
 	for (TActorIterator<AShamanUnitBase> It(GetWorld()); It; ++It)
 	{
 		AShamanUnitBase* U = *It;
+		if (U && Raids && Raids->IsAtPeace(TribeId, U->GetTribeId())) continue; // nothing to fear from them
 		// Another tribe's living units. Wildmen (tribe -1) are harmless; units inside a building can't be seen.
 		if (U && !U->IsPendingKillPending() && U->IsAlive() && U->GetTribeId() >= 0 && U->GetTribeId() != TribeId && !U->IsInsideBuilding()) Out.Add(U);
 	}

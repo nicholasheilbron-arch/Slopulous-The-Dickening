@@ -19,6 +19,8 @@ struct SHAMAN_API FTribeDefinition
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bPlayerControlled = false;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 BaseCapacity = 10;          // population cap before houses
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) EFollowerOrder DefaultFollowerOrder = EFollowerOrder::GuardHome;
+	/** What this tribe's Shaman knows at the start. Empty = UShamanGameData::StartingSpells. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) TArray<FName> StartingSpells;
 	/** Phase 4.1: how the computer develops this tribe's settlement (ignored for the player's tribe). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FSettlementAIConfig Settlement;
 	/** Phase 4.2: when, how strong and at what it raids (ignored for the player's tribe). */

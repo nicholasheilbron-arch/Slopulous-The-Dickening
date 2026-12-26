@@ -38,14 +38,22 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category="Planet") int32 NumWildmen = 4;
 	/** Braves each tribe starts with. */
 	UPROPERTY(EditDefaultsOnly, Category="Sandbox") int32 NumBraves = 6;
-	/** An enemy tribe (Shaman, circle, Braves) this far from the start, where there is land. */
+	/** Every enemy tribe of the game data (one, on the sandbox map) gets a Shaman, a circle and Braves this far from the start, where there is land. */
 	UPROPERTY(EditDefaultsOnly, Category="Sandbox") bool bEnemyTribe = true;
 	UPROPERTY(EditDefaultsOnly, Category="Sandbox") float EnemyDistance = 7000.f;
+	/** With several enemies: the least distance between any two tribes, the player's too (nearer if there is no room). 0 = no matter. */
+	UPROPERTY(EditDefaultsOnly, Category="Sandbox") float TribeSpacing = 0.f;
+	/** Enemies only where one can walk to from the start. */
+	UPROPERTY(EditDefaultsOnly, Category="Sandbox") bool bEnemiesInReach = false;
+	/** Wildmen beside every enemy circle, for a Shaman who knows Convert. */
+	UPROPERTY(EditDefaultsOnly, Category="Sandbox") int32 WildmenPerEnemy = 0;
 	/** The enemy never fights, casts, raids or builds. Console: ShamanEnemyPassive 0 wakes it up. */
 	UPROPERTY(EditDefaultsOnly, Category="Sandbox") bool bEnemyPassive = true;
 	/** The player starts with every working spell, fully charged. */
 	UPROPERTY(EditDefaultsOnly, Category="Sandbox") bool bAllSpells = true;
 	UPROPERTY(EditDefaultsOnly, Category="Sandbox") int32 SuperSpellCharges = 3;
+	/** The player's mana comes in as with 100 working Braves (console: ShamanLockManaRegen off). */
+	UPROPERTY(EditDefaultsOnly, Category="Sandbox") bool bFastMana = false;
 	/** Trees, berries, stone and ore: laid out from the planet's seed. */
 	UPROPERTY(EditDefaultsOnly, Category="Planet") FPlanetResourceConfig Resources;
 	/** Added to the player's stockpile. Nothing: Braves gather it (console: ShamanGiveResources). */
@@ -96,9 +104,11 @@ protected:
 	FTransform UnitSpawnAt(const FVector2D& OffsetFromStart, float HalfHeight) const;
 	void SpawnPlanetContent();
 	ABuildingActor* SpawnCircle(int32 Tribe, const FVector2D& Offset);
-	/** Land around it, as near to EnemyDistance as it gets. */
-	bool FindEnemySite(FVector2D& OutOffset) const;
-	void SpawnEnemyTribe();
+	/** Land around it, as near to EnemyDistance as it gets, at least Spacing from every settlement so far. */
+	bool FindEnemySite(FVector2D& OutOffset, float Spacing = 0.f) const;
+	void SpawnEnemyTribe(int32 Tribe);
+	/** Shown when the game starts. */
+	virtual FString GetWelcome() const;
 	void SpawnResources();
 	/** Orders and resources. After the units and tribes have begun play: that sets their defaults. */
 	void SetUpTribes();
@@ -124,6 +134,8 @@ protected:
 	UPROPERTY(Transient) ABuildingActor* Circle = nullptr;
 	/** Where the tribes' circles stand. */
 	TArray<FVector> Settlements;
+	/** Camps of Wildmen beside the enemies. */
+	TArray<FVector> Camps;
 	UPROPERTY(Transient) ASurfaceProbeActor* Probe = nullptr;
 	UPROPERTY(Transient) APlanetWaterActor* Sea = nullptr;
 	/** Turns the sun with the place looked at (Up there), so it always stands at SunElevation. */

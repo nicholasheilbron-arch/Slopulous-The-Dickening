@@ -9,7 +9,8 @@ enum class ERaidGoal : uint8
 	Outlying, // the least defended building, at the edge of the settlement if there is a choice
 	Houses,   // houses, to stop the tribe growing (any building if there are none)
 	Shaman,   // the enemy Shaman, wherever she is (any building while she is dead)
-	Followers UMETA(Hidden) // no building left or none in reach: the least defended follower. Never picked by weight
+	Followers UMETA(Hidden), // no building left or none in reach: the least defended follower. Never picked by weight
+	Provoker UMETA(Hidden)   // whoever provoked the tribe, then others of the same tribe close by (bOnlyWhenProvoked)
 };
 
 /**
@@ -24,6 +25,23 @@ struct SHAMAN_API FRaidConfig
 
 	/** Off = trained units only guard their home. Ignored for the player's tribe. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Raids") bool bEnabled = true;
+
+	/** The tribe keeps the peace: no raids by the clock, and it leaves other tribes alone, until one of them attacks it or comes
+	 *  within ProvokedRadius of a building. Then it sends Braves, free trained units and its Shaman after whoever did it. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Raids|Provoked") bool bOnlyWhenProvoked = false;
+	/** An enemy this close to a building is a provocation. Units of other computer tribes only while they are out on a raid. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Raids|Provoked", meta=(ClampMin="0")) float ProvokedRadius = 1500.f;
+	/** Share of the tribe's Braves that goes to fight... */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Raids|Provoked", meta=(ClampMin="0", ClampMax="1")) float ProvokedBraveShare = 0.5f;
+	/** ...at least this many (or all there are), at most MaxProvokedBraves. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Raids|Provoked", meta=(ClampMin="0")) int32 MinProvokedBraves = 4;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Raids|Provoked", meta=(ClampMin="0")) int32 MaxProvokedBraves = 15;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Raids|Provoked") bool bShamanFights = true;
+	/** So long after the last provocation the tribe is at peace again. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Raids|Provoked", meta=(ClampMin="0")) float GrudgeSeconds = 60.f;
+	/** Somebody who only came too close is followed this far from the village; an attacker as far as it takes. Also how far the
+	 *  party looks for others of that tribe once the culprit is gone. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Raids|Provoked", meta=(ClampMin="0")) float PursuitDistance = 4000.f;
 
 	/** Chance of each goal, relative to the others; one is picked per raid. All 0 = outlying buildings. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Raids|Goal", meta=(ClampMin="0")) float OutlyingWeight = 1.f;
@@ -83,6 +101,8 @@ struct SHAMAN_API FRaidRules
 	static int32 RaidSize(const FRaidConfig& Config, int32 Fighters);
 	/** How many Braves go along with Fighters trained raiders. */
 	static int32 BravesToTake(const FRaidConfig& Config, int32 Fighters, int32 Braves);
+	/** How many of the tribe's Braves go after whoever provoked it. */
+	static int32 BravesProvoked(const FRaidConfig& Config, int32 Braves);
 	/** Roll01 in [0,1). */
 	static ERaidGoal PickGoal(const FRaidConfig& Config, float Roll01);
 	/** Lower = better: fewest defenders first, then far from the settlement's centre and close to the raiders. */

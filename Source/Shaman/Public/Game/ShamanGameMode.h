@@ -87,7 +87,8 @@ protected:
 	virtual void EnsureWorldGenerated();
 	/** Body of the ShamanRegenerate console command. */
 	virtual void RegenerateWorld(int32 Seed);
-	void ResolveGameData();
+	/** Finds ActiveData once. A mode with rules of its own changes a copy of it (AShamanBattlePlanetGameMode). */
+	virtual void ResolveGameData();
 	void SpawnWorld();
 	void DestroyWorld();
 	FVector GroundPoint(const FVector2D& P) const;

@@ -173,7 +173,7 @@ void AShamanHUD::DrawMap(const AShamanCharacter* S, const AShamanPlayerControlle
 	for (TActorIterator<ABuildingActor> It(GetWorld()); It; ++It)
 	{
 		if (!IsValid(*It) || !SpotOf(*It, At)) continue;
-		const FLinearColor C = ShamanVisuals::GetTeamColor(It->TribeId, Mine);
+		const FLinearColor C = ShamanVisuals::GetTeamColor(this, It->TribeId, Mine);
 		if (It->IsReincarnationSite()) // a ring
 		{
 			DrawDisc(At, 5.f * UI, FLinearColor::White);
@@ -194,13 +194,13 @@ void AShamanHUD::DrawMap(const AShamanCharacter* S, const AShamanPlayerControlle
 		if (U->IsShaman()) { if (NumShamans < UE_ARRAY_COUNT(Shamans)) Shamans[NumShamans++] = U; continue; }
 		if (!SpotOf(U, At)) continue;
 		const float Half = 1.3f * UI;
-		DrawRect(U->GetTribeId() < 0 ? FLinearColor(0.85f, 0.85f, 0.8f) : ShamanVisuals::GetTeamColor(U->GetTribeId(), Mine), At.X - Half, At.Y - Half, 2.f * Half, 2.f * Half);
+		DrawRect(U->GetTribeId() < 0 ? FLinearColor(0.85f, 0.85f, 0.8f) : ShamanVisuals::GetTeamColor(this, U->GetTribeId(), Mine), At.X - Half, At.Y - Half, 2.f * Half, 2.f * Half);
 	}
 	for (int32 i = 0; i < NumShamans; ++i) // on top of everybody else
 		if (SpotOf(Shamans[i], At))
 		{
 			DrawDisc(At, 3.8f * UI, FLinearColor::White);
-			DrawDisc(At, 2.7f * UI, ShamanVisuals::GetTeamColor(Shamans[i]->GetTribeId(), Mine));
+			DrawDisc(At, 2.7f * UI, ShamanVisuals::GetTeamColor(this, Shamans[i]->GetTribeId(), Mine));
 		}
 
 	// A raid on the player: a red spot with a ring running out from it, twice a second. Beyond the map, at its edge.

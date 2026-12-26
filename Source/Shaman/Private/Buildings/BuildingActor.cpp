@@ -5,6 +5,7 @@
 #include "Tribes/ShamanPopulationSubsystem.h"
 #include "Tribes/TribeSubsystem.h"
 #include "TribeComponent.h"
+#include "Tribes/ShamanRaidSubsystem.h"
 #include "TribeMemberComponent.h"
 #include "Core/ShamanVisuals.h"
 #include "Core/ShamanLog.h"
@@ -508,6 +509,7 @@ float ABuildingActor::ApplyBuildingDamage(float Amount, AActor* DamageSource)
 	if (Amount <= 0.f || Health <= 0.f || IsInvulnerable() || IsPendingKillPending()) return 0.f;
 	const float Taken = FMath::Min(Amount, Health);
 	Health -= Taken;
+	UShamanRaidSubsystem::NotifyAttack(this, DamageSource);
 	UE_LOG(LogShaman, Log, TEXT("[Build] %s took %.0f damage from %s (%.0f / %.0f)."), *GetName(), Taken, *GetNameSafe(DamageSource), Health, GetMaxHealth());
 	if (Health <= 0.f)
 	{
@@ -538,6 +540,7 @@ bool ABuildingActor::Ignite(AActor* Source)
 	if (Fire.BurnSeconds <= 0.f || Health <= 0.f || IsInvulnerable() || IsPendingKillPending()) return false;
 	BurnTimeLeft = FMath::Max(BurnTimeLeft, Fire.BurnSeconds);
 	BurnSource = Source;
+	UShamanRaidSubsystem::NotifyAttack(this, Source);
 	UE_LOG(LogShaman, Log, TEXT("[Build] %s is on fire for %.0f s (lit by %s)."), *GetName(), BurnTimeLeft, *GetNameSafe(Source));
 	DriveOutOccupants(FShamanTargetRules::GetTribeOf(Source), Fire.OccupantPanicSeconds);
 	RefreshFire();

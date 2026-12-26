@@ -20,6 +20,8 @@ You don't need Unreal Engine for this.
 2. Unzip it and start `Shaman.exe` in the `SHAMAN` folder.
 3. The game isn't digitally signed, so Windows may warn about an unknown publisher. The publisher is nheilbro.
 
+The game opens the map `PlanetTest`. For a map made for fighting and spells, open the console (`~`) and type `open BattlePlanet`: three enemy tribes that leave you alone until you provoke them or come near their buildings, and fast mana for you. `open PlanetTest` takes you back.
+
 There is no menu yet: press Alt+F4 to quit.
 
 ## Run it from source
@@ -28,6 +30,8 @@ You need Windows, **Unreal Engine 5.9**, Visual Studio with the C++ game develop
 1. Install Git LFS (`git lfs install`), then clone this repository. "Download ZIP" may leave out the real asset files.
 2. Double-click `Shaman.uproject` and let it build the missing modules. The first start takes several minutes.
 3. The map `PlanetTest` opens. Press **Play**.
+
+For fighting and spells, open the map `BattlePlanet` instead.
 
 For another planet, open the map in the console with a seed: `open PlanetTest?Seed=7`.
 

@@ -17,6 +17,7 @@
 #include "Tribes/TribeSubsystem.h"
 #include "TribeMemberComponent.h"
 #include "TribeComponent.h"
+#include "Tribes/ShamanRaidSubsystem.h"
 #include "TribeRegistrySubsystem.h"
 #include "Core/ShamanTargetRules.h"
 #include "Core/ShamanVisuals.h"
@@ -209,7 +210,7 @@ void AShamanUnitBase::RefreshTint()
 	const int32 Tribe = GetTribeId();
 	FLinearColor Color;
 	if (ShamanVisuals::TeamColorsEnabled())
-		Color = ShamanVisuals::GetTeamColor(Tribe, ShamanTribe::Player);
+		Color = ShamanVisuals::GetTeamColor(this, Tribe, ShamanTribe::Player);
 	else
 	{
 		const UShamanGameData* Data = UShamanGameData::Get(this);
@@ -470,6 +471,12 @@ bool AShamanUnitBase::IsMeleeReady() const
 	return IsAlive() && Row.bCanFight && !IsRagdolling() && GetWorld()->GetTimeSeconds() - LastMeleeTime >= Row.MeleeCooldown * GetAttackCooldownMultiplier();
 }
 
+bool AShamanUnitBase::IsAtPeaceWith(const AActor* Other) const
+{
+	const UShamanRaidSubsystem* Raids = UShamanRaidSubsystem::Get(this);
+	return Raids && Raids->IsAtPeace(GetTribeId(), FShamanTargetRules::GetTribeOf(Other));
+}
+
 AActor* AShamanUnitBase::FindMeleeTarget() const
 {
 	TArray<FOverlapResult> Hits;
@@ -481,7 +488,7 @@ AActor* AShamanUnitBase::FindMeleeTarget() const
 	for (const FOverlapResult& H : Hits)
 	{
 		AActor* A = H.GetActor();
-		if (!A || A == this || !FShamanTargetRules::CanTarget(this, A, ESpellTargetFilter::EnemiesOnly, false)) continue;
+		if (!A || A == this || !FShamanTargetRules::CanTarget(this, A, ESpellTargetFilter::EnemiesOnly, false) || IsAtPeaceWith(A)) continue;
 		const FVector To = A->GetActorLocation() - GetActorLocation();
 		if (FVector::DotProduct(FShamanSpace::HorizontalDirection(this, GetActorLocation(), A->GetActorLocation()), GetActorForwardVector()) < 0.2f) continue;
 		if (FShamanSpace::HorizontalDistance(this, GetActorLocation(), A->GetActorLocation()) > GetMeleeReach(A)) continue;
@@ -581,7 +588,7 @@ AActor* AShamanUnitBase::FindRangedTarget() const
 	for (const FOverlapResult& H : Hits)
 	{
 		AActor* A = H.GetActor();
-		if (!A || A == this || !FShamanTargetRules::CanTarget(this, A, ESpellTargetFilter::EnemiesOnly, false)) continue;
+		if (!A || A == this || !FShamanTargetRules::CanTarget(this, A, ESpellTargetFilter::EnemiesOnly, false) || IsAtPeaceWith(A)) continue;
 		const float D = FShamanSpace::HorizontalDistance(this, GetActorLocation(), A->GetActorLocation());
 		if (D <= GetRangedReach() && D < BestD) { BestD = D; Best = A; }
 	}
@@ -653,6 +660,7 @@ bool AShamanUnitBase::UpdatePreaching(float DeltaSeconds)
 		return U && !U->IsPendingKillPending() && U->IsAlive() && !U->IsInsideBuilding() && U->TribeMember
 			&& !FShamanTargetRules::IsHiddenFrom(this, U) // can't preach to someone it can't see
 			&& !U->IsPanicking() // Swarm: too busy running to listen
+			&& !IsAtPeaceWith(U)
 			&& FPreachRules::CanPreachTo(MyTribe, U->GetTribeId(), U->TribeMember->IsFollower(), U->GetRow().Role);
 	};
 
@@ -680,6 +688,7 @@ bool AShamanUnitBase::UpdatePreaching(float DeltaSeconds)
 			if (FShamanSpace::HorizontalDistance(this, GetActorLocation(), U->GetActorLocation()) > Row.PreachRadius) continue;
 			PreachListeners.Add({ U, 0.f });
 			U->ListeningTo = this;
+			UShamanRaidSubsystem::NotifyAttack(U, this);
 			Reveal(TEXT("Preached"));
 			UE_LOG(LogShaman, Log, TEXT("[Preach] %s (tribe %d) is listening to %s (tribe %d)."), *U->GetName(), U->GetTribeId(), *GetName(), MyTribe);
 		}
@@ -724,6 +733,7 @@ bool AShamanUnitBase::Hypnotize(int32 ByTribe, float Seconds)
 	if (IsShaman() || !IsAlive() || IsInsideBuilding() || !TribeMember->IsFollower()) return false;
 	const int32 Home = IsHypnotized() ? GetHypnotizedFrom() : From; // taken from a hypnotizer: it still goes back to its own
 	if (Home == ByTribe) { EndHypnosis(Home); return true; }
+	if (const UTribeSubsystem* Tribes = GetWorld()->GetSubsystem<UTribeSubsystem>()) UShamanRaidSubsystem::NotifyAttack(this, Tribes->GetShaman(ByTribe));
 	ChangeTribe(ByTribe); // ends its task, its listeners' and every other status
 	SetOrder(EFollowerOrder::HoldPosition, GetActorLocation()); // fights where it stands: following would take it out of the battle
 	Status->Apply(ShamanStatusTags::Hypnotized(), Seconds, ByTribe, (float)Home);

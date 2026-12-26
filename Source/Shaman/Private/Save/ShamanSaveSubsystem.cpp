@@ -189,6 +189,9 @@ bool UShamanSaveSubsystem::RestoreWorld(const UShamanSaveGame* Save, FString* Ou
 	}
 	UShamanTerrainSubsystem* Planet = UShamanTerrainSubsystem::Get(W);
 	if (Save->bPlanet != (Planet && Planet->IsPlanetActive())) return Fail(Save->bPlanet ? TEXT("that game was saved on a planet") : TEXT("that game was saved on a flat map"));
+	const UTribeSubsystem* Present = W->GetSubsystem<UTribeSubsystem>();
+	if (Present && Save->Tribes.Num() > 0 && Present->GetNumTribes() > 0 && Save->Tribes.Num() != Present->GetNumTribes())
+		return Fail(TEXT("that game was saved on a map with other tribes: open that map first"));
 	if (Save->bPlanet)
 	{
 		if (!FPlanetSettings::StaticStruct()->CompareScriptStruct(&Planet->GetPlanetSettings(), &Save->Planet, PPF_None))

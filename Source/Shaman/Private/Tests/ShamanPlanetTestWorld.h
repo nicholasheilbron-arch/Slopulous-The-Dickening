@@ -24,12 +24,19 @@ namespace ShamanPlanetTestsPrivate
 		UShamanTerrainSubsystem* T = nullptr;
 
 		/** bEnemyAwake: the enemy tribe plays, as after ShamanEnemyPassive 0. */
-		explicit FGamePlanet(int32 Seed, bool bEnemyAwake = false)
+		explicit FGamePlanet(int32 Seed, bool bEnemyAwake = false) { Build(AShamanPlanetGameMode::StaticClass(), &Seed, &bEnemyAwake); }
+		/** Another planet game mode, just as it is, and really the world's (so its tribes are the game data's). Reset it with
+		 *  CopyGameState(nullptr, nullptr) before the world goes (FRaidPlanet does). */
+		explicit FGamePlanet(TSubclassOf<AShamanPlanetGameMode> Class) { Build(Class, nullptr, nullptr); }
+
+	private:
+		void Build(UClass* Class, const int32* Seed, const bool* bEnemyAwake)
 		{
 			W.World->GetWorldSettings()->bEnableWorldBoundsChecks = false;
-			Mode = W.World->SpawnActor<AShamanPlanetGameMode>();
-			Mode->Planet.Seed = Seed;
-			Mode->bEnemyPassive = !bEnemyAwake;
+			Mode = W.World->SpawnActor<AShamanPlanetGameMode>(Class);
+			if (Seed) Mode->Planet.Seed = *Seed;
+			if (bEnemyAwake) Mode->bEnemyPassive = !*bEnemyAwake;
+			if (!Seed) W.World->CopyGameState(Mode, nullptr);
 			Mode->RestartPlayer(nullptr); // makes the world; nobody to spawn
 			// Actors don't begin play by themselves in this world. Buildings first: units look for theirs.
 			TArray<AActor*> Late;
@@ -39,6 +46,8 @@ namespace ShamanPlanetTestsPrivate
 			W.SpawnUnit<AShamanCharacter>(W.Data->ShamanUnitId, 0, Mode->GetPlayerSpawnTransform().GetLocation()); // the stockpile is hers
 			T = UShamanTerrainSubsystem::Get(W.World);
 		}
+
+	public:
 		TArray<AResourceNode*> Nodes() const
 		{
 			TArray<AResourceNode*> Out;

@@ -65,6 +65,8 @@ protected:
 	void Engage(AShamanUnitBase* U, AActor* T);
 	void FollowOrders(AShamanUnitBase* U);
 	bool TryCastAt(AShamanUnitBase* U, AActor* T);
+	/** A computer tribe's Shaman with nothing to fight casts Convert at Wildmen in range, while there is room for them. */
+	bool TryRecruit(AShamanUnitBase* U);
 	/** RepathDistance: a move already under way is only redirected once Dest moved this far (guards walking a ring use a
 	 *  short one so they follow the moving ring point smoothly). */
 	void MoveToward(const FVector& Dest, float Acceptance, float RepathDistance = 120.f);
@@ -103,6 +105,7 @@ protected:
 	TArray<TWeakObjectPtr<AShamanUnitBase>> Squeezing;  // passing through these
 	float SurfaceAcceptance = 100.f;
 	float DecisionTimer = 0.f;
+	double NextRecruitLook = 0.0;
 	double LastThinkTime = -1.0; // preaching advances by the time between decisions (3.3)
 	// Swarm panic (Phase 3)
 	bool bPanicking = false;

@@ -1,5 +1,7 @@
 # SHAMAN: handoff notes
 
+> **Outdated, kept for history.** These notes describe the Unreal Engine 4.27 version from autumn 2026. The project now runs on Unreal Engine 5.9: see [README.md](README.md) and [Handoffs/SHAMAN_Next_Session.md](Handoffs/SHAMAN_Next_Session.md).
+
 Paste this file into a new chat along with the original design spec and the repository.
 
 ## Project

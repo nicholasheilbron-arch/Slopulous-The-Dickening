@@ -2,7 +2,7 @@
 
 State on 2026-12-24. 289 tests; all pass, except that `Shaman.Planet.VolcanoLavaBombs` fails now and then by chance (see the milestone B handoff).
 
-**Where to work:** branch `feature/enemy-planet` in `C:\Shaman UE5`, cut from `ue5/port`, which holds everything before it (`feature/planet-resources` is merged and pushed). Backups are in `_Archive` (ignored by Git): never edit or commit them.
+**Where to work:** `C:\Shaman UE5`, in a new feature branch cut from `ue5/port`. All earlier branches are merged into `ue5/port`, and `main` (what GitHub shows) is brought up to date from it. The project now starts on the map `PlanetTest`. Backups are in `_Archive` (ignored by Git): never edit or commit them.
 
 **New before this branch:** resource nodes on planets, building placement and construction, the side panel with its round map and spell tiles, the Reincarnation Circle's flash, hidden god-tier spells. The PM has seen pictures of the panel, the map and the flash; nobody has played any of it with a mouse yet.
 
@@ -83,4 +83,5 @@ Good to know: `HorizontalDirection(...).Rotation().Yaw` decides which way its bu
 - `Tools/import_tables.py`: loads the CSVs into the data tables (editor closed).
 - To check the real map without the editor: write a temporary automation test with latent commands and run `UnrealEditor-Cmd.exe <project> /Game/Maps/PlanetTest -game -RenderOffscreen -windowed -ResX=1280 -ResY=720 -unattended -nosplash -NoSound -ExecCmds="Automation RunTests <Name>; Quit" -TestExit="Automation Test Queue Empty" -abslog=<file>`. `FScreenshotRequest::RequestScreenshot` gives pictures. Delete the test and rebuild afterwards.
 - A test name must not begin with another test's full name plus a dot: the shorter one silently stops running.
+- **Standalone game:** `RunUAT.bat BuildCookRun -project=<project> -platform=Win64 -clientconfig=Development -build -cook -map=/Game/Maps/PlanetTest -stage -pak -iostore -package -archive -archivedirectory=<folder>` (about 8 minutes from a fresh clone). Anything the code loads by name must be listed under `DirectoriesToAlwaysCook` in `Config/DefaultGame.ini`, or it is missing only in the packaged game. The console works in it.
 - Leave `.mcp.json` uncommitted.

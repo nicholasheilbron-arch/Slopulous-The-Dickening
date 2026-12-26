@@ -13,6 +13,15 @@ This is a prototype in development. The rules work; the models are placeholder s
 - **Spells:** Blast, Convert, Swarm, Invisibility, Magical Shield, Land Bridge, Lightning, Hypnotize, Tornado, Swamp, Flatten, Fissure, Erode, Firestorm, Angel of Death and Volcano.
 - **An enemy tribe** that builds a village, keeps expanding and raids you. It plays by your rules and pays your prices.
 
+## Download and play (Windows)
+You don't need Unreal Engine for this.
+
+1. Download `SHAMAN-Windows.zip` from the [latest release](https://github.com/nicholasheilbron-arch/Slopulous-The-Dickening/releases/latest).
+2. Unzip it and start `Shaman.exe` in the `SHAMAN` folder.
+3. The game isn't digitally signed, so Windows may warn about an unknown publisher. The publisher is nheilbro.
+
+There is no menu yet: press Alt+F4 to quit.
+
 ## Run it from source
 You need Windows, **Unreal Engine 5.9**, Visual Studio with the C++ game development tools, and [Git LFS](https://git-lfs.com).
 

@@ -390,7 +390,7 @@ bool UShamanSettlementAISubsystem::FindSpotAround(int32 TribeId, FName BuildingI
 	bool bFound = false; // a place with trees on it, so far
 	float FoundRing = 0.f;
 	int32 Ring = 0;
-	int32 Tried = 0, Refused[(int32)EPlacementResult::SpoiledGround + 1] = {}, Crowded = 0, Closing = 0;
+	int32 Tried = 0, Refused[(int32)EPlacementResult::Num] = {}, Crowded = 0, Closing = 0;
 	for (float R = FirstRing; R <= LastRing; R += RingStep, ++Ring) // rings outwards: a compact settlement
 	{
 		if (bFound && R > FoundRing + ClearSpotWorth) break;
@@ -883,13 +883,15 @@ void UShamanSettlementAISubsystem::Decide(int32 TribeId, FSettlement& S, const F
 	{
 		int32 Trained = 0;
 		for (const AShamanUnitBase* U : Tribes->GetFollowers(TribeId)) Trained += U && U->IsAlive() && U->GetRow().Role != EUnitRole::Brave ? 1 : 0;
+		int32 HutLevels = 0; // gained by all its training buildings
+		for (const ABuildingActor* B : Tribes->GetBuildings(TribeId)) HutLevels += B && !B->IsPendingKillPending() && B->IsTrainingBuilding() ? B->GetHouseLevel() : 0;
 		ABuildingActor* Better = nullptr; // under way, else one that could be
 		for (ABuildingActor* B : Tribes->GetBuildings(TribeId))
 		{
 			if (!B || B->IsPendingKillPending() || B->IsBurning()) continue;
 			if (B->IsHouse() && B->CanOrderUpgrade() && B->GetResidents().Num() > 0) B->OrderUpgrade();
 			if ((!B->IsGuardTower() && !B->IsTrainingBuilding()) || IsAvoided(S, B) || (Better && Better->IsUpgradeOrdered())) continue;
-			if (B->IsTrainingBuilding() && !B->IsUpgradeOrdered() && Trained < Config.TrainedPerHutLevel * (B->GetHouseLevel() + 1)) continue;
+			if (B->IsTrainingBuilding() && !B->IsUpgradeOrdered() && Trained < Config.TrainedPerHutLevel * (HutLevels + 1)) continue;
 			if (B->IsUpgradeOrdered() || ((!Better || B->GetHouseLevel() < Better->GetHouseLevel()) && B->CanOrderUpgrade() && CanObtain(B->GetNextUpgrade()->Cost))) Better = B;
 		}
 		if (Better)

@@ -10,6 +10,8 @@ class AShamanRTSCamera;
 class AShamanUnitBase;
 class AShamanGuardFlag;
 class AResourceNode;
+class AMonumentActor;
+enum class EResourceType : uint8;
 class ABuildingActor;
 class AShamanSacredGround;
 class UShamanSelectionComponent;
@@ -99,6 +101,8 @@ public:
 	 *  that node and keeps gathering (nearby nodes of the same kind once it runs out) until given another order.
 	 *  Other unit types (Warriors, the Shaman) are skipped. Returns how many Braves got the order. */
 	int32 CommandGather(const TArray<AShamanUnitBase*>& Units, AResourceNode* Node);
+	/** RMB on a monument, or on the incense around it: the Braves gather that, and wait there for more once it is gone. */
+	int32 CommandGatherIncense(const TArray<AShamanUnitBase*>& Units, AMonumentActor* Monument);
 
 	/** Patrol route being built with Ctrl(+Alt)+RMB: adds a point and re-issues the patrol to Units. Returns false when
 	 *  the route is full (MaxPatrolPoints). The route closes when Ctrl is released (or CloseRoute). */
@@ -175,6 +179,8 @@ public:
 	bool CommandUpgrade(const TArray<AShamanUnitBase*>& Units, ABuildingActor* Building);
 	/** The player's own building the mouse is on in RTS mode. */
 	ABuildingActor* GetHoveredBuilding() const;
+	/** The monument under the mouse in RTS mode. */
+	AMonumentActor* GetHoveredMonument() const;
 	/** Cancels one of the player's sites (refunds delivered materials). */
 	bool CancelOwnSite(ABuildingActor* Site);
 
@@ -219,6 +225,9 @@ protected:
 	ABuildingActor* PickBuilding(const FVector2D& ScreenPos) const;
 	/** A resource node under a screen position (Visibility trace). */
 	AResourceNode* PickResourceNode(const FVector2D& ScreenPos) const;
+	AMonumentActor* PickMonument(const FVector2D& ScreenPos) const;
+	/** Task.Gather.* for the Braves among Units, at Target. */
+	int32 OrderGather(const TArray<AShamanUnitBase*>& Units, EResourceType Type, AActor* Target);
 	/** Selectable, non-Shaman units of the player's tribe, task cancelled (a player order replaces it). */
 	TArray<AShamanUnitBase*> TakeBravesForOrder(const TArray<AShamanUnitBase*>& Units);
 	/** Gives Braves a guard order with evenly spread slots (ordered by their angle around the centre: no crossing). */

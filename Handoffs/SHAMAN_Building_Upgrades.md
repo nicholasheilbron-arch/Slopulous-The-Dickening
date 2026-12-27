@@ -25,7 +25,7 @@ The PM decided what each level is for. **The numbers are proposals**, all in `Co
 | Temple | 2 / 3 | 3 wood, 2 incense / 4 wood, 4 incense | better Preachers |
 
 - **The huts' levels** give better units since milestone C (`SHAMAN_Unit_Levels.md`).
-- **Incense** exists as a resource, but the world has none until milestone D. For now: `ShamanGiveResources`.
+- **Incense** forms around monuments since milestone D (`SHAMAN_Incense.md`).
 - **Spell damage** means all of it: land spells, storms, lava, Lightning, Blast. Fire keeps taking its share of max health.
 - **Looks:** a placeholder wall round the foot in the colour of the material, higher at the last level.
 

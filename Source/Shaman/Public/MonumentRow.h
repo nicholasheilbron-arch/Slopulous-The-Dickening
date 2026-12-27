@@ -25,4 +25,7 @@ struct SHAMAN_API FMonumentRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bSinksWhenDepleted = false;      // Stone Head
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bRare = false;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) float SegmentRotationDegrees = 0.f;   // Obelisk: 90 on completion (visual, handled in Blueprint)
+	/** Incense forms on the ground around it: one bundle every so many seconds (0 = never), until IncenseMax lie there. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float IncenseSeconds = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) int32 IncenseMax = 0;
 };

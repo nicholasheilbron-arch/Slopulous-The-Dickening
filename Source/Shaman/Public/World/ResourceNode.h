@@ -74,6 +74,10 @@ public:
 	 *  else on new ones. For: they are meant for that building only. */
 	static void DropPile(UWorld* World, EResourceType Type, int32 Amount, const FVector& Where, int32 OwnerTribe = INDEX_NONE,
 		ABuildingActor* For = nullptr, float Reach = 200.f);
+	/** A new node with Bundles in it, upright on the ground at Where. */
+	static AResourceNode* SpawnNode(UWorld* World, FName Id, const FVector& Where, int32 Bundles);
+	/** Puts up to Amount more into it. Returns how many went in. */
+	int32 AddBundles(int32 Amount);
 	/** One regrowth step (the timer calls it; tests call it directly). Returns bundles added. */
 	int32 RegrowStep();
 

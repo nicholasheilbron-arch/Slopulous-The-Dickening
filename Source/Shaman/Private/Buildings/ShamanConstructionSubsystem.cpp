@@ -1,5 +1,6 @@
 #include "Buildings/ShamanConstructionSubsystem.h"
 #include "Buildings/BuildingActor.h"
+#include "MonumentActor.h"
 #include "Game/ShamanGameData.h"
 #include "Tribes/TribeSubsystem.h"
 #include "TribeComponent.h"
@@ -136,6 +137,7 @@ FPlacementCheck UShamanConstructionSubsystem::CheckPlacement(int32 TribeId, FNam
 	Out.Result = FConstructionRules::Evaluate(Row->bPlayerBuildable, bFootprintGround, bInZone, bWater, Slope, bBlocked, Config);
 	if (Out.IsOk() && AShamanSacredGround::IsOnSacredGround(GetWorld(), Ground, Out.FootprintRadius)) Out.Result = EPlacementResult::SacredGround;
 	if (Out.IsOk() && AShamanSpellActor::BlocksBuildingAt(this, Ground, Out.FootprintRadius)) Out.Result = EPlacementResult::SpoiledGround;
+	if (Out.IsOk() && AMonumentActor::BlocksBuildingAt(this, Ground, Out.FootprintRadius)) Out.Result = EPlacementResult::Monument;
 	return Out;
 }
 

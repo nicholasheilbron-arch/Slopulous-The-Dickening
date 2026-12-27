@@ -87,6 +87,9 @@ public:
 	/** Testing: Warriors, Fire Warriors and Preachers of levels 1, 2 and 3 for Tribe, in rows beside the player's circle.
 	 *  bFilm: takes a picture of them (Village_00.png) and quits. */
 	UFUNCTION(Exec) void ShamanShowLevels(int32 Tribe = 0, bool bFilm = false);
+	/** Testing: looks at the monument nearest to the player's circle, in RTS mode, with all the incense it holds.
+	 *  bFilm: takes a picture (Village_00.png) and quits. */
+	UFUNCTION(Exec) void ShamanShowMonument(bool bFilm = false);
 	/** Films that raid as the player sees it in RTS mode, with the HUD: a screenshot every EverySeconds of game time, looking at
 	 *  what the raiders are after. The game ends after Shots of them. Tools/film_enemy_village.ps1 -Raid runs it. */
 	UFUNCTION(Exec) void ShamanFilmRaid(float EverySeconds, int32 Shots);

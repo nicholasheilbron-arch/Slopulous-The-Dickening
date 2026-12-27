@@ -10,6 +10,7 @@
 #include "Buildings/BuildingActor.h"
 #include "Characters/ShamanUnitBase.h"
 #include "World/ResourceNode.h"
+#include "MonumentActor.h"
 #include "World/ShamanPileSubsystem.h"
 #include "World/ShamanSacredGround.h"
 #include "EngineUtils.h"
@@ -350,6 +351,7 @@ void FUnitTaskExecutor::Begin(int32 InTaskId)
 		GatherGoalActor = nullptr;
 		bHoldingSlot = false;
 		GatherTrips = 0;
+		NextIncenseLook = 0.0;
 		HarvestEndsAt = 0.0;
 		const bool bTypeKnown = FGatherRules::ResourceOfTag(T->Type, GatherType);
 		const bool bNodeMatches = !GatherNode.IsValid() || GatherNode->GetResourceType() == GatherType;
@@ -786,6 +788,28 @@ AResourceNode* FUnitTaskExecutor::GetGatherNode() const
 	return GatherNode.Get();
 }
 
+bool FUnitTaskExecutor::WaitForIncense(double Now)
+{
+	const FTribeTask* T = FindRunningTask();
+	AMonumentActor* Source = T ? Cast<AMonumentActor>(T->TargetActor.Get()) : nullptr;
+	if (GatherType != EResourceType::Incense || !Source || !Source->MakesIncense()) return false;
+	UTribeMemberComponent* M = Member.Get();
+	const FTribeTaskExecutionConfig& C = Config();
+	NextIncenseLook = Now + 1.0;
+	GatherGoalActor = Source;
+	Goal = Source->GetActorLocation();
+	Acceptance = C.ActorArrivalRadius + Source->GetSimpleCollisionRadius();
+	const float Dist = FShamanSpace::HorizontalDistance(M, M->GetOwner()->GetActorLocation(), Goal);
+	const FTaskStepResult S = FTribeTaskExecutionRules::Step(ETaskExecKind::MoveToLocation, Progress, Dist, Acceptance, true, Now, C, Mover->GetTaskMoveDistance());
+	if (S.Action == ETaskStepAction::Fail) { Finish(ETribeTaskState::Failed, S.Reason, S.Result); return true; }
+	if (S.Action != ETaskStepAction::Complete) { IssueMove(Now); return true; }
+	if (bMoveIssued) Mover->StopTaskMove();
+	ResetLeg(Now); // standing there is not being stuck
+	M->SetTaskActivity(EUnitSimState::Idle); // no work, no working mana
+	LastResult = ETaskMoveResult::OnStation;
+	return true;
+}
+
 void FUnitTaskExecutor::ContinueGather(double Now)
 {
 	if (GatherDepth >= 3 || !HasControl() || Kind != ETaskExecKind::Gather || !Member.IsValid()) return;
@@ -837,9 +861,15 @@ void FUnitTaskExecutor::UpdateGather(double Now)
 		AResourceNode* Node = GatherNode.Get();
 		if (!IsUsableNode(Node))
 		{
+			if (!Node && Now < NextIncenseLook) // waiting at a monument, or on the way to it
+			{
+				if (LastResult == ETaskMoveResult::OnStation) M->SetTaskActivity(EUnitSimState::Idle);
+				return;
+			}
 			Node = FindNextNode();
 			const bool bChanged = Node != GatherNode.Get();
 			GatherNode = Node;
+			if (!Node && WaitForIncense(Now)) return;
 			if (!Node)
 			{
 				UE_LOG(LogShaman, Log, TEXT("[Task] %s task #%d: no %s left within %.0f uu of the order."), *GetNameSafe(Owner), TaskId,

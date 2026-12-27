@@ -5,6 +5,7 @@
 #include "Terrain/PlanetHeightField.h"
 #include "Buildings/BuildingActor.h"
 #include "World/ResourceNode.h"
+#include "MonumentActor.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Algo/Reverse.h"
@@ -484,6 +485,8 @@ namespace ShamanSurfaceNavPrivate
 				if (IsValid(*It) && It->GetRow().bBlocksMovement && It->IsStarted() && It->GetFootprintRadius() > 0.f) AddBuilding(**It);
 			for (TActorIterator<AResourceNode> It(World); It; ++It)
 				if (IsValid(*It) && It->GetRow().bBlocksMovement) Add(It->GetActorLocation(), It->GetSimpleCollisionRadius());
+			for (TActorIterator<AMonumentActor> It(World); It; ++It)
+				if (IsValid(*It)) Add(It->GetActorLocation(), It->GetSimpleCollisionRadius());
 		}
 		bool InWall(const FVector& P) const
 		{

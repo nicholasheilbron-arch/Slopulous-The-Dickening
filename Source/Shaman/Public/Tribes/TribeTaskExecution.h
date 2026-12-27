@@ -245,6 +245,8 @@ private:
 	void ContinueGather(double Now);
 	void EnterGatherPhase(EGatherPhase NewPhase, double Now);
 	bool IsUsableNode(const AResourceNode* Node) const;
+	/** Sent to a monument with nothing to pick up there: goes to it and waits. False: it was not, or none forms there. */
+	bool WaitForIncense(double Now);
 	/** Nearest usable node of GatherType within Radius of GatherOrigin (<= 0: the economy's NodeSearchRadius). */
 	AResourceNode* FindNextNode(float Radius = 0.f) const;
 	/** Nearest drop-off building of the unit's tribe, else the settlement anchor. False if the tribe has neither. */
@@ -317,6 +319,8 @@ private:
 
 	EGatherPhase GatherPhase = EGatherPhase::ToNode;
 	EResourceType GatherType = EResourceType::Wood;
+	/** Ordered to a monument: the next look for incense while none lies there. */
+	double NextIncenseLook = 0.0;
 	TWeakObjectPtr<AResourceNode> GatherNode;
 	TWeakObjectPtr<AActor> GatherGoalActor; // node or drop-off building the current leg walks to (navmesh: its edge)
 	FVector GatherOrigin = FVector::ZeroVector;

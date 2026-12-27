@@ -76,7 +76,8 @@ struct SHAMAN_API FSettlementAIConfig
 	/** Orders the levels that have to be ordered: for houses whose residents see to it, and for guard towers and
 	 *  training buildings, which it saves up for one at a time. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlement|Growth") bool bUpgradeBuildings = true;
-	/** A training building gets its second level once the tribe has this many trained units, its third at twice as many (0 = at once). */
+	/** Every level of a training building, whichever it is, takes this many more trained units: the first at 4, the next at 8,
+	 *  then 12... The lowest building comes first (0 = at once). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlement|Growth", meta=(ClampMin="0")) int32 TrainedPerHutLevel = 4;
 	/** Guard towers: one for every BuildingsPerTower other buildings (0 = none), where the nearest enemy's way enters the village.
 	 *  Never more than the tribe has units that throw farther from one. */

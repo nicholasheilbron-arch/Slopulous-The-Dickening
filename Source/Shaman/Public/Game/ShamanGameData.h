@@ -47,6 +47,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tables") UDataTable* UnitTable = nullptr;      // FUnitRow
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tables") UDataTable* BuildingTable = nullptr;  // FBuildingRow
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tables") UDataTable* ResourceTable = nullptr;  // FResourceRow
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tables") UDataTable* MonumentTable = nullptr;  // FMonumentRow
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat") UHitReactionConfig* HitReaction = nullptr;
 	/** Slow healing for all units (Shamans, followers, Wildmen), paused for a while after damage. */
@@ -106,6 +107,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Spawning") FName OreResourceId = TEXT("Ore");
 	/** What lava leaves where it meets water. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Spawning") FName ObsidianResourceId = TEXT("Obsidian");
+	/** What forms around monuments. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Spawning") FName IncenseResourceId = TEXT("Incense");
 
 	/** Interaction / command ranges for the Shaman. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Shaman") float InteractRange = 350.f;

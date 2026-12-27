@@ -2,13 +2,18 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "MonumentRow.h"
+#include "Core/ShamanInterfaces.h"
+#include "Save/ShamanSaveable.h"
 #include "MonumentActor.generated.h"
 
 class UDataTable;
+class UStaticMeshComponent;
+class AResourceNode;
 
-/** Any worshippable monument. Behavior comes from its FMonumentRow; the reward is chosen per instance. */
+/** Any worshippable monument. Behavior comes from its FMonumentRow; the reward is chosen per instance.
+ *  Incense forms on the ground around it (FMonumentRow::IncenseSeconds): ordinary resource nodes that any tribe's Braves gather. */
 UCLASS()
-class SHAMAN_API AMonumentActor : public AActor
+class SHAMAN_API AMonumentActor : public AActor, public IShamanInteractable, public IShamanSaveable
 {
 	GENERATED_BODY()
 public:
@@ -30,6 +35,34 @@ public:
 	/** Spell this monument teaches (UnlockSpell reward, not spent). Used for map-specific discovery ("?" slots). */
 	bool GetSpellUnlockReward(FName& OutSpellId) const;
 
+	// ---- Incense ------------------------------------------------------------------------------------------------------
+	/** It makes incense, now: its kind does, it isn't used up, and it stands on dry ground. */
+	bool MakesIncense() const;
+	/** The nodes of incense lying around it. */
+	TArray<AResourceNode*> GetIncense() const;
+	int32 GetIncenseBundles() const;
+	int32 GetIncenseMax() const;
+	/** One more bundle, if there is room (the timer calls it; tests call it directly). */
+	bool FormIncense();
+	/** The monument around which something at Where formed; null if none is near. */
+	static AMonumentActor* FindFor(const UObject* WorldContext, const FVector& Where);
+	/** Buildings keep off it and the ground where incense forms. */
+	static bool BlocksBuildingAt(const UObject* WorldContext, const FVector& Where, float Radius);
+	/** From its middle to the places where incense forms, and the ground kept free around it. */
+	static constexpr float IncenseRing = 300.f;
+	static constexpr float KeepFree = 420.f;
+	FText GetDisplayName() const;
+	/** Puts it back on the ground, wherever that is now. */
+	void SettleOnGround();
+
+	virtual void GetSimpleCollisionCylinder(float& CollisionRadius, float& CollisionHalfHeight) const override;
+	virtual FText GetInteractionText(const AActor* Interactor) const override;
+	virtual void Interact(AActor* Interactor) override {}
+	// IShamanSaveable (version 22): which one it is and what it gives; worship so far, charges left, time to the next bundle.
+	virtual void SerializeSaveIdentity(FArchive& Ar) override;
+	virtual void SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx) override;
+	virtual void PostLoadSaveState(const FShamanSaveContext& Ctx) override;
+
 	DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnProgress, float, Progress01);
 	DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnCompleted, AMonumentActor*, Monument, AActor*, Beneficiary);
 	DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnWorldEvent, FName, EventId, int32, Count, AActor*, Beneficiary);
@@ -43,10 +76,17 @@ protected:
 	/** Registers an UnlockSpell reward as discoverable on this map with every Shaman already in the world
 	 *  (Shamans spawned later scan the monuments themselves). */
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
 private:
 	const FMonumentRow* GetRow() const;
 	void CompleteCycle(AActor* Beneficiary, const FMonumentRow& Row);
+	/** Placeholder: a stone head, or an obelisk; a plain block for the others. */
+	void BuildLook();
+	void StartIncense(float FirstIn);
+	UPROPERTY(VisibleAnywhere) UStaticMeshComponent* Body = nullptr;
+	FTimerHandle IncenseTimer;
+	float NextIncenseIn = -1.f;
 	float Progress = 0.f;
 	int32 ChargePool = -1;
 	bool bSpent = false;

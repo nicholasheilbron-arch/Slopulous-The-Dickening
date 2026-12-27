@@ -1,4 +1,5 @@
 #include "Game/ShamanGameData.h"
+#include "MonumentRow.h"
 #include "Game/ShamanGameMode.h"
 #include "Spells/DefaultSpellProjectile.h"
 #include "Engine/World.h"
@@ -87,5 +88,6 @@ UShamanGameData* UShamanGameData::Resolve(UObject* Outer, UShamanGameData* Assig
 	if (!Data->UnitTable)     Data->UnitTable     = FindTable(TEXT("/Game/Data/DT_Units.DT_Units"), FUnitRow::StaticStruct());
 	if (!Data->BuildingTable) Data->BuildingTable = FindTable(TEXT("/Game/Data/DT_Buildings.DT_Buildings"), FBuildingRow::StaticStruct());
 	if (!Data->ResourceTable) Data->ResourceTable = FindTable(TEXT("/Game/Data/DT_Resources.DT_Resources"), FResourceRow::StaticStruct());
+	if (!Data->MonumentTable) Data->MonumentTable = FindTable(TEXT("/Game/Data/Monuments.Monuments"), FMonumentRow::StaticStruct());
 	return Data;
 }

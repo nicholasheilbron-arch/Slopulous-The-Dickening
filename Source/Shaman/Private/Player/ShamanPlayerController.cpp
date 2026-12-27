@@ -41,6 +41,7 @@
 #include "Buildings/BuildingActor.h"
 #include "Game/ShamanGameData.h"
 #include "World/ResourceNode.h"
+#include "MonumentActor.h"
 #include "World/ShamanSacredGround.h"
 #include "ProceduralMeshComponent.h"
 #include "Tribes/TribeEconomy.h"
@@ -828,6 +829,8 @@ void AShamanPlayerController::OnCommandPressed()
 	// Sacred ground: Braves pray for a circle there. Without Braves in the selection: walk there.
 	if (AShamanSacredGround* Sacred = PickSacredGround(Mouse))
 		if (CommandPray(Units, Sacred) > 0) return;
+	if (AMonumentActor* Monument = PickMonument(Mouse))
+		if (CommandGatherIncense(Units, Monument) > 0) return;
 	if (AResourceNode* Node = PickResourceNode(Mouse)) { CommandGather(Units, Node); return; }
 	FVector Ground;
 	if (!GetGroundUnderScreen(Mouse, Ground))
@@ -1225,14 +1228,36 @@ AResourceNode* AShamanPlayerController::PickResourceNode(const FVector2D& Screen
 	return (Node && !Node->IsPendingKillPending()) ? Node : nullptr;
 }
 
+AMonumentActor* AShamanPlayerController::PickMonument(const FVector2D& ScreenPos) const
+{
+	FVector Origin, Dir;
+	if (!DeprojectScreenPositionToWorld(ScreenPos.X, ScreenPos.Y, Origin, Dir)) return nullptr;
+	FHitResult Hit;
+	FCollisionQueryParams Params(TEXT("ShamanRTSPickMonument"), true, GetPawn());
+	return GetWorld()->LineTraceSingleByChannel(Hit, Origin, Origin + Dir * 500000.f, ECC_Visibility, Params) ? Cast<AMonumentActor>(Hit.GetActor()) : nullptr;
+}
+
+int32 AShamanPlayerController::CommandGatherIncense(const TArray<AShamanUnitBase*>& Units, AMonumentActor* Monument)
+{
+	return IsValid(Monument) && Monument->MakesIncense() ? OrderGather(Units, EResourceType::Incense, Monument) : 0;
+}
+
 int32 AShamanPlayerController::CommandGather(const TArray<AShamanUnitBase*>& Units, AResourceNode* Node)
 {
 	if (!Node || Node->IsPendingKillPending()) return 0;
+	if (Node->GetResourceType() == EResourceType::Incense && !Node->IsPile())
+		if (AMonumentActor* Monument = AMonumentActor::FindFor(this, Node->GetActorLocation()))
+			if (Monument->MakesIncense()) return CommandGatherIncense(Units, Monument);
+	return OrderGather(Units, Node->GetResourceType(), Node);
+}
+
+int32 AShamanPlayerController::OrderGather(const TArray<AShamanUnitBase*>& Units, EResourceType Type, AActor* Node)
+{
 	RefreshPlayerTribe();
 	const int32 Tribe = GetPlayerTribe();
 	UTribeSubsystem* Tribes = GetWorld() ? GetWorld()->GetSubsystem<UTribeSubsystem>() : nullptr;
 	UTribeComponent* TC = Tribes ? Tribes->GetTribeComponent(Tribe) : nullptr;
-	const FGameplayTag Tag = FGatherRules::TagForResource(Node->GetResourceType());
+	const FGameplayTag Tag = FGatherRules::TagForResource(Type);
 	if (!TC || !Tag.IsValid())
 	{
 		UE_LOG(LogShaman, Log, TEXT("[Command] gather: no tribe or Task.Gather tag missing (Config/DefaultGameplayTags.ini)"));
@@ -1255,7 +1280,7 @@ int32 AShamanPlayerController::CommandGather(const TArray<AShamanUnitBase*>& Uni
 		++Ordered;
 	}
 	MarkCommand(Node->GetActorLocation(), false);
-	UE_LOG(LogShaman, Log, TEXT("[Command] gather %s at %s: %d Brave(s)%s"), FGatherRules::ResourceName(Node->GetResourceType()), *Node->GetName(),
+	UE_LOG(LogShaman, Log, TEXT("[Command] gather %s at %s: %d Brave(s)%s"), FGatherRules::ResourceName(Type), *Node->GetName(),
 		Ordered, Skipped > 0 ? *FString::Printf(TEXT(", %d skipped (only available Braves gather)"), Skipped) : TEXT(""));
 	return Ordered;
 }
@@ -1541,6 +1566,14 @@ ABuildingActor* AShamanPlayerController::GetHoveredBuilding() const
 	if (Mode != EShamanControlMode::RTS || IsPlacing() || IsCastingSpell() || !GetMousePosition(X, Y)) return nullptr;
 	const AShamanHUD* HUD = Cast<AShamanHUD>(GetHUD());
 	return HUD && HUD->IsOverPanel(FVector2D(X, Y)) ? nullptr : Cast<ABuildingActor>(PickOwnBuilding(FVector2D(X, Y)));
+}
+
+AMonumentActor* AShamanPlayerController::GetHoveredMonument() const
+{
+	float X = 0.f, Y = 0.f;
+	if (Mode != EShamanControlMode::RTS || IsPlacing() || IsCastingSpell() || !GetMousePosition(X, Y)) return nullptr;
+	const AShamanHUD* HUD = Cast<AShamanHUD>(GetHUD());
+	return HUD && HUD->IsOverPanel(FVector2D(X, Y)) ? nullptr : PickMonument(FVector2D(X, Y));
 }
 
 void AShamanPlayerController::OnUpgradePressed()

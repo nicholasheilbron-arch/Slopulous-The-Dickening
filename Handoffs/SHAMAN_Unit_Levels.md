@@ -22,7 +22,7 @@ The PM decided what each level is for. **The numbers are proposals**, all in the
 - **Looks (placeholder):** a bronze ring at level 2, a golden one at level 3, a grey plate for the shield.
 
 ## What changed for existing play
-- **The enemy upgrades its training buildings too:** level 2 once it has 4 trained units, level 3 at 8 (`TrainedPerHutLevel`, per tribe). In two test games its first level 2 Warriors came after minute 10, the first level 3 ones around minute 18. Its Fire Warrior hut and temple stay at level 1 as long as it can't get obsidian and incense.
+- **The enemy upgrades its training buildings too:** one level for every 4 trained units, the lowest building first (`TrainedPerHutLevel`, per tribe; since milestone D its Temple shares in this). Its Fire Warrior hut stays at level 1 as long as it can't get obsidian.
 - **That costs it some growth:** 34 instead of 37 followers after 20 minutes on seed 5, 35 instead of 39 on seed 7. The growth test asked for 35; it asks for 32 now.
 - **Saves:** version 21. Units in older saves are level 1.
 

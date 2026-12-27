@@ -25,6 +25,7 @@
 #include "EngineUtils.h"
 #include "Characters/ShamanStatusComponent.h"
 #include "Buildings/BuildingActor.h"
+#include "MonumentActor.h"
 #include "Game/ShamanGameData.h"
 #include "Buildings/ShamanConstructionSubsystem.h"
 
@@ -713,6 +714,11 @@ void AShamanHUD::DrawConstructionOverlay(const AShamanPlayerController* PC, floa
 		DrawLine(FString::Printf(TEXT("U: %s to level %d for %s%s"), *Over->GetRow().DisplayName.ToString(), Over->GetHouseLevel() + 2, *Next->Cost.ToString(),
 			Next->ManaCost > 0.f ? *FString::Printf(TEXT(" and %.0f mana"), Next->ManaCost) : TEXT("")), MouseX, MouseY + 26.f * UI, FLinearColor(1.f, 0.9f, 0.55f), 0.75f * UI, true);
 	}
+
+	const AMonumentActor* Monument = PC && !Over ? PC->GetHoveredMonument() : nullptr;
+	if (Monument && PlayerOwner->GetMousePosition(MouseX, MouseY))
+		DrawLine(Monument->MakesIncense() ? FString::Printf(TEXT("%s: %d of %d incense. Right-click with Braves to gather"), *Monument->GetDisplayName().ToString(), Monument->GetIncenseBundles(), Monument->GetIncenseMax())
+			: Monument->GetDisplayName().ToString(), MouseX, MouseY + 26.f * UI, FLinearColor(0.93f, 0.8f, 1.f), 0.75f * UI, true);
 
 	const UShamanPopulationSubsystem* Population = UShamanPopulationSubsystem::Get(this);
 	// Progress bars over the player's sites, houses, busy training buildings (3.3) and damaged buildings (visible ones only).

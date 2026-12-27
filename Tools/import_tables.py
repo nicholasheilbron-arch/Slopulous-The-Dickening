@@ -3,7 +3,7 @@
 # Only some of them: set SHAMAN_TABLES=Spells,Units first.
 import os, unreal
 content = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir())  # this project's own CSVs
-for n in os.environ.get("SHAMAN_TABLES", "Spells,Units,Buildings,Resources").split(","):
+for n in os.environ.get("SHAMAN_TABLES", "Spells,Units,Buildings,Resources,Monuments").split(","):
     p = "/Game/Data/%s" % n
     t = unreal.load_asset(p)
     ok = unreal.DataTableFunctionLibrary.fill_data_table_from_csv_file(t, "%sData/%s.csv" % (content, n))

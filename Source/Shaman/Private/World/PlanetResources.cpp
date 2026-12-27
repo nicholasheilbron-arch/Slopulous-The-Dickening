@@ -1,5 +1,6 @@
 #include "World/PlanetResources.h"
 #include "Core/ShamanLog.h"
+#include "MonumentActor.h"
 #include "Navigation/ShamanSurfaceNavigation.h"
 #include "Terrain/ShamanSpace.h"
 #include "Terrain/ShamanTerrainSubsystem.h"
@@ -124,4 +125,56 @@ TArray<FPlanetResourceSpot> FPlanetResources::Generate(const UShamanTerrainSubsy
 	S.World(EWorldMarkerType::Stone, Config.WorldStone);
 	S.World(EWorldMarkerType::Ore, Config.WorldOre);
 	return MoveTemp(S.Spots);
+}
+
+TArray<FPlanetMonumentSpot> FPlanetResources::GenerateMonuments(const UShamanTerrainSubsystem& Terrain, const TArray<FVector>& Settlements,
+	const TArray<FKeepFree>& KeepFree, const TArray<FPlanetResourceSpot>& Nodes, int32 Seed, const FPlanetResourceConfig& Config)
+{
+	PlanetResourcesPrivate::FScatter S{ Terrain, Settlements, KeepFree, Config, FRandomStream(Seed ^ 0x0BE115C5) };
+	S.Spots = Nodes;
+	TArray<FPlanetMonumentSpot> Out;
+	const FName Ids[] = { TEXT("StoneHead"), TEXT("Obelisk") };
+	const float Ring = AMonumentActor::IncenseRing;
+	/** Even, dry ground for it and its incense, with no tree, bush or rock on it. */
+	auto Fits = [&](const FVector& Where, int32 Settlement, FVector& OutGround)
+	{
+		if (!S.IsGood(Where, Settlement, OutGround)) return false;
+		const float Height = Terrain.GetTerrainHeight(OutGround);
+		for (int32 i = 0; i < 12; ++i)
+		{
+			const float A = 2.f * PI * i / 12.f;
+			const FTerrainSample At = Terrain.QueryTerrain(FShamanSpace::OffsetAlongGround(&Terrain, OutGround, FVector2D(FMath::Cos(A), FMath::Sin(A)) * (Ring + 50.f)));
+			if (!At.bValid || !At.bWalkable || At.bUnderwater || FMath::Abs(At.Height - Height) > 150.f) return false;
+		}
+		for (const FPlanetResourceSpot& N : Nodes) if (FVector::DistSquared(N.Location, OutGround) < FMath::Square(Ring + Config.Spacing)) return false;
+		for (const FPlanetMonumentSpot& M : Out) if (FVector::DistSquared(M.Location, OutGround) < FMath::Square(Settlement == INDEX_NONE ? Config.MonumentSpacing : 1500.f)) return false;
+		for (int32 i = 0; i < Settlements.Num(); ++i) // a settlement's own is nearer to it than to any other
+			if (i != Settlement && FVector::DistSquared(Settlements[i], OutGround) < (Settlement == INDEX_NONE ? FMath::Square(Config.MonumentSpacing) : FVector::DistSquared(Settlements[Settlement], OutGround))) return false;
+		return true;
+	};
+	for (int32 k = 0; k < Config.SettlementMonuments; ++k)
+		for (int32 i = 0; i < Settlements.Num(); ++i)
+		{
+			bool bFound = false;
+			for (float Far = Config.MonumentFar; !bFound && Far <= Config.MaxAreaRadius; Far += 1000.f)
+				for (int32 Try = 0; Try < 120 && !bFound; ++Try)
+				{
+					FVector Ground;
+					const FVector Where = S.Around(Settlements[i], Config.MonumentNear, Far);
+					if (!Fits(Where, i, Ground) || !S.IsReachable(Ground, i)) continue;
+					bFound = true;
+					Out.Add({ Ids[(i + k) % 2], Ground, FShamanSpace::HorizontalDirection(&Terrain, Ground, Settlements[i]), i });
+				}
+			if (!bFound) UE_LOG(LogShaman, Warning, TEXT("Planet: no room for a monument near settlement %d."), i);
+		}
+	const FPlanetFrame Frame = Terrain.GetPlanetFrame();
+	for (int32 i = 0, Try = 0; i < Config.WorldMonuments && Try < 3000; ++Try)
+	{
+		FVector Ground;
+		if (!Fits(Frame.GetPointAt(S.Rng.GetUnitVector(), 0.f), INDEX_NONE, Ground)) continue;
+		const float A = S.Rng.FRandRange(0.f, 2.f * PI);
+		Out.Add({ Ids[i % 2], Ground, FShamanSpace::HorizontalDirection(&Terrain, Ground, FShamanSpace::OffsetAlongGround(&Terrain, Ground, FVector2D(FMath::Cos(A), FMath::Sin(A)) * 500.f)), INDEX_NONE });
+		++i;
+	}
+	return Out;
 }

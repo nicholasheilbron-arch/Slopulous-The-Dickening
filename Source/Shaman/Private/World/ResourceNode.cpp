@@ -245,6 +245,28 @@ void AResourceNode::DropPile(UWorld* World, EResourceType Type, int32 Amount, co
 	}
 }
 
+AResourceNode* AResourceNode::SpawnNode(UWorld* World, FName Id, const FVector& Where, int32 Bundles)
+{
+	FVector Ground = Where;
+	FShamanSpace::ProjectToGround(World, Ground, Ground);
+	const FTransform Xf(FShamanSpace::UprightRotation(World, Ground, FVector::ForwardVector), Ground);
+	AResourceNode* Node = World->SpawnActorDeferred<AResourceNode>(StaticClass(), Xf, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	if (!Node) return nullptr;
+	Node->ResourceId = Id;
+	Node->FinishSpawning(Xf);
+	if (!Node->HasActorBegunPlay()) Node->DispatchBeginPlay(); // worlds that haven't begun play (tests)
+	Node->Remaining = FMath::Clamp(Bundles, 0, Node->GetMaxAmount());
+	Node->UpdateVisual();
+	return Node;
+}
+
+int32 AResourceNode::AddBundles(int32 Amount)
+{
+	const int32 Added = FResourceStock::Regrow(Remaining, GetMaxAmount(), Amount);
+	if (Added > 0) UpdateVisual();
+	return Added;
+}
+
 int32 AResourceNode::RegrowStep()
 {
 	const int32 Added = FResourceStock::Regrow(Remaining, GetMaxAmount(), Row.RegrowAmount);

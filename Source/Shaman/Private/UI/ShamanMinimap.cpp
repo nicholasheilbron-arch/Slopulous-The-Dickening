@@ -1,6 +1,7 @@
 // The round map of the side panel: what is where on it (FShamanMinimap), and how AShamanHUD draws it.
 #include "UI/ShamanMinimap.h"
 #include "Buildings/BuildingActor.h"
+#include "MonumentActor.h"
 #include "CanvasItem.h"
 #include "Characters/ShamanCharacter.h"
 #include "Characters/ShamanUnitBase.h"
@@ -185,6 +186,12 @@ void AShamanHUD::DrawMap(const AShamanCharacter* S, const AShamanPlayerControlle
 		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.8f), At.X - Half - 1.f, At.Y - Half - 1.f, 2.f * Half + 2.f, 2.f * Half + 2.f);
 		DrawRect(It->IsUnderConstruction() ? C * 0.55f + FLinearColor(0.f, 0.f, 0.f, 0.45f) : C, At.X - Half, At.Y - Half, 2.f * Half, 2.f * Half);
 	}
+	for (TActorIterator<AMonumentActor> It(GetWorld()); It; ++It) // where incense forms
+		if (IsValid(*It) && SpotOf(*It, At))
+		{
+			DrawDisc(At, 3.8f * UI, FLinearColor(0.f, 0.f, 0.f, 0.8f));
+			DrawDisc(At, 2.8f * UI, FLinearColor(0.62f, 0.2f, 1.f));
+		}
 	const AShamanUnitBase* Shamans[8] = {};
 	int32 NumShamans = 0;
 	for (TActorIterator<AShamanUnitBase> It(GetWorld()); It; ++It)

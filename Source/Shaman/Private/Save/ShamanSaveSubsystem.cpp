@@ -5,6 +5,7 @@
 #include "Core/ShamanLog.h"
 #include "Characters/ShamanUnitBase.h"
 #include "Game/ShamanPlanetGameMode.h"
+#include "MonumentActor.h"
 #include "Terrain/ShamanTerrainBackend.h"
 #include "Terrain/ShamanTerrainSubsystem.h"
 #include "Tribes/TribeSubsystem.h"
@@ -213,7 +214,12 @@ bool UShamanSaveSubsystem::RestoreWorld(const UShamanSaveGame* Save, FString* Ou
 	{
 		TArray<AActor*> ToDestroy;
 		for (TActorIterator<AActor> It(W); It; ++It)
-			if (*It != PlayerPawn && AsSaveable(*It) && !It->IsPendingKillPending()) ToDestroy.Add(*It);
+			if (*It != PlayerPawn && AsSaveable(*It) && !It->IsPendingKillPending())
+			{
+				// Older saves know nothing of monuments: this world's stay, on the ground as it was saved.
+				if (AMonumentActor* Monument = Save->Version < 22 ? Cast<AMonumentActor>(*It) : nullptr) Monument->SettleOnGround();
+				else ToDestroy.Add(*It);
+			}
 		for (AActor* A : ToDestroy) A->Destroy();
 	}
 

@@ -16,6 +16,7 @@
 #include "World/SurfaceProbeActor.h"
 #include "World/PlanetWaterActor.h"
 #include "World/ResourceNode.h"
+#include "MonumentActor.h"
 #include "Tribes/TribeSubsystem.h"
 #include "TribeComponent.h"
 #include "SpellComponent.h"
@@ -264,6 +265,17 @@ void AShamanPlanetGameMode::SpawnResources()
 		R->FinishSpawning(T);
 		SpawnedActors.Add(R);
 	}
+	const TArray<FPlanetMonumentSpot> Monuments = FPlanetResources::GenerateMonuments(*UShamanTerrainSubsystem::Get(this), Settlements, KeepFree, Spots, Planet.Seed, Resources);
+	for (const FPlanetMonumentSpot& M : Monuments)
+	{
+		const FTransform T(FShamanSpace::UprightRotation(this, M.Location, M.Facing), M.Location);
+		AMonumentActor* A = GetWorld()->SpawnActorDeferred<AMonumentActor>(AMonumentActor::StaticClass(), T, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+		if (!A) continue;
+		A->MonumentRowName = M.Id;
+		A->FinishSpawning(T);
+		SpawnedActors.Add(A);
+	}
+	UE_LOG(LogShaman, Log, TEXT("Planet: %d monuments"), Monuments.Num());
 	UE_LOG(LogShaman, Log, TEXT("Planet: %d resource nodes laid out in %.1f ms, spawned in %.1f ms"), Spots.Num(), (T1 - T0) * 1000.0, (FPlatformTime::Seconds() - T1) * 1000.0);
 }
 
@@ -406,6 +418,29 @@ void AShamanPlanetGameMode::ShamanShowLevels(int32 Tribe, bool bFilm)
 	PC->SetViewTarget(FilmEye.Get());
 	GetWorldTimerManager().SetTimer(FilmShutter, FTimerDelegate::CreateLambda([]() { FScreenshotRequest::RequestScreenshot(TEXT("Village_00.png"), false, false); }), 2.f, false);
 	GetWorldTimerManager().SetTimer(FilmTimer, FTimerDelegate::CreateWeakLambda(this, [this]() { UKismetSystemLibrary::QuitGame(this, nullptr, EQuitPreference::Quit, false); }), 4.f, false);
+}
+
+void AShamanPlanetGameMode::ShamanShowMonument(bool bFilm)
+{
+	AShamanPlayerController* PC = Cast<AShamanPlayerController>(GetWorld()->GetFirstPlayerController());
+	const UTribeSubsystem* Tribes = GetWorld()->GetSubsystem<UTribeSubsystem>();
+	const ABuildingActor* Mine = Tribes ? Tribes->GetReincarnationCircle(0) : nullptr;
+	if (!PC || !Mine) return;
+	AMonumentActor* Best = nullptr;
+	float BestD = TNumericLimits<float>::Max();
+	for (TActorIterator<AMonumentActor> It(GetWorld()); It; ++It)
+	{
+		const float D = FShamanSpace::HorizontalDistance(this, It->GetActorLocation(), Mine->GetActorLocation());
+		if (D < BestD) { BestD = D; Best = *It; }
+	}
+	if (!Best) return;
+	while (Best->FormIncense()) {}
+	PC->SetControlMode(EShamanControlMode::RTS);
+	if (AShamanRTSCamera* Camera = PC->GetRTSCamera()) Camera->FocusOn(Best->GetActorLocation());
+	UE_LOG(LogShaman, Display, TEXT("%s, %.0f m from the circle: %d incense"), *Best->GetDisplayName().ToString(), BestD / 100.f, Best->GetIncenseBundles());
+	if (!bFilm) return;
+	GetWorldTimerManager().SetTimer(FilmShutter, FTimerDelegate::CreateLambda([]() { FScreenshotRequest::RequestScreenshot(TEXT("Village_00.png"), true, false); }), 3.f, false);
+	GetWorldTimerManager().SetTimer(FilmTimer, FTimerDelegate::CreateWeakLambda(this, [this]() { UKismetSystemLibrary::QuitGame(this, nullptr, EQuitPreference::Quit, false); }), 5.f, false);
 }
 
 void AShamanPlanetGameMode::ShamanFilmRaid(float EverySeconds, int32 Shots)

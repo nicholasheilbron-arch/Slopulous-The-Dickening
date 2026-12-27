@@ -95,6 +95,8 @@ public:
 	/** The planet this was saved on (version 10); a flat map when bPlanet is false. */
 	UPROPERTY() bool bPlanet = false;
 	UPROPERTY() FPlanetSettings Planet;
+	/** The level of the game (version 24); 0 = a sandbox. */
+	UPROPERTY() int32 GameLevel = 0;
 	/** Ground heights changed by spells, as grid index + height; the rest is the generated world. */
 	UPROPERTY() TArray<int32> TerrainEditIndices;
 	UPROPERTY() TArray<float> TerrainEditHeights;

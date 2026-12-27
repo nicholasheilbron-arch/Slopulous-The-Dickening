@@ -761,7 +761,13 @@ float ABuildingActor::GetLevelValue(TFunctionRef<float(const FBuildingUpgrade&)>
 
 const FBuildingUpgrade* ABuildingActor::GetNextUpgrade() const
 {
-	return IsComplete() && Row.Upgrades.IsValidIndex(HouseLevel) ? &Row.Upgrades[HouseLevel] : nullptr;
+	return IsComplete() && Row.Upgrades.IsValidIndex(HouseLevel) && !IsNextLevelLocked() ? &Row.Upgrades[HouseLevel] : nullptr;
+}
+
+bool ABuildingActor::IsNextLevelLocked() const
+{
+	const UTribeSubsystem* Tribes = GetWorld() ? GetWorld()->GetSubsystem<UTribeSubsystem>() : nullptr;
+	return IsComplete() && Row.Upgrades.IsValidIndex(HouseLevel) && Tribes && HouseLevel + 2 > Tribes->GetMaxBuildingLevel(TribeId, BuildingId);
 }
 
 const FBuildingUpgrade* ABuildingActor::GetActiveUpgrade() const

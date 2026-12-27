@@ -72,6 +72,9 @@ private:
 	void DrawSlotText(const FString& Text, const FBox2D& Box, float Y, const FLinearColor& Color, float MaxScale);
 	/** One spell tile (state, charge dots, icon / placeholder, progress bar, selection). */
 	void DrawSpellTile(const FShamanSpellSlot& Slot, const FBox2D& B, float UI);
+	/** Blank, dim, padlock: a spell or a building the player doesn't have yet. */
+	/** Can be learned on this level: a grey question mark straight on the panel. What can't be is not drawn at all. */
+	void DrawUnknownTile(const FBox2D& B, float UI);
 	/** Small round-ish charge dot (filled or empty socket). */
 	void DrawChargeDot(float CX, float CY, float R, const FLinearColor& Fill, bool bFilled);
 	void DrawBoxOutline(const FBox2D& B, const FLinearColor& Color, float Thickness);

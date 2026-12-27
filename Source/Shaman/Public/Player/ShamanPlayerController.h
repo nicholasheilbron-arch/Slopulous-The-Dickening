@@ -103,6 +103,8 @@ public:
 	int32 CommandGather(const TArray<AShamanUnitBase*>& Units, AResourceNode* Node);
 	/** RMB on a monument, or on the incense around it: the Braves gather that, and wait there for more once it is gone. */
 	int32 CommandGatherIncense(const TArray<AShamanUnitBase*>& Units, AMonumentActor* Monument);
+	/** RMB on a monument that has something for the Shaman: if she is among Units, she walks there and worships it. */
+	bool CommandWorship(const TArray<AShamanUnitBase*>& Units, AMonumentActor* Monument);
 
 	/** Patrol route being built with Ctrl(+Alt)+RMB: adds a point and re-issues the patrol to Units. Returns false when
 	 *  the route is full (MaxPatrolPoints). The route closes when Ctrl is released (or CloseRoute). */
@@ -131,6 +133,8 @@ public:
 	void CyclePlacement();
 	/** Starts placing this building (the panel). Again with the same one: stops. */
 	void BeginPlacement(FName BuildingId);
+	/** The player's tribe hasn't unlocked it on this level. */
+	bool IsBuildingLocked(FName BuildingId) const;
 	/** Selects every unit of that kind (or adds them). Returns how many. */
 	int32 SelectRole(EUnitRole Kind, bool bAdditive);
 	void CancelPlacement();
@@ -277,6 +281,7 @@ protected:
 	TWeakObjectPtr<AActor> ShamanBoatGoal; // likewise, to get on
 	bool bShamanGoesAshore = false;        // aboard: gets off at the shore and walks to ShamanMoveGoal
 	TWeakObjectPtr<ABuildingActor> ShamanTowerGoal; // she is on her way up there
+	TWeakObjectPtr<AMonumentActor> ShamanWorshipGoal; // likewise, to worship it
 	bool bSelectPressed = false;
 	bool bDragging = false;
 	bool bOrbiting = false;

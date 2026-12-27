@@ -14,7 +14,7 @@ namespace ShamanPlanetRaidsPrivate
 	struct FRaidPlanet : public FGamePlanet
 	{
 		explicit FRaidPlanet(int32 Seed) : FGamePlanet(Seed, true) { W.World->CopyGameState(Mode, nullptr); }
-		explicit FRaidPlanet(TSubclassOf<AShamanPlanetGameMode> Class) : FGamePlanet(Class) {}
+		explicit FRaidPlanet(TSubclassOf<AShamanPlanetGameMode> Class, int32 Level = 0) : FGamePlanet(Class, Level) {}
 		~FRaidPlanet() { W.World->CopyGameState(nullptr, nullptr); }
 
 		/** A finished building of Tribe at Where. */

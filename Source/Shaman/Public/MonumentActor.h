@@ -33,7 +33,17 @@ public:
 	UFUNCTION(BlueprintCallable) float GetProgress01() const;
 	UFUNCTION(BlueprintCallable) bool IsSpent() const { return bSpent; }
 	/** Spell this monument teaches (UnlockSpell reward, not spent). Used for map-specific discovery ("?" slots). */
-	bool GetSpellUnlockReward(FName& OutSpellId) const;
+	bool GetSpellUnlockReward(FName& OutSpellId) const { return GetReward(EMonumentRewardType::UnlockSpell, OutSpellId); }
+	/** The building this monument teaches (UnlockBuilding reward, not spent). */
+	bool GetBuildingUnlockReward(FName& OutBuildingId) const { return GetReward(EMonumentRewardType::UnlockBuilding, OutBuildingId); }
+	/** It teaches a spell or a building, whether or not it has done so already. */
+	bool IsTeacher() const;
+	/** A monument of this map still teaches this building: a "?" on the panel. */
+	static bool IsBuildingTaughtHere(const UObject* WorldContext, FName BuildingId);
+	/** This Shaman would get something by worshipping it now. A Stone Head has nothing for her while she can't hold another charge. */
+	bool HasGiftFor(const AActor* Shaman) const;
+	/** What a Shaman gets here, for the player; doesn't give away what a Vault teaches. */
+	FText GetGiftText() const;
 
 	// ---- Incense ------------------------------------------------------------------------------------------------------
 	/** It makes incense, now: its kind does, it isn't used up, and it stands on dry ground. */
@@ -57,7 +67,7 @@ public:
 
 	virtual void GetSimpleCollisionCylinder(float& CollisionRadius, float& CollisionHalfHeight) const override;
 	virtual FText GetInteractionText(const AActor* Interactor) const override;
-	virtual void Interact(AActor* Interactor) override {}
+	virtual void Interact(AActor* Interactor) override;
 	// IShamanSaveable (version 22): which one it is and what it gives; worship so far, charges left, time to the next bundle.
 	virtual void SerializeSaveIdentity(FArchive& Ar) override;
 	virtual void SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx) override;
@@ -80,6 +90,8 @@ protected:
 
 private:
 	const FMonumentRow* GetRow() const;
+	EMonumentRewardType GetRewardType(const FMonumentRow& Row) const { return bOverrideRewardType ? RewardTypeOverride : Row.DefaultRewardType; }
+	bool GetReward(EMonumentRewardType Type, FName& OutId) const;
 	void CompleteCycle(AActor* Beneficiary, const FMonumentRow& Row);
 	/** Placeholder: a stone head, or an obelisk; a plain block for the others. */
 	void BuildLook();

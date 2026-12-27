@@ -838,14 +838,14 @@ void UShamanSettlementAISubsystem::Decide(int32 TribeId, FSettlement& S, const F
 		for (const AShamanUnitBase* U : Tribes->GetFollowers(TribeId)) 
 			if (U && U->IsAlive() && U->GetRow().Role != EUnitRole::Brave) { ++Growth.Trained; Growth.Throwers += U->HasRangedAttack() ? 1 : 0; }
 		for (const FName& Id : Config.BuildOrder)
-			if (const FBuildingRow* R = UShamanConstructionSubsystem::FindBuildingRow(this, Id)) if (!R->TrainsUnitId.IsNone()) Growth.Trainers.Add(R->TrainsUnitId, Id);
+			if (const FBuildingRow* R = UShamanConstructionSubsystem::FindBuildingRow(this, Id)) if (!R->TrainsUnitId.IsNone() && Tribes->GetMaxBuildingLevel(TribeId, Id) > 0) Growth.Trainers.Add(R->TrainsUnitId, Id);
 		TArray<FName> Cramped;
 		for (auto It = S.NoRoom.CreateIterator(); It; ++It) { if (Clock >= It.Value()) It.RemoveCurrent(); else Cramped.Add(It.Key()); }
 		for (const FName& Id : Cramped) Plan.Add(FString::Printf(TEXT("no room for %s"), *Id.ToString()));
 		const FName Next = FSettlementRules::NextBuilding(Config, Have, Tribes->GetFollowerCount(TribeId), Tribes->GetPopulationCapacity(TribeId), [&](FName Id)
 		{
 			const FBuildingRow* Row = UShamanConstructionSubsystem::FindBuildingRow(this, Id);
-			return Row && Row->bPlayerBuildable && !Cramped.Contains(Id) && CanObtain(Row->Cost) && (Row->TrainsUnitId.IsNone() || CanObtain(Row->TrainCost));
+			return Row && Row->bPlayerBuildable && Tribes->GetMaxBuildingLevel(TribeId, Id) > 0 && !Cramped.Contains(Id) && CanObtain(Row->Cost) && (Row->TrainsUnitId.IsNone() || CanObtain(Row->TrainCost));
 		}, HousingSpots - NumWorkers <= Config.OpenSpotMargin, Growth);
 		// A campfire can be the heart of the village or an outpost: an outpost only once the build order has its own.
 		int32 Planned = 0;

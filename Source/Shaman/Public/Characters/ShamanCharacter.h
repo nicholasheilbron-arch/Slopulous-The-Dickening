@@ -3,6 +3,7 @@
 #include "Characters/ShamanUnitBase.h"
 #include "ShamanCharacter.generated.h"
 
+class AMonumentActor;
 class USpringArmComponent;
 class UCameraComponent;
 class USpellComponent;
@@ -79,6 +80,15 @@ public:
 	/** The line being dragged toward this point, for the HUD. bOutOk: letting go now would cast it. */
 	bool GetLinePreview(const FVector& Toward, FVector& OutStart, FVector& OutEnd, bool& bOutOk) const;
 
+	// ---- Worship ----
+	/** She worships it, standing still beside it, until it has nothing more for her. Going away, another order or death ends
+	 *  it; what she has done so far stays. False if it has nothing for her or is out of reach. */
+	bool StartWorship(AMonumentActor* Monument);
+	void StopWorship() { Worshipped = nullptr; }
+	AMonumentActor* GetWorshipped() const;
+	/** From her to the monument's middle. */
+	static constexpr float WorshipReach = 450.f;
+
 	virtual void Reincarnate(const FVector& Location, const FRotator& Rotation) override;
 	// IShamanSaveable (F2): adds the selected spell (by id, so a reordered spellbook keeps the same spell).
 	virtual void SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx) override;
@@ -143,6 +153,8 @@ protected:
 	void OnLookInput(const FInputActionValue& Value);
 	void OnLookRateInput(const FInputActionValue& Value);
 	void UpdateFocus();
+	void UpdateWorship(float DeltaSeconds);
+	TWeakObjectPtr<AMonumentActor> Worshipped;
 
 	int32 SelectedSpellIndex = 0;
 	/** Selected spell by id, so the selection survives spells being added / removed from KnownSpellIds. */

@@ -31,6 +31,9 @@ public:
 	AShamanPlanetGameMode();
 
 	UPROPERTY(EditDefaultsOnly, Config, Category="Planet") FPlanetSettings Planet;
+	/** The level of the game being played (Levels.csv, from 1): its planet, its enemies, and what the player has unlocked by then.
+	 *  0 = the sandbox, with everything. On the URL: ?Level=3; console: ShamanLevel 3. */
+	UPROPERTY(EditDefaultsOnly, Category="Planet") int32 GameLevel = 0;
 	/** Backend class. Falls back to the analytic backend (no visible ground, no terrain spells). */
 	UPROPERTY(EditDefaultsOnly, Config, Category="Planet") FSoftClassPath TerrainBackendClass;
 	/** The region the console command ShamanTerrainProtectedTest tries out. */
@@ -96,6 +99,8 @@ public:
 	/** Films that raid as the player sees it in RTS mode, with the HUD: a screenshot every EverySeconds of game time, looking at
 	 *  what the raiders are after. The game ends after Shots of them. Tools/film_enemy_village.ps1 -Raid runs it. */
 	UFUNCTION(Exec) void ShamanFilmRaid(float EverySeconds, int32 Shots);
+	/** Starts a level of the game from the beginning; 0 = back to the sandbox. */
+	UFUNCTION(Exec) void ShamanLevel(int32 Number);
 	/** Every working spell, fully charged; super spells as temporary charges. */
 	void GiveAllSpells(AShamanCharacter* Shaman) const;
 
@@ -103,6 +108,8 @@ public:
 	FTransform GetPlayerSpawnTransform() const { return PlayerSpawn; }
 
 protected:
+	/** On a level: a copy of the game data with that level's tribes in it. */
+	virtual void ResolveGameData() override;
 	virtual void EnsureWorldGenerated() override;
 	virtual void RegenerateWorld(int32 Seed) override;
 

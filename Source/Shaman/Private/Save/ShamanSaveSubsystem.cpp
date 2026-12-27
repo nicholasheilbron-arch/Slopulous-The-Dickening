@@ -101,6 +101,7 @@ UShamanSaveGame* UShamanSaveSubsystem::CaptureWorld(FString* OutError)
 		if (!GM->SupportsSaveGame(Why)) return Fail(Why);
 		Save->bHasSeeds = GM->GetLayout().bValid;
 		Save->Seeds = GM->GetLayout().Seeds;
+		if (const AShamanPlanetGameMode* PlanetMode = Cast<AShamanPlanetGameMode>(GM)) Save->GameLevel = PlanetMode->GameLevel;
 	}
 	const UShamanTerrainSubsystem* Planet = UShamanTerrainSubsystem::Get(W);
 	if (Planet && Planet->IsPlanetActive()) // the generated planet, plus what spells made of it
@@ -181,6 +182,10 @@ bool UShamanSaveSubsystem::RestoreWorld(const UShamanSaveGame* Save, FString* Ou
 	{
 		FString Why;
 		if (!GM->SupportsSaveGame(Why)) return Fail(Why);
+		// Other tribes and unlocks: the level has to be running already.
+		const AShamanPlanetGameMode* PlanetMode = Cast<AShamanPlanetGameMode>(GM);
+		if (Save->GameLevel != (PlanetMode ? PlanetMode->GameLevel : 0))
+			return Fail(Save->GameLevel > 0 ? FString::Printf(TEXT("that game was saved on level %d: type ShamanLevel %d first"), Save->GameLevel, Save->GameLevel) : FString(TEXT("that game was saved in a sandbox: type ShamanLevel 0 first")));
 		if (Save->bHasSeeds && !(GM->GetLayout().Seeds == Save->Seeds))
 		{
 			UE_LOG(LogShaman, Log, TEXT("[Save] Regenerating the saved world (seed %d)."), Save->Seeds.WorldSeed);

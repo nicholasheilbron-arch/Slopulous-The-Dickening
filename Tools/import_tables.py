@@ -3,8 +3,8 @@
 # Only some of them: set SHAMAN_TABLES=Spells,Units first.
 import os, unreal
 content = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir())  # this project's own CSVs
-ROWS = {"Vehicles": "/Script/Shaman.VehicleRow"}
-for n in os.environ.get("SHAMAN_TABLES", "Spells,Units,Buildings,Resources,Monuments,Vehicles").split(","):
+ROWS = {"Vehicles": "/Script/Shaman.VehicleRow", "Levels": "/Script/Shaman.ShamanLevelRow"}
+for n in os.environ.get("SHAMAN_TABLES", "Spells,Units,Buildings,Resources,Monuments,Vehicles,Levels").split(","):
     p = "/Game/Data/%s" % n
     if n in ROWS and not unreal.EditorAssetLibrary.does_asset_exist(p):  # a new table
         f = unreal.DataTableFactory()

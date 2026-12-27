@@ -3,6 +3,7 @@
 #include "ShamanTypes.h"
 #include "Tribes/SettlementRules.h"
 #include "Tribes/RaidRules.h"
+#include "Tribes/TribeUnlocks.h"
 #include "TribeDefinitions.generated.h"
 
 class UNiagaraSystem;
@@ -21,6 +22,8 @@ struct SHAMAN_API FTribeDefinition
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) EFollowerOrder DefaultFollowerOrder = EFollowerOrder::GuardHome;
 	/** What this tribe's Shaman knows at the start. Empty = UShamanGameData::StartingSpells. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) TArray<FName> StartingSpells;
+	/** What it may build, and to which level. Everything, unless a level limits it. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FTribeUnlocks Unlocks;
 	/** Phase 4.1: how the computer develops this tribe's settlement (ignored for the player's tribe). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FSettlementAIConfig Settlement;
 	/** Phase 4.2: when, how strong and at what it raids (ignored for the player's tribe). */

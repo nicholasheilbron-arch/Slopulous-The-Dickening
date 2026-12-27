@@ -36,6 +36,7 @@ void AShamanBattlePlanetGameMode::ResolveGameData()
 {
 	if (ActiveData) return;
 	Super::ResolveGameData();
+	if (GameLevel > 0) return; // a level brings its own tribes
 	ActiveData = DuplicateObject<UShamanGameData>(ActiveData, this);
 	ActiveData->Tribes.SetNum(1); // the player's
 	ActiveData->Tribes[0].BaseCapacity = 16;
@@ -44,5 +45,6 @@ void AShamanBattlePlanetGameMode::ResolveGameData()
 
 FString AShamanBattlePlanetGameMode::GetWelcome() const
 {
+	if (GameLevel > 0) return Super::GetWelcome();
 	return FString::Printf(TEXT("Battle planet: all spells, fast mana, %d enemy tribes that fight only when provoked. Console (~): ShamanFillSpellCharges, ShamanEnemyPassive 1"), Enemies.Num());
 }

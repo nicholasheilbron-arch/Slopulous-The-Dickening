@@ -1,6 +1,7 @@
 #include "Game/ShamanGameData.h"
 #include "MonumentRow.h"
 #include "Vehicles/VehicleRow.h"
+#include "Game/ShamanLevels.h"
 #include "Game/ShamanGameMode.h"
 #include "Spells/DefaultSpellProjectile.h"
 #include "Engine/World.h"
@@ -17,6 +18,7 @@ UShamanGameData::UShamanGameData()
 {
 	Seeds.WorldSeed = 1337;
 	StartingSpells.Add(TEXT("Blast"));
+	AlwaysUnlockedBuildings = { TEXT("House"), TEXT("Campfire") };
 	ProjectileClasses.Add(TEXT("FireBlast"), ADefaultSpellProjectile::StaticClass());
 
 	FTribeDefinition Player;
@@ -91,5 +93,6 @@ UShamanGameData* UShamanGameData::Resolve(UObject* Outer, UShamanGameData* Assig
 	if (!Data->ResourceTable) Data->ResourceTable = FindTable(TEXT("/Game/Data/DT_Resources.DT_Resources"), FResourceRow::StaticStruct());
 	if (!Data->MonumentTable) Data->MonumentTable = FindTable(TEXT("/Game/Data/Monuments.Monuments"), FMonumentRow::StaticStruct());
 	if (!Data->VehicleTable) Data->VehicleTable = FindTable(TEXT("/Game/Data/Vehicles.Vehicles"), FVehicleRow::StaticStruct());
+	if (!Data->LevelTable) Data->LevelTable = FindTable(TEXT("/Game/Data/Levels.Levels"), FShamanLevelRow::StaticStruct());
 	return Data;
 }

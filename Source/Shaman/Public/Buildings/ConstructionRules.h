@@ -34,6 +34,7 @@ enum class EPlacementResult : uint8
 	SpoiledGround,    // a swamp, or a volcano's barren rock
 	Monument,         // too near to a Stone Head or the like
 	NoShore,          // builds boats: no water for them near enough
+	Locked,           // the tribe hasn't unlocked it on this level
 	Num
 };
 

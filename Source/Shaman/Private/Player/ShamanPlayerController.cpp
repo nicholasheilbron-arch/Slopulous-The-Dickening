@@ -844,7 +844,17 @@ void AShamanPlayerController::OnCommandPressed()
 	if (AShamanSacredGround* Sacred = PickSacredGround(Mouse))
 		if (CommandPray(Units, Sacred) > 0) return;
 	if (AMonumentActor* Monument = PickMonument(Mouse))
+	{
+		const bool bWorships = CommandWorship(Units, Monument);
 		if (CommandGatherIncense(Units, Monument) > 0) return;
+		if (bWorships)
+		{
+			TArray<AShamanUnitBase*> Rest = Units; // the others come along
+			Rest.Remove(Cast<AShamanUnitBase>(GetPawn()));
+			if (Rest.Num() > 0) CommandMove(Rest, ShamanMoveGoal);
+			return;
+		}
+	}
 	if (AResourceNode* Node = PickResourceNode(Mouse)) { CommandGather(Units, Node); return; }
 	FVector Ground;
 	if (!GetGroundUnderScreen(Mouse, Ground))
@@ -992,7 +1002,8 @@ void AShamanPlayerController::StartShamanMove(const FVector& Goal)
 {
 	const APawn* P = GetPawn();
 	if (!P) return;
-	if (AShamanCharacter* S = Cast<AShamanCharacter>(GetPawn())) S->LeaveTower();
+	if (AShamanCharacter* S = Cast<AShamanCharacter>(GetPawn())) { S->LeaveTower(); S->StopWorship(); }
+	ShamanWorshipGoal = nullptr;
 	ShamanTowerGoal = nullptr;
 	ShamanBoatGoal = nullptr;
 	bShamanGoesAshore = false;
@@ -1029,6 +1040,7 @@ void AShamanPlayerController::StartShamanMove(const FVector& Goal)
 
 void AShamanPlayerController::StopShamanMove(const TCHAR* Why)
 {
+	ShamanWorshipGoal = nullptr;
 	ShamanTowerGoal = nullptr;
 	ShamanBoatGoal = nullptr;
 	bShamanGoesAshore = false;
@@ -1048,7 +1060,8 @@ void AShamanPlayerController::UpdateShamanMove()
 		if (Boat->IsBusy()) return;
 		bShamanGoesAshore = false;
 		const FVector Goal = ShamanMoveGoal;
-		if (Boat->Disembark(S, &Goal)) StartShamanMove(Goal);
+		const TWeakObjectPtr<AMonumentActor> Worship = ShamanWorshipGoal;
+		if (Boat->Disembark(S, &Goal)) { StartShamanMove(Goal); ShamanWorshipGoal = Worship; }
 		return;
 	}
 	if (ShamanPath.Num() == 0) return;
@@ -1068,6 +1081,13 @@ void AShamanPlayerController::UpdateShamanMove()
 		{
 			StopShamanMove(TEXT("at the tower"));
 			if (!S->EnterTower(Goal)) { UE_LOG(LogShaman, Log, TEXT("[Command] the tower can't be climbed now (on fire?)")); }
+			return;
+		}
+	if (AMonumentActor* Monument = ShamanWorshipGoal.Get())
+		if (FShamanSpace::HorizontalDistance(this, Here, Monument->GetActorLocation()) <= AShamanCharacter::WorshipReach - 50.f) // farther than she may stop short of her goal
+		{
+			StopShamanMove(TEXT("at the monument"));
+			if (AShamanCharacter* Worshipper = Cast<AShamanCharacter>(S)) Worshipper->StartWorship(Monument);
 			return;
 		}
 	const UShamanTerrainSubsystem* Terrain = UShamanTerrainSubsystem::Get(this);
@@ -1291,6 +1311,22 @@ AMonumentActor* AShamanPlayerController::PickMonument(const FVector2D& ScreenPos
 	return GetWorld()->LineTraceSingleByChannel(Hit, Origin, Origin + Dir * 500000.f, ECC_Visibility, Params) ? Cast<AMonumentActor>(Hit.GetActor()) : nullptr;
 }
 
+bool AShamanPlayerController::CommandWorship(const TArray<AShamanUnitBase*>& Units, AMonumentActor* Monument)
+{
+	AShamanCharacter* S = Cast<AShamanCharacter>(GetPawn());
+	if (!S || !S->IsAlive() || !Units.Contains(S) || !IsValid(Monument) || !Monument->HasGiftFor(S)) return false;
+	if (S->GetWorshipped() == Monument) return true;
+	const FVector At = Monument->GetActorLocation();
+	FVector Goal = At + FShamanSpace::HorizontalDirection(this, At, S->GetActorLocation()) * 240.f;
+	FShamanSpace::ProjectToGround(this, Goal, Goal);
+	StartShamanMove(Goal);
+	ShamanMoveGoal = Goal;
+	ShamanWorshipGoal = Monument;
+	MarkCommand(Goal, false);
+	UE_LOG(LogShaman, Log, TEXT("[Command] the Shaman goes to worship %s"), *Monument->GetDisplayName().ToString());
+	return true;
+}
+
 int32 AShamanPlayerController::CommandGatherIncense(const TArray<AShamanUnitBase*>& Units, AMonumentActor* Monument)
 {
 	return IsValid(Monument) && Monument->MakesIncense() ? OrderGather(Units, EResourceType::Incense, Monument) : 0;
@@ -1413,7 +1449,8 @@ void AShamanPlayerController::OnBuildPressed()
 void AShamanPlayerController::CyclePlacement()
 {
 	const UShamanConstructionSubsystem* Construction = UShamanConstructionSubsystem::Get(this);
-	const TArray<FName> Ids = Construction ? Construction->GetBuildableIds() : TArray<FName>();
+	TArray<FName> Ids = Construction ? Construction->GetBuildableIds() : TArray<FName>();
+	Ids.RemoveAll([this](const FName& Id) { return IsBuildingLocked(Id); });
 	if (Ids.Num() == 0)
 	{
 		UE_LOG(LogShaman, Log, TEXT("[Build] nothing can be built (no bPlayerBuildable rows: reimport Content/Data/Buildings.csv)"));
@@ -1426,6 +1463,7 @@ void AShamanPlayerController::CyclePlacement()
 void AShamanPlayerController::BeginPlacement(FName BuildingId)
 {
 	if (BuildingId == PlacingId) { CancelPlacement(); return; }
+	if (IsBuildingLocked(BuildingId)) return;
 	DisarmSpell();
 	PlacingId = BuildingId;
 	if (AShamanHUD* HUD = Cast<AShamanHUD>(GetHUD())) HUD->OpenTab(EShamanPanelTab::Buildings, false);
@@ -1434,6 +1472,12 @@ void AShamanPlayerController::BeginPlacement(FName BuildingId)
 	const FBuildingRow* Row = UShamanConstructionSubsystem::FindBuildingRow(this, PlacingId);
 	UE_LOG(LogShaman, Log, TEXT("[Build] placing %s (%s). LMB place, Shift+LMB place more, B next building, RMB / Backspace stop."),
 		*PlacingId.ToString(), Row ? *Row->Cost.ToString() : TEXT("?"));
+}
+
+bool AShamanPlayerController::IsBuildingLocked(FName BuildingId) const
+{
+	const UTribeSubsystem* Tribes = GetWorld()->GetSubsystem<UTribeSubsystem>();
+	return Tribes && Tribes->GetMaxBuildingLevel(GetPlayerTribe(), BuildingId) <= 0;
 }
 
 void AShamanPlayerController::CancelPlacement()

@@ -89,6 +89,10 @@ public:
 	int32 GetNumTribes() const { return Tribes.Num(); }
 	const FTribeDefinition* GetDefinition(int32 TribeId) const { const FTribeState* T = Find(TribeId); return T ? &T->Def : nullptr; }
 
+	/** How far the tribe may take this building: 0 = it can't build it yet (FTribeUnlocks, plus what its Shaman was taught at a
+	 *  monument). A tribe the game knows nothing about may build everything. */
+	int32 GetMaxBuildingLevel(int32 TribeId, FName BuildingId) const;
+
 	/**
 	 * Called by a Shaman when it dies. Resolved at the end of the frame, after every other death of the same event
 	 * (e.g. one Blast killing the Shaman and its last followers):

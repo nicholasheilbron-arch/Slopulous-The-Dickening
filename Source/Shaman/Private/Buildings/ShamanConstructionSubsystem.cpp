@@ -97,6 +97,7 @@ FPlacementCheck UShamanConstructionSubsystem::CheckPlacement(int32 TribeId, FNam
 	if (!Row) { Out.Result = EPlacementResult::UnknownBuilding; return Out; }
 	const UTribeSubsystem* Tribes = GetWorld() ? GetWorld()->GetSubsystem<UTribeSubsystem>() : nullptr;
 	if (!Tribes || TribeId < 0 || TribeId >= Tribes->GetNumTribes()) { Out.Result = EPlacementResult::NoTribe; return Out; }
+	if (Tribes->GetMaxBuildingLevel(TribeId, BuildingId) <= 0) { Out.Result = EPlacementResult::Locked; return Out; }
 	const FConstructionConfig& Config = UShamanGameData::Get(this)->Construction;
 	Out.FootprintRadius = Row->GetFootprintRadius();
 

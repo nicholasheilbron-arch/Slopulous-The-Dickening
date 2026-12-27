@@ -2,6 +2,7 @@
 #include "Vehicles/ShamanVehicle.h"
 #include "Navigation/ShamanSurfaceNavigation.h"
 #include "Game/ShamanGameData.h"
+#include "Game/ShamanLevels.h"
 #include "Terrain/ShamanTerrainSubsystem.h"
 #include "Terrain/CubeSphereTerrainBackend.h"
 #include "Terrain/ShamanSpace.h"
@@ -19,6 +20,7 @@
 #include "World/PlanetWaterActor.h"
 #include "World/ResourceNode.h"
 #include "MonumentActor.h"
+#include "UI/ShamanHUD.h"
 #include "Tribes/TribeSubsystem.h"
 #include "TribeComponent.h"
 #include "SpellComponent.h"
@@ -66,6 +68,40 @@ void AShamanPlanetGameMode::InitGame(const FString& MapName, const FString& Opti
 	if (bHasSeedOverride) Planet.Seed = SeedOverride;
 	if (UGameplayStatics::HasOption(Options, TEXT("TerrainBackend")))
 		BackendOption = UGameplayStatics::ParseOption(Options, TEXT("TerrainBackend"));
+	if (UGameplayStatics::HasOption(Options, TEXT("Level"))) GameLevel = FCString::Atoi(*UGameplayStatics::ParseOption(Options, TEXT("Level")));
+}
+
+void AShamanPlanetGameMode::ResolveGameData()
+{
+	if (ActiveData) return;
+	Super::ResolveGameData();
+	if (GameLevel == 0) return;
+	const FShamanLevelRow* Row = FShamanLevels::Find(*ActiveData, GameLevel);
+	if (!Row)
+	{
+		UE_LOG(LogShaman, Warning, TEXT("There is no level %d (Levels.csv has %d; imported?): playing the sandbox."), GameLevel, FShamanLevels::Num(*ActiveData));
+		GameLevel = 0;
+		return;
+	}
+	ActiveData = DuplicateObject<UShamanGameData>(ActiveData, this);
+	FShamanLevels::Apply(*ActiveData, GameLevel);
+	if (!bHasSeedOverride) Planet.Seed = Row->Seed;
+	EnemyDistance = Row->EnemyDistance;
+	TribeSpacing = Row->TribeSpacing;
+	bEnemyTribe = bEnemiesInReach = true;
+	bEnemyPassive = bAllSpells = bFastMana = false;
+	StartingResources = FResourceCost();
+}
+
+void AShamanPlanetGameMode::ShamanLevel(int32 Number)
+{
+	const int32 Last = FShamanLevels::Num(*ActiveData);
+	if (Number < 0 || Number > Last)
+	{
+		if (GEngine) GEngine->AddOnScreenDebugMessage(-1, 5.f, FColor::Yellow, FString::Printf(TEXT("Levels go from 1 to %d; 0 is the sandbox."), Last));
+		return;
+	}
+	UGameplayStatics::OpenLevel(this, TEXT("/Game/Maps/PlanetTest"), true, FString::Printf(TEXT("Level=%d"), Number));
 }
 
 // ---- World building -----------------------------------------------------------------------------------------------
@@ -267,13 +303,25 @@ void AShamanPlanetGameMode::SpawnResources()
 		R->FinishSpawning(T);
 		SpawnedActors.Add(R);
 	}
-	const TArray<FPlanetMonumentSpot> Monuments = FPlanetResources::GenerateMonuments(*UShamanTerrainSubsystem::Get(this), Settlements, KeepFree, Spots, Planet.Seed, Resources);
+	const FShamanLevelRow* Level = GameLevel > 0 ? FShamanLevels::Find(*ActiveData, GameLevel) : nullptr;
+	TArray<EMonumentPlace> Places;
+	if (Level) for (const FLevelMonument& M : Level->Monuments) Places.Add(M.Place);
+	const TArray<FPlanetMonumentSpot> Monuments = FPlanetResources::GenerateMonuments(*UShamanTerrainSubsystem::Get(this), Settlements, KeepFree, Spots, Planet.Seed, Resources, Places);
 	for (const FPlanetMonumentSpot& M : Monuments)
 	{
 		const FTransform T(FShamanSpace::UprightRotation(this, M.Location, M.Facing), M.Location);
 		AMonumentActor* A = GetWorld()->SpawnActorDeferred<AMonumentActor>(AMonumentActor::StaticClass(), T, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 		if (!A) continue;
 		A->MonumentRowName = M.Id;
+		if (Level && Level->Monuments.IsValidIndex(M.Extra))
+		{
+			const FLevelMonument& Own = Level->Monuments[M.Extra];
+			A->MonumentRowName = Own.Kind;
+			A->RewardId = Own.Building.IsNone() ? Own.Spell : Own.Building;
+			A->RewardCountOverride = Own.Charges;
+			A->bOverrideRewardType = !Own.Building.IsNone();
+			A->RewardTypeOverride = Own.Building.IsNone() ? EMonumentRewardType::UnlockSpell : EMonumentRewardType::UnlockBuilding;
+		}
 		A->FinishSpawning(T);
 		SpawnedActors.Add(A);
 	}
@@ -463,7 +511,8 @@ void AShamanPlanetGameMode::ShamanShowMonument(bool bFilm)
 	for (TActorIterator<AMonumentActor> It(GetWorld()); It; ++It)
 	{
 		const float D = FShamanSpace::HorizontalDistance(this, It->GetActorLocation(), Mine->GetActorLocation());
-		if (D < BestD) { BestD = D; Best = *It; }
+		if (Best && Best->IsTeacher() && !It->IsTeacher()) continue; // on a level: its Vault first
+		if (D < BestD || (It->IsTeacher() && !Best->IsTeacher())) { BestD = D; Best = *It; }
 	}
 	if (!Best) return;
 	while (Best->FormIncense()) {}
@@ -472,7 +521,13 @@ void AShamanPlanetGameMode::ShamanShowMonument(bool bFilm)
 	UE_LOG(LogShaman, Display, TEXT("%s, %.0f m from the circle: %d incense"), *Best->GetDisplayName().ToString(), BestD / 100.f, Best->GetIncenseBundles());
 	if (!bFilm) return;
 	GetWorldTimerManager().SetTimer(FilmShutter, FTimerDelegate::CreateLambda([]() { FScreenshotRequest::RequestScreenshot(TEXT("Village_00.png"), true, false); }), 3.f, false);
-	GetWorldTimerManager().SetTimer(FilmTimer, FTimerDelegate::CreateWeakLambda(this, [this]() { UKismetSystemLibrary::QuitGame(this, nullptr, EQuitPreference::Quit, false); }), 5.f, false);
+	// Then the spells, then the end.
+	GetWorldTimerManager().SetTimer(FilmTimer, FTimerDelegate::CreateWeakLambda(this, [this, PC]()
+	{
+		if (AShamanHUD* HUD = IsValid(PC) ? Cast<AShamanHUD>(PC->GetHUD()) : nullptr) HUD->OpenTab(EShamanPanelTab::Spells, false);
+		GetWorldTimerManager().SetTimer(FilmShutter, FTimerDelegate::CreateLambda([]() { FScreenshotRequest::RequestScreenshot(TEXT("Village_01.png"), true, false); }), 1.f, false);
+		GetWorldTimerManager().SetTimer(FilmTimer, FTimerDelegate::CreateWeakLambda(this, [this]() { UKismetSystemLibrary::QuitGame(this, nullptr, EQuitPreference::Quit, false); }), 3.f, false);
+	}), 5.f, false);
 }
 
 void AShamanPlanetGameMode::ShamanFilmRaid(float EverySeconds, int32 Shots)
@@ -626,6 +681,8 @@ void AShamanPlanetGameMode::StartPlay()
 
 FString AShamanPlanetGameMode::GetWelcome() const
 {
+	if (const FShamanLevelRow* Row = GameLevel > 0 ? FShamanLevels::Find(*ActiveData, GameLevel) : nullptr)
+		return FString::Printf(TEXT("Level %d of %d: %s. %s"), GameLevel, FShamanLevels::Num(*ActiveData), *Row->DisplayName.ToString(), *Row->Description.ToString());
 	return FString::Printf(TEXT("Planet sandbox: %s%d Braves each%s. Console (~): ShamanFillSpellCharges, ShamanEnemyPassive 0"), bAllSpells ? TEXT("all spells, ") : TEXT(""), NumBraves,
 		bEnemyTribe && bEnemyPassive ? TEXT(", harmless enemy") : TEXT(""));
 }

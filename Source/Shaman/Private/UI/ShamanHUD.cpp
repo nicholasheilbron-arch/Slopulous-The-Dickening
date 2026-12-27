@@ -379,6 +379,11 @@ void AShamanHUD::DrawPlaceholderIcon(const FString& Monogram, const FVector2D& C
 	DrawText(Monogram, Ink, C.X - W * 0.5f, C.Y - H * 0.5f, Font, Scale);
 }
 
+void AShamanHUD::DrawUnknownTile(const FBox2D& B, float UI)
+{
+	DrawSlotText(TEXT("?"), B, B.Min.Y + B.GetSize().Y * 0.16f, FLinearColor(0.62f, 0.62f, 0.60f), 2.2f * UI);
+}
+
 void AShamanHUD::DrawSpellTile(const FShamanSpellSlot& Slot, const FBox2D& B, float UI)
 {
 	using namespace ShamanSpellPanelStyle;
@@ -388,23 +393,9 @@ void AShamanHUD::DrawSpellTile(const FShamanSpellSlot& Slot, const FBox2D& B, fl
 
 	switch (Slot.State)
 	{
-	case EShamanSpellSlotState::Locked: // blank, dim, padlock: nothing revealed, nothing to click
-	{
-		DrawRect(Stone, X, Y, W, H);
-		const FLinearColor Faded(0.20f, 0.13f, 0.06f, 0.75f);
-		const float CX = Centre.X, CY = Centre.Y + 3.f * UI;
-		DrawRect(Faded, CX - 7.f * UI, CY - 2.f * UI, 14.f * UI, 11.f * UI);
-		AHUD::DrawLine(CX - 4.f * UI, CY - 2.f * UI, CX - 4.f * UI, CY - 8.f * UI, Faded, 2.f * UI);
-		AHUD::DrawLine(CX - 4.f * UI, CY - 8.f * UI, CX + 4.f * UI, CY - 8.f * UI, Faded, 2.f * UI);
-		AHUD::DrawLine(CX + 4.f * UI, CY - 8.f * UI, CX + 4.f * UI, CY - 2.f * UI, Faded, 2.f * UI);
-		DrawBoxOutline(B, Border, 1.5f * UI);
-		return;
-	}
+	case EShamanSpellSlotState::Locked: return; // the bare panel: nothing revealed, nothing to click
 	case EShamanSpellSlotState::Discoverable: // "?" only: no name, no icon until learned
-		DrawRect(Stone, X, Y, W, H);
-		DrawSlotText(TEXT("?"), B, Y + H * 0.12f, Ink, 2.0f * UI);
-		DrawSlotText(TEXT("undiscovered"), B, Y + H * 0.74f, Ink, 0.5f * UI);
-		DrawBoxOutline(B, Border, 1.5f * UI);
+		DrawUnknownTile(B, UI);
 		return;
 	case EShamanSpellSlotState::Unimplemented:
 		DrawRect(FLinearColor(0.33f, 0.33f, 0.33f, 0.95f), X, Y, W, H);
@@ -474,13 +465,10 @@ void AShamanHUD::DrawSpellTooltip(const FShamanSpellSlot& Slot, const FBox2D& Ti
 	TArray<FString> Lines;
 	switch (Slot.State)
 	{
-	case EShamanSpellSlotState::Locked:
-		Lines.Add(TEXT("Locked"));
-		Lines.Add(TEXT("Not available on this map"));
-		break;
+	case EShamanSpellSlotState::Locked: return;
 	case EShamanSpellSlotState::Discoverable:
 		Lines.Add(TEXT("Undiscovered spell"));
-		Lines.Add(TEXT("Can be learned on this map"));
+		Lines.Add(TEXT("Learn it on this level: send your Shaman to the Vault of Knowledge"));
 		break;
 	case EShamanSpellSlotState::Unimplemented:
 		Lines.Add(Slot.DisplayName.ToString());
@@ -716,6 +704,9 @@ void AShamanHUD::DrawConstructionOverlay(const AShamanPlayerController* PC, floa
 			Next->ManaCost > 0.f ? *FString::Printf(TEXT(" and %.0f mana"), Next->ManaCost) : TEXT("")), MouseX, MouseY + 26.f * UI, FLinearColor(1.f, 0.9f, 0.55f), 0.75f * UI, true);
 	}
 
+	if (Over && Over->GetTribeId() == Tribe && Over->IsNextLevelLocked() && PlayerOwner->GetMousePosition(MouseX, MouseY))
+		DrawLine(FString::Printf(TEXT("Level %d isn't unlocked yet"), Over->GetHouseLevel() + 2), MouseX, MouseY + 26.f * UI, FLinearColor(0.75f, 0.72f, 0.66f), 0.75f * UI, true);
+
 	if (Over && Over->BuildsVehicles() && PlayerOwner->GetMousePosition(MouseX, MouseY))
 	{
 		const FVehicleLevel* Next = Over->GetVehicleLevel();
@@ -738,8 +729,16 @@ void AShamanHUD::DrawConstructionOverlay(const AShamanPlayerController* PC, floa
 
 	const AMonumentActor* Monument = PC && !Over ? PC->GetHoveredMonument() : nullptr;
 	if (Monument && PlayerOwner->GetMousePosition(MouseX, MouseY))
+	{
 		DrawLine(Monument->MakesIncense() ? FString::Printf(TEXT("%s: %d of %d incense. Right-click with Braves to gather"), *Monument->GetDisplayName().ToString(), Monument->GetIncenseBundles(), Monument->GetIncenseMax())
 			: Monument->GetDisplayName().ToString(), MouseX, MouseY + 26.f * UI, FLinearColor(0.93f, 0.8f, 1.f), 0.75f * UI, true);
+		const FString Gift = Monument->GetGiftText().ToString();
+		if (!Gift.IsEmpty())
+			DrawLine(Gift + (Monument->HasGiftFor(PC->GetPawn()) ? TEXT(". Right-click with your Shaman to worship") : TEXT("")), MouseX, MouseY + 44.f * UI, FLinearColor(1.f, 0.85f, 0.45f), 0.75f * UI, true);
+	}
+	for (TActorIterator<AMonumentActor> It(GetWorld()); It; ++It)
+		if (IsValid(*It) && It->GetProgress01() > 0.f && (!PC || PC->IsOnVisibleSide(It->GetActorLocation())))
+			DrawOver(*It, It->GetProgress01(), FLinearColor(1.f, 0.78f, 0.25f), FString::Printf(TEXT("Worship %d%%"), FMath::FloorToInt(It->GetProgress01() * 100.f)));
 
 	const UShamanPopulationSubsystem* Population = UShamanPopulationSubsystem::Get(this);
 	// Progress bars over the player's sites, houses, busy training buildings (3.3) and damaged buildings (visible ones only).

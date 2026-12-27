@@ -128,7 +128,8 @@ TArray<FPlanetResourceSpot> FPlanetResources::Generate(const UShamanTerrainSubsy
 }
 
 TArray<FPlanetMonumentSpot> FPlanetResources::GenerateMonuments(const UShamanTerrainSubsystem& Terrain, const TArray<FVector>& Settlements,
-	const TArray<FKeepFree>& KeepFree, const TArray<FPlanetResourceSpot>& Nodes, int32 Seed, const FPlanetResourceConfig& Config)
+	const TArray<FKeepFree>& KeepFree, const TArray<FPlanetResourceSpot>& Nodes, int32 Seed, const FPlanetResourceConfig& Config,
+	const TArray<EMonumentPlace>& Extra)
 {
 	PlanetResourcesPrivate::FScatter S{ Terrain, Settlements, KeepFree, Config, FRandomStream(Seed ^ 0x0BE115C5) };
 	S.Spots = Nodes;
@@ -175,6 +176,33 @@ TArray<FPlanetMonumentSpot> FPlanetResources::GenerateMonuments(const UShamanTer
 		const float A = S.Rng.FRandRange(0.f, 2.f * PI);
 		Out.Add({ Ids[i % 2], Ground, FShamanSpace::HorizontalDirection(&Terrain, Ground, FShamanSpace::OffsetAlongGround(&Terrain, Ground, FVector2D(FMath::Cos(A), FMath::Sin(A)) * 500.f)), INDEX_NONE });
 		++i;
+	}
+	// The level's own. What they teach can be learned nowhere else, so if need be anywhere she can walk to.
+	for (int32 e = 0; e < Extra.Num() && Settlements.Num() > 0; ++e)
+	{
+		const bool bEnemy = Settlements.Num() > 1;
+		const int32 By = bEnemy && Extra[e] == EMonumentPlace::NearEnemy ? 1 : 0;
+		FVector Middle = Settlements[By], Ground;
+		float Near = Config.MonumentNear, Far = Config.MonumentFar;
+		if (bEnemy && Extra[e] == EMonumentPlace::Between)
+		{
+			Middle = Frame.GetPointAt(((Settlements[0] - Frame.Center).GetSafeNormal() + (Settlements[1] - Frame.Center).GetSafeNormal()).GetSafeNormal(), 0.f);
+			Near = 0.f;
+			Far = 1500.f;
+		}
+		bool bFound = false;
+		for (; !bFound && Far <= 14000.f; Far += 1000.f)
+			for (int32 Try = 0; Try < 120 && !bFound; ++Try)
+			{
+				const FVector Where = S.Around(Middle, Near, Far);
+				bFound = (Fits(Where, By, Ground) || (Far > 8000.f && By != 0 && Fits(Where, 0, Ground))) && S.IsReachable(Ground, 0);
+			}
+		if (!bFound) { UE_LOG(LogShaman, Warning, TEXT("Planet: no room for the level's monument %d."), e); continue; }
+		FPlanetMonumentSpot& M = Out.AddDefaulted_GetRef();
+		M.Location = Ground;
+		M.Facing = FShamanSpace::HorizontalDirection(&Terrain, Ground, Settlements[0]);
+		M.Settlement = By;
+		M.Extra = e;
 	}
 	return Out;
 }

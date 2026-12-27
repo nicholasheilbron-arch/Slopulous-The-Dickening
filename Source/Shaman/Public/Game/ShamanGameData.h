@@ -49,6 +49,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tables") UDataTable* ResourceTable = nullptr;  // FResourceRow
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tables") UDataTable* MonumentTable = nullptr;  // FMonumentRow
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tables") UDataTable* VehicleTable = nullptr;   // FVehicleRow
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tables") UDataTable* LevelTable = nullptr;     // FShamanLevelRow
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat") UHitReactionConfig* HitReaction = nullptr;
 	/** Slow healing for all units (Shamans, followers, Wildmen), paused for a while after damage. */
@@ -76,6 +77,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tribes|Construction") FConstructionConfig Construction;
 	/** Births, meals, water, squalor and how residents spend their day. House sizes are in DT_Buildings (Upgrades). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tribes|Population") FPopulationConfig Population;
+
+	/** Never locked, on any level, unless a tribe's unlocks name them. Everything else waits for its level. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tribes") TArray<FName> AlwaysUnlockedBuildings;
 
 	/** Spells every Shaman starts with (spec: TAKA / Blast only). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Spells") TArray<FName> StartingSpells;

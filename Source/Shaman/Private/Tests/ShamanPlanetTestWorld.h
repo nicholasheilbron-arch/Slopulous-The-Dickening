@@ -26,14 +26,15 @@ namespace ShamanPlanetTestsPrivate
 		/** bEnemyAwake: the enemy tribe plays, as after ShamanEnemyPassive 0. */
 		explicit FGamePlanet(int32 Seed, bool bEnemyAwake = false) { Build(AShamanPlanetGameMode::StaticClass(), &Seed, &bEnemyAwake); }
 		/** Another planet game mode, just as it is, and really the world's (so its tribes are the game data's). Reset it with
-		 *  CopyGameState(nullptr, nullptr) before the world goes (FRaidPlanet does). */
-		explicit FGamePlanet(TSubclassOf<AShamanPlanetGameMode> Class) { Build(Class, nullptr, nullptr); }
+		 *  CopyGameState(nullptr, nullptr) before the world goes (FRaidPlanet does). Level: a level of the game (Levels.csv). */
+		explicit FGamePlanet(TSubclassOf<AShamanPlanetGameMode> Class, int32 Level = 0) { Build(Class, nullptr, nullptr, Level); }
 
 	private:
-		void Build(UClass* Class, const int32* Seed, const bool* bEnemyAwake)
+		void Build(UClass* Class, const int32* Seed, const bool* bEnemyAwake, int32 Level = 0)
 		{
 			W.World->GetWorldSettings()->bEnableWorldBoundsChecks = false;
 			Mode = W.World->SpawnActor<AShamanPlanetGameMode>(Class);
+			Mode->GameLevel = Level;
 			if (Seed) Mode->Planet.Seed = *Seed;
 			if (bEnemyAwake) Mode->bEnemyPassive = !*bEnemyAwake;
 			if (!Seed) W.World->CopyGameState(Mode, nullptr);

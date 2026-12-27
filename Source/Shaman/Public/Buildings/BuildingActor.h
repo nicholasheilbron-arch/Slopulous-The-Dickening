@@ -161,8 +161,10 @@ public:
 	// its door is for the upgrade.
 	/** Levels gained; the first is 0. */
 	UFUNCTION(BlueprintCallable) int32 GetHouseLevel() const { return HouseLevel; }
-	/** The next level; null once it has them all. */
+	/** The next level; null once it has them all, or all its tribe may have on this level of the game. */
 	const FBuildingUpgrade* GetNextUpgrade() const;
+	/** There is a next level, but the tribe hasn't unlocked it. */
+	bool IsNextLevelLocked() const;
 	/** The next level, if it is being worked towards: null while it waits for an order. */
 	const FBuildingUpgrade* GetActiveUpgrade() const;
 	UFUNCTION(BlueprintCallable) bool CanOrderUpgrade() const;

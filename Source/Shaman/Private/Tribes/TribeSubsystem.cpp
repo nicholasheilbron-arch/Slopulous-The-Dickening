@@ -7,6 +7,7 @@
 #include "TribeMemberComponent.h"
 #include "TribeRegistrySubsystem.h"
 #include "SpellComponent.h"
+#include "ProgressionComponent.h"
 #include "World/ShamanSacredGround.h"
 #include "Core/ShamanTargetRules.h"
 #include "Core/ShamanLog.h"
@@ -303,6 +304,17 @@ void UTribeSubsystem::EliminateTribe(FTribeState& T, const TCHAR* Reason)
 	UE_LOG(LogShaman, Log, TEXT("Tribe %d eliminated (%s)%s."), T.TribeId, Reason, T.Def.bPlayerControlled ? TEXT(": level lost") : TEXT(""));
 	OnTribeEliminated.Broadcast(T.TribeId);
 	CheckLevelWon();
+}
+
+int32 UTribeSubsystem::GetMaxBuildingLevel(int32 TribeId, FName BuildingId) const
+{
+	const FTribeState* T = Find(TribeId);
+	if (!T) return FTribeUnlocks::Everything;
+	const int32 Level = T->Def.Unlocks.GetMaxLevel(BuildingId, UShamanGameData::Get(this)->AlwaysUnlockedBuildings);
+	if (Level > 0) return Level;
+	const UTribeComponent* TC = GetTribeComponent(TribeId);
+	const UProgressionComponent* Taught = TC && TC->GetOwner() ? TC->GetOwner()->FindComponentByClass<UProgressionComponent>() : nullptr;
+	return Taught && Taught->IsBuildingUnlocked(BuildingId) ? 1 : 0;
 }
 
 bool UTribeSubsystem::IsTribeEliminated(int32 TribeId) const

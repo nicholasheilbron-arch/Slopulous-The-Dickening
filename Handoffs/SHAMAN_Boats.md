@@ -28,14 +28,13 @@ A hut builds boats of its own level. A boat keeps the level it was built with.
 
 ## Proposals: the PM hasn't given or confirmed these
 - **Boat Hut upgrades:** level 2 for 3 wood and 2 stone, level 3 for 4 wood and 3 ore.
-- **Level 3 boat for 7 wood.** "An additional 2 wood" was read as 2 more than level 2; it could also mean 6.
 - Health, speeds and the ram's 250 damage.
 - The Shaman may ride, and takes one place.
 
 Numbers are in `Content/Data/Vehicles.csv` and the BoatHut row of `Content/Data/Buildings.csv` (reload the tables after a change).
 
 ## Not in this milestone
-- **The enemy doesn't build or sail boats.** Its units fight from a boat only if a test command puts them on one.
+- **The enemy doesn't build or sail boats yet.** The PM wants it to, on the levels that allow it (`SHAMAN_Levels_Unlocks.md`). Its units fight from a boat only if a test command puts them on one.
 - Boats have placeholder shapes, and no sounds or effects.
 
 ## Check in the editor (`PlanetTest`, RTS mode)

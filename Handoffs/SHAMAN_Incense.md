@@ -19,7 +19,7 @@ Pointing at a monument shows how much lies there. Anyone may gather at any monum
 - **Saves:** version 22. An older planet save gets the planet's monuments, without incense at first.
 
 ## Not in this milestone
-- **Worship.** The monuments give no spells or charges yet: nobody can be ordered to worship, as before. A Stone Head that sinks when its charges are used up would stop making incense: to be decided when worship comes.
+- **Worship** came later, with the levels (`SHAMAN_Levels_Unlocks.md`): the Shaman can worship a monument that holds something. The ones here hold only incense. A Stone Head that sinks when its charges are used up stops making incense: still to be decided.
 - Vaults of Knowledge and Gargoyles are not placed.
 
 ## Check in the editor (`PlanetTest`, RTS mode)

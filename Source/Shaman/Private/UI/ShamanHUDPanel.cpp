@@ -1,5 +1,6 @@
 // The side panel of AShamanHUD (FShamanSidePanelLayout). Everything on it is drawn from shapes until there is art.
 #include "UI/ShamanHUD.h"
+#include "MonumentActor.h"
 #include "Buildings/BuildingRow.h"
 #include "Buildings/ShamanConstructionSubsystem.h"
 #include "CanvasItem.h"
@@ -255,6 +256,13 @@ void AShamanHUD::DrawSidePanel(const AShamanCharacter* S, const AShamanPlayerCon
 			const FBuildingRow* Row = UShamanConstructionSubsystem::FindBuildingRow(this, PanelBuildings[i]);
 			if (!Row) continue;
 			const FBox2D& B = PanelLayout.Tiles[i];
+			if (Tribes && Tribes->GetMaxBuildingLevel(Tribe, PanelBuildings[i]) <= 0)
+			{
+				if (!AMonumentActor::IsBuildingTaughtHere(this, PanelBuildings[i])) continue; // the bare panel
+				DrawUnknownTile(B, UI);
+				if (IsOver(EShamanPanelPart::Tile, i)) { Tip = { TEXT("Undiscovered building"), TEXT("Learn it on this level: send your Shaman to the Vault of Knowledge") }; TipAt = B; }
+				continue;
+			}
 			const bool bPlacing = PC && PC->GetPlacingId() == PanelBuildings[i];
 			Plate(B, bPlacing ? ParchmentLit : Parchment, bPlacing || IsOver(EShamanPanelPart::Tile, i));
 			DrawBuildingIcon(*Row, FVector2D(B.GetCenter().X, B.Min.Y + 26.f * UI), 20.f * UI);

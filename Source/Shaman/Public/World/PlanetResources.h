@@ -5,6 +5,15 @@
 
 class UShamanTerrainSubsystem;
 
+/** Where a level's own monument stands. */
+UENUM(BlueprintType)
+enum class EMonumentPlace : uint8
+{
+	NearStart, // a walk from the player's circle
+	Between,   // half way to the first enemy
+	NearEnemy  // by the first enemy's village
+};
+
 /** What a planet has to gather. Around the settlements the same for every tribe; the rest is spread over the land. */
 USTRUCT(BlueprintType)
 struct SHAMAN_API FPlanetResourceConfig
@@ -62,6 +71,8 @@ struct SHAMAN_API FPlanetMonumentSpot
 	FVector Facing = FVector::ForwardVector;
 	/** Index of the settlement it stands by; INDEX_NONE in the wide world. */
 	int32 Settlement = INDEX_NONE;
+	/** Which of the level's own monuments it is (Id is None then); INDEX_NONE for the planet's. */
+	int32 Extra = INDEX_NONE;
 };
 
 /** Where the resource nodes of a planet go. Same planet, same seed, same places: only dry, walkable ground. */
@@ -70,7 +81,9 @@ struct SHAMAN_API FPlanetResources
 	struct FKeepFree { FVector Center; float Radius; };
 	static TArray<FPlanetResourceSpot> Generate(const UShamanTerrainSubsystem& Terrain, const TArray<FVector>& Settlements,
 		const TArray<FKeepFree>& KeepFree, int32 Seed, const FPlanetResourceConfig& Config);
-	/** Where its monuments go, between the resource nodes (Nodes) already laid out: those stay where they are. */
+	/** Where its monuments go, between the resource nodes (Nodes) already laid out: those stay where they are.
+	 *  Extra: a level's own, where the player's Shaman can walk to; they change nothing about the others. */
 	static TArray<FPlanetMonumentSpot> GenerateMonuments(const UShamanTerrainSubsystem& Terrain, const TArray<FVector>& Settlements,
-		const TArray<FKeepFree>& KeepFree, const TArray<FPlanetResourceSpot>& Nodes, int32 Seed, const FPlanetResourceConfig& Config);
+		const TArray<FKeepFree>& KeepFree, const TArray<FPlanetResourceSpot>& Nodes, int32 Seed, const FPlanetResourceConfig& Config,
+		const TArray<EMonumentPlace>& Extra = TArray<EMonumentPlace>());
 };

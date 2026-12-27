@@ -191,7 +191,7 @@ void AShamanHUD::DrawMap(const AShamanCharacter* S, const AShamanPlayerControlle
 		if (IsValid(*It) && SpotOf(*It, At))
 		{
 			DrawDisc(At, 3.8f * UI, FLinearColor(0.f, 0.f, 0.f, 0.8f));
-			DrawDisc(At, 2.8f * UI, FLinearColor(0.62f, 0.2f, 1.f));
+			DrawDisc(At, 2.8f * UI, It->IsTeacher() ? (It->IsSpent() ? FLinearColor(0.5f, 0.48f, 0.42f) : FLinearColor(1.f, 0.85f, 0.2f)) : FLinearColor(0.62f, 0.2f, 1.f)); // gold: a Vault with something to teach
 		}
 	for (TActorIterator<AShamanVehicle> It(GetWorld()); It; ++It) // a hull seen from the side
 		if (IsValid(*It) && It->IsAlive() && SpotOf(*It, At))

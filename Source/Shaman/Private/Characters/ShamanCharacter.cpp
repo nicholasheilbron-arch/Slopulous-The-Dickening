@@ -229,6 +229,7 @@ void AShamanCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	if (IsAimingLine() && (!IsAlive() || IsRagdolling() || LineSpell != GetSelectedSpellId())) CancelLine(); // hit, or another spell picked
+	UpdateWorship(DeltaSeconds);
 	if (IsPlayerControlled())
 	{
 		UpdatePlanetCamera();
@@ -281,6 +282,30 @@ void AShamanCharacter::InputLookUp(float V)
 	if (!bPlanetCamera) { AddControllerPitchInput(V); return; }
 	if (V == 0.f) return;
 	PlanetViewPitch = FMath::Clamp(PlanetViewPitch + V * -2.5f /* UE4 default InputPitchScale */, PlanetPitchMin, PlanetPitchMax);
+}
+
+// --- Worship -------------------------------------------------------------------------------------------------
+
+AMonumentActor* AShamanCharacter::GetWorshipped() const { return Worshipped.Get(); }
+
+bool AShamanCharacter::StartWorship(AMonumentActor* Monument)
+{
+	if (!IsValid(Monument) || !IsAlive() || GetVehicle() || GetTower() || !Monument->HasGiftFor(this)
+		|| FShamanSpace::HorizontalDistance(this, GetActorLocation(), Monument->GetActorLocation()) > WorshipReach) return false;
+	Worshipped = Monument;
+	const FVector Toward = FShamanSpace::HorizontalDirection(this, GetActorLocation(), Monument->GetActorLocation());
+	if (!Toward.IsNearlyZero()) SetActorRotation(FShamanSpace::UprightRotation(this, GetActorLocation(), Toward));
+	return true;
+}
+
+void AShamanCharacter::UpdateWorship(float DeltaSeconds)
+{
+	AMonumentActor* Monument = Worshipped.Get();
+	if (!Monument) return;
+	if (!IsAlive() || GetVehicle() || GetTower() || !Monument->HasGiftFor(this)
+		|| FShamanSpace::HorizontalDistance(this, GetActorLocation(), Monument->GetActorLocation()) > WorshipReach) { StopWorship(); return; }
+	if (IsRagdolling() || GetVelocity().SizeSquared() > FMath::Square(60.f)) return; // knocked down, or on the move
+	Monument->Worship(this, this, DeltaSeconds);
 }
 
 // --- Interaction ---------------------------------------------------------------------------------------------

@@ -6,11 +6,15 @@
 #include "EngineUtils.h"
 #include "Characters/ShamanCharacter.h"
 #include "Buildings/BuildingActor.h"
+#include "Buildings/BuildingRow.h"
 #include "Components/StaticMeshComponent.h"
+#include "Core/ShamanLog.h"
 #include "Core/ShamanVisuals.h"
+#include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
 #include "Game/ShamanGameData.h"
 #include "Game/ShamanGameMode.h"
+#include "SpellRow.h"
 #include "Terrain/ShamanSpace.h"
 #include "Terrain/ShamanTerrainSubsystem.h"
 #include "TimerManager.h"
@@ -45,7 +49,7 @@ void AMonumentActor::BuildLook()
 	if (!Row) return;
 	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
 	UStaticMesh* Cone = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone"));
-	const FLinearColor Stone(0.42f, 0.40f, 0.37f), Dark(0.10f, 0.09f, 0.09f), Glow(0.55f, 0.28f, 0.95f);
+	const FLinearColor Stone(0.42f, 0.40f, 0.37f), Dark(0.10f, 0.09f, 0.09f), Glow(0.55f, 0.28f, 0.95f), Gold(1.f, 0.72f, 0.2f);
 	auto Part = [this](UStaticMesh* Shape, const FVector& Scale, const FVector& At, const FLinearColor& Tint)
 	{
 		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
@@ -73,6 +77,16 @@ void AMonumentActor::BuildLook()
 		Part(Cube, FVector(1.1f, 1.1f, 0.1f), FVector(0.f, 0.f, 330.f), Glow);
 		Part(Cube, FVector(0.8f, 0.8f, 1.6f), FVector(0.f, 0.f, 340.f), Stone);
 		Part(Cone, FVector(0.8f, 0.8f, 0.8f), FVector(0.f, 0.f, 500.f), Glow);
+		break;
+	case EMonumentType::VaultOfKnowledge: // a small temple with a light in it
+		ShamanVisuals::ApplyMesh(Body, nullptr, Cube, FVector(1.5f, 1.5f, 2.2f), Dark);
+		Part(Cube, FVector(2.4f, 2.4f, 0.3f), FVector::ZeroVector, Stone);
+		for (const FVector& Corner : { FVector(95.f, 95.f, 30.f), FVector(95.f, -95.f, 30.f), FVector(-95.f, 95.f, 30.f), FVector(-95.f, -95.f, 30.f) })
+			Part(Cube, FVector(0.35f, 0.35f, 2.0f), Corner, Stone);
+		Part(Cube, FVector(2.5f, 2.5f, 0.3f), FVector(0.f, 0.f, 230.f), Stone);
+		Part(Cube, FVector(1.7f, 1.7f, 0.5f), FVector(0.f, 0.f, 260.f), Stone);
+		Part(Cone, FVector(1.0f, 1.0f, 0.9f), FVector(0.f, 0.f, 310.f), Gold);
+		Part(Cube, FVector(0.1f, 0.7f, 1.3f), FVector(76.f, 0.f, 30.f), Gold);
 		break;
 	default:
 		ShamanVisuals::ApplyMesh(Body, nullptr, Cube, FVector(1.6f, 1.6f, 2.6f), Stone);
@@ -178,8 +192,32 @@ FText AMonumentActor::GetDisplayName() const
 	return Row ? Row->DisplayName : FText::FromName(MonumentRowName);
 }
 
-FText AMonumentActor::GetInteractionText(const AActor*) const
+FText AMonumentActor::GetGiftText() const
 {
+	const FMonumentRow* Row = GetRow();
+	if (!Row) return FText::GetEmpty();
+	if (IsTeacher()) return bSpent ? LOCTEXT("Learned", "you have learned what it teaches") : LOCTEXT("Teaches", "it teaches something you don't know yet");
+	FName Id;
+	if (!GetReward(EMonumentRewardType::GrantCharges, Id)) return FText::GetEmpty();
+	const UDataTable* Spells = UShamanGameData::Get(this)->SpellTable;
+	const FSpellRow* Spell = Spells ? Spells->FindRow<FSpellRow>(Id, TEXT("Monument"), false) : nullptr;
+	return FText::Format(LOCTEXT("Charges", "it gives {0} ({1} left)"), Spell ? Spell->DisplayName : FText::FromName(Id),
+		FText::AsNumber(ChargePool >= 0 ? ChargePool : RewardCountOverride >= 0 ? RewardCountOverride : Row->DefaultRewardCount));
+}
+
+void AMonumentActor::Interact(AActor* Interactor)
+{
+	AShamanCharacter* S = Cast<AShamanCharacter>(Interactor);
+	if (!S) return;
+	if (S->GetWorshipped() == this) S->StopWorship();
+	else S->StartWorship(this);
+}
+
+FText AMonumentActor::GetInteractionText(const AActor* Interactor) const
+{
+	const AShamanCharacter* S = Cast<AShamanCharacter>(Interactor);
+	if (S && S->GetWorshipped() == this) return FText::Format(LOCTEXT("Worshipping", "{0}: worshipping, {1}%. Stand still"), GetDisplayName(), FText::AsNumber(FMath::FloorToInt(GetProgress01() * 100.f)));
+	if (S && HasGiftFor(S)) return FText::Format(LOCTEXT("Worship", "[E] Worship the {0}: {1}"), GetDisplayName(), GetGiftText());
 	if (!MakesIncense()) return GetDisplayName();
 	return FText::Format(LOCTEXT("Incense", "{0}: incense forms here, {1} / {2} (RTS: select Braves, right-click to gather)"), GetDisplayName(),
 		FText::AsNumber(GetIncenseBundles()), FText::AsNumber(GetIncenseMax()));
@@ -211,14 +249,35 @@ void AMonumentActor::EndPlay(const EEndPlayReason::Type Reason)
 	Super::EndPlay(Reason);
 }
 
-bool AMonumentActor::GetSpellUnlockReward(FName& OutSpellId) const
+bool AMonumentActor::GetReward(EMonumentRewardType Type, FName& OutId) const
 {
 	const FMonumentRow* Row = GetRow();
-	if (!Row || bSpent || RewardId.IsNone()) return false;
-	const EMonumentRewardType Type = bOverrideRewardType ? RewardTypeOverride : Row->DefaultRewardType;
-	if (Type != EMonumentRewardType::UnlockSpell) return false;
-	OutSpellId = RewardId;
+	if (!Row || bSpent || RewardId.IsNone() || GetRewardType(*Row) != Type) return false;
+	OutId = RewardId;
 	return true;
+}
+
+bool AMonumentActor::IsTeacher() const
+{
+	const FMonumentRow* Row = GetRow();
+	return Row && !RewardId.IsNone() && (GetRewardType(*Row) == EMonumentRewardType::UnlockSpell || GetRewardType(*Row) == EMonumentRewardType::UnlockBuilding);
+}
+
+bool AMonumentActor::IsBuildingTaughtHere(const UObject* Ctx, FName BuildingId)
+{
+	FName Id;
+	for (TActorIterator<AMonumentActor> It(Ctx->GetWorld()); It; ++It)
+		if (IsValid(*It) && It->GetBuildingUnlockReward(Id) && Id == BuildingId) return true;
+	return false;
+}
+
+bool AMonumentActor::HasGiftFor(const AActor* Shaman) const
+{
+	const USpellComponent* Spells = Shaman ? Shaman->FindComponentByClass<USpellComponent>() : nullptr;
+	if (!Spells || IsPendingKillPending()) return false;
+	FName Id;
+	if (GetReward(EMonumentRewardType::GrantCharges, Id)) return Spells->GetFreeSlots(Id) > 0;
+	return IsTeacher() && !bSpent;
 }
 
 void AMonumentActor::BeginPlay()
@@ -274,7 +333,7 @@ bool AMonumentActor::Worship(AActor* Worshipper, AActor* Beneficiary, float Delt
 
 void AMonumentActor::CompleteCycle(AActor* Ben, const FMonumentRow& Row)
 {
-	const EMonumentRewardType Type = bOverrideRewardType ? RewardTypeOverride : Row.DefaultRewardType;
+	const EMonumentRewardType Type = GetRewardType(Row);
 	const int32 Count = RewardCountOverride >= 0 ? RewardCountOverride : Row.DefaultRewardCount;
 	USpellComponent* Spells = Ben ? Ben->FindComponentByClass<USpellComponent>() : nullptr;
 	UProgressionComponent* Prog = Ben ? Ben->FindComponentByClass<UProgressionComponent>() : nullptr;
@@ -305,6 +364,17 @@ void AMonumentActor::CompleteCycle(AActor* Ben, const FMonumentRow& Row)
 		break;
 	}
 
+	if (bSpent && IsTeacher())
+	{
+		const UShamanGameData* Data = UShamanGameData::Get(this);
+		const FSpellRow* Spell = Type == EMonumentRewardType::UnlockSpell && Data->SpellTable ? Data->SpellTable->FindRow<FSpellRow>(RewardId, TEXT("Monument"), false) : nullptr;
+		const FBuildingRow* Building = Type == EMonumentRewardType::UnlockBuilding && Data->BuildingTable ? Data->BuildingTable->FindRow<FBuildingRow>(RewardId, TEXT("Monument"), false) : nullptr;
+		const FString Msg = Building ? FString::Printf(TEXT("You have learned to build the %s."), *Building->DisplayName.ToString())
+			: FString::Printf(TEXT("You have learned %s."), Spell ? *Spell->DisplayName.ToString() : *RewardId.ToString());
+		UE_LOG(LogShaman, Log, TEXT("[Monument] %s: %s"), *GetName(), *Msg);
+		const APawn* Pawn = Cast<APawn>(Ben);
+		if (GEngine && Pawn && Pawn->IsPlayerControlled()) GEngine->AddOnScreenDebugMessage(-1, 8.f, FColor::Yellow, Msg);
+	}
 	OnCompleted.Broadcast(this, Ben);
 	if (bSpent && Row.bSinksWhenDepleted) { OnDepleted.Broadcast(); SetLifeSpan(4.f); } // sinks and disappears
 }

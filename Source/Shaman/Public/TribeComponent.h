@@ -100,16 +100,22 @@ public:
 	/** Ended tasks kept for inspection (debug, tests); older ones are forgotten. */
 	UPROPERTY(EditAnywhere, Category="Tribe|Simulation", meta=(ClampMin="0")) int32 MaxEndedTasksKept = 64;
 
-	// ---- Stockpile (Slice 3 milestone 3.1) -------------------------------------------------------------------------
-	/** Bundles of Type the tribe holds. */
-	UFUNCTION(BlueprintCallable, Category="Tribe|Economy") int32 GetResourceAmount(EResourceType Type) const { return Stockpile.Get(Type); }
-	const FTribeStockpile& GetStockpile() const { return Stockpile; }
-	/** Adds delivered resources. Returns what was added (0 for Amount <= 0). Source is for the log. */
+	// ---- Stock -----------------------------------------------------------------------------------------------------
+	// The tribe holds no numbers: its stock is the bundles that lie on the ground in its piles (UShamanPileSubsystem).
+	/** Bundles of Type in the tribe's piles (not those already laid ready at a building's door). */
+	UFUNCTION(BlueprintCallable, Category="Tribe|Economy") int32 GetResourceAmount(EResourceType Type) const { return GetStockpile().Get(Type); }
+	FTribeStockpile GetStockpile() const;
+	/** Lays bundles down in the settlement, by the Campfire. Returns what was added (0 for Amount <= 0). Source is for the log. */
 	UFUNCTION(BlueprintCallable, Category="Tribe|Economy") int32 AddResource(EResourceType Type, int32 Amount, FName Source);
-	UFUNCTION(BlueprintCallable, Category="Tribe|Economy") bool CanAfford(const FResourceCost& Cost) const { return Stockpile.CanAfford(Cost); }
-	/** Takes Cost if all of it is in stock (all or nothing). Reason is for the log. */
+	/** Lays bundles down at Where, on the tribe's piles within Reach if there are any. */
+	int32 AddResourceAt(EResourceType Type, int32 Amount, const FVector& Where, FName Source, float Reach = 400.f);
+	/** Lays down what the tribe was given before it had a place to put it. */
+	void PlaceUnplaced();
+	UFUNCTION(BlueprintCallable, Category="Tribe|Economy") bool CanAfford(const FResourceCost& Cost) const { return GetStockpile().CanAfford(Cost); }
+	/** Uses up Cost, wherever it lies, if the tribe has all of it (all or nothing): meals. Everything else is carried to where
+	 *  it is needed. Reason is for the log. */
 	UFUNCTION(BlueprintCallable, Category="Tribe|Economy") bool SpendResources(const FResourceCost& Cost, FName Reason);
-	/** Fired once per resource type whose amount changed. */
+	/** Fired by AddResource and SpendResources, once per type whose amount changed (not when somebody carries a bundle off). */
 	UPROPERTY(BlueprintAssignable, Category="Tribe|Economy") FOnTribeStockpileChanged OnStockpileChanged;
 
 	/** The tribe an actor acts for: its own UTribeComponent, else the tribe of its UTribeMemberComponent. */
@@ -127,7 +133,10 @@ private:
 	void ForgetOldEndedTasks();
 	float Now() const;
 	TArray<TWeakObjectPtr<UTribeMemberComponent>> Followers;
-	UPROPERTY(VisibleInstanceOnly, Category="Tribe|Economy") FTribeStockpile Stockpile;
+	/** Where bundles brought home are laid down: the Campfire, else the settlement's middle, else beside the Shaman. */
+	FVector GetStorePlace() const;
+	/** Given before there was a settlement (level start, saves from before version 19); on the ground within a second. */
+	UPROPERTY(VisibleInstanceOnly, Category="Tribe|Economy") FTribeStockpile Unplaced;
 	TMap<int32, FTribeTask> Tasks;
 	TArray<int32> EndedTaskOrder;
 	int32 NextTaskId = 1;

@@ -492,15 +492,16 @@ void AShamanGameMode::ShamanEconomyReport()
 		++Nodes[T];
 		Bundles[T] += It->Remaining;
 	}
-	const FString World = FString::Printf(TEXT("World nodes: wood %d (%d bundles), food %d (%d), stone %d (%d), ore %d (%d), obsidian %d (%d)"),
+	const FString World = FString::Printf(TEXT("World nodes: wood %d (%d bundles), food %d (%d), stone %d (%d), ore %d (%d), obsidian %d (%d), incense %d (%d)"),
 		Nodes[(int32)EResourceType::Wood], Bundles[(int32)EResourceType::Wood], Nodes[(int32)EResourceType::Food], Bundles[(int32)EResourceType::Food],
 		Nodes[(int32)EResourceType::Stone], Bundles[(int32)EResourceType::Stone], Nodes[(int32)EResourceType::Ore], Bundles[(int32)EResourceType::Ore],
-		Nodes[(int32)EResourceType::Obsidian], Bundles[(int32)EResourceType::Obsidian]);
+		Nodes[(int32)EResourceType::Obsidian], Bundles[(int32)EResourceType::Obsidian],
+		Nodes[(int32)EResourceType::Incense], Bundles[(int32)EResourceType::Incense]);
 	UE_LOG(LogShaman, Log, TEXT("%s"), *World);
 	if (GEngine) GEngine->AddOnScreenDebugMessage(-1, 8.f, FColor::White, World);
 }
 
-void AShamanGameMode::ShamanGiveResources(int32 Wood, int32 Stone, int32 Ore, int32 Food, int32 Obsidian)
+void AShamanGameMode::ShamanGiveResources(int32 Wood, int32 Stone, int32 Ore, int32 Food, int32 Obsidian, int32 Incense)
 {
 	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
 	const APawn* Player = PC ? PC->GetPawn() : nullptr;
@@ -513,6 +514,7 @@ void AShamanGameMode::ShamanGiveResources(int32 Wood, int32 Stone, int32 Ore, in
 	TC->AddResource(EResourceType::Ore, Ore, TEXT("Console"));
 	TC->AddResource(EResourceType::Food, Food, TEXT("Console"));
 	TC->AddResource(EResourceType::Obsidian, Obsidian, TEXT("Console"));
+	TC->AddResource(EResourceType::Incense, Incense, TEXT("Console"));
 	ShamanEconomyReport();
 }
 

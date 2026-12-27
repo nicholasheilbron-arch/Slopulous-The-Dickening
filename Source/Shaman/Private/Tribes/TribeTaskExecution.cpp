@@ -10,6 +10,7 @@
 #include "Buildings/BuildingActor.h"
 #include "Characters/ShamanUnitBase.h"
 #include "World/ResourceNode.h"
+#include "World/ShamanPileSubsystem.h"
 #include "World/ShamanSacredGround.h"
 #include "EngineUtils.h"
 #include "GameFramework/Actor.h"
@@ -554,6 +555,7 @@ void FUnitTaskExecutor::Disrupt(double Now)
 			// Only one still waiting in line: a trainee inside the building can't be reached by anything outside.
 			if (M && Building && !Building->IsPendingKillPending() && Building->GetTrainee() != M)
 			{
+				DropTrainErrand();
 				Building->LeaveTrainingQueue(M);
 				bInTrainingQueue = false;
 			}
@@ -668,8 +670,37 @@ void FUnitTaskExecutor::EnterGatherPhase(EGatherPhase NewPhase, double Now)
 	GatherGoalActor = nullptr;
 }
 
+void FUnitTaskExecutor::ResetLeg(double Now)
+{
+	Progress.Reset(Now);
+	bMoveIssued = false;
+	LastRequestedGoal = FVector(FLT_MAX);
+	LastRequestTime = -1000.0;
+	GatherGoalActor = nullptr;
+}
+
+bool FUnitTaskExecutor::IsHomeAlready(const AResourceNode* Pile) const
+{
+	constexpr float Near = 1000.f;
+	const UTribeMemberComponent* M = Member.Get();
+	const UTribeSubsystem* Tribes = M && M->GetWorld() ? M->GetWorld()->GetSubsystem<UTribeSubsystem>() : nullptr;
+	if (!Tribes) return false;
+	if (Pile->GetForBuilding()) return true;
+	bool bAnyDropOff = false;
+	for (const ABuildingActor* B : Tribes->GetBuildings(M->TribeId))
+	{
+		if (!B || B->IsPendingKillPending() || !B->IsResourceDropOff()) continue;
+		bAnyDropOff = true;
+		if (FShamanSpace::HorizontalDistance(M, B->GetActorLocation(), Pile->GetActorLocation()) <= Near) return true;
+	}
+	FVector Anchor;
+	return !bAnyDropOff && Tribes->GetSettlementAnchor(M->TribeId, Anchor) && FShamanSpace::HorizontalDistance(M, Anchor, Pile->GetActorLocation()) <= Near;
+}
+
 bool FUnitTaskExecutor::IsUsableNode(const AResourceNode* Node) const
 {
+	// Sent to a pile of its own tribe: it brings home what lies far out, never what is there already.
+	if (Kind == ETaskExecKind::Gather && Node && Member.IsValid() && Node->IsPile() && Node->OwnerTribe == Member->TribeId && IsHomeAlready(Node)) return false;
 	return Node && !Node->IsPendingKillPending() && !Node->IsDepleted() && !Node->IsSubmerged() && Node->GetResourceType() == GatherType
 		&& Node->HasFreeSlotFor(Member.Get());
 }
@@ -687,6 +718,7 @@ AResourceNode* FUnitTaskExecutor::FindNextNode(float Radius) const
 	{
 		AResourceNode* N = *It;
 		if (!N || N->IsPendingKillPending() || N->IsSubmerged() || ((Kind == ETaskExecKind::LiveIn || Kind == ETaskExecKind::Build) && N == AvoidNode.Get())) continue;
+		if (!N->IsFreeFor(M, Kind == ETaskExecKind::LiveIn)) continue; // by itself it takes no other tribe's bundles
 		FGatherNodeCandidate C;
 		C.DistanceFromUnit = FShamanSpace::HorizontalDistance(M, Here, N->GetActorLocation());
 		C.DistanceFromOrigin = FShamanSpace::HorizontalDistance(M, GatherOrigin, N->GetActorLocation());
@@ -745,7 +777,7 @@ void FUnitTaskExecutor::DepositCarried()
 	const EResourceType Type = M->GetCarriedType();
 	const int32 Amount = M->GetCarriedAmount();
 	M->ClearCarried();
-	Tribe->AddResource(Type, Amount, FName(*GetNameSafe(M->GetOwner())));
+	Tribe->AddResourceAt(Type, Amount, Goal, FName(*GetNameSafe(M->GetOwner())), 900.f); // Goal: the drop-off it walked to
 	++GatherTrips;
 }
 
@@ -943,13 +975,13 @@ void FUnitTaskExecutor::ReleaseBuild()
 	ABuildingActor* Site = BuildSite.Get();
 	if ((bCarryingForSite || bClearing) && M && M->IsCarrying())
 	{
-		// The bundle never reached the site: it goes back where it came from.
+		// The bundle never reached the site: it is put down here.
 		if (UTribeComponent* Tribe = TaskTribe.Get())
-			Tribe->AddResource(M->GetCarriedType(), M->GetCarriedAmount(), TEXT("BuildStopped"));
+			Tribe->AddResourceAt(M->GetCarriedType(), M->GetCarriedAmount(), M->GetOwner()->GetActorLocation(), TEXT("BuildStopped"));
 		M->ClearCarried();
 	}
 	if (bMaterialReserved && Site && !Site->IsPendingKillPending()) Site->ReleaseMaterial(BuildFetchType);
-	if (Site && M) Site->RemoveBuilder(M);
+	if (Site && M) Site->RemoveBuilder(M, Kind != ETaskExecKind::Repair || Site->NeedsRepair());
 	bMaterialReserved = false;
 	bCarryingForSite = false;
 	bDepositFirst = false;
@@ -978,31 +1010,21 @@ void FUnitTaskExecutor::AbandonErrand(double Now)
 	EnterBuildPhase(EBuildPhase::ToSite, Now);
 }
 
-bool FUnitTaskExecutor::SetOutForSite(bool bPilesOnly, double Now)
+bool FUnitTaskExecutor::SetOutForSite(double Now)
 {
 	ABuildingActor* Site = BuildSite.Get();
 	if (!Site) return false;
-	const FVector SiteAt = Site->GetActorLocation();
-	const float PileReach = Site->GetFootprint().GetReach() + 500.f;
-	for (const bool bPiles : { true, false })
+	for (const EResourceType Type : GShamanResources)
 	{
-		if (!bPiles && bPilesOnly) break;
-		for (const EResourceType Type : GShamanResources)
-		{
-			if (FConstructionRules::Unclaimed(Site->GetRow().Cost, Site->GetConstructionState(), Type) <= 0) continue;
-			GatherType = Type;
-			GatherOrigin = SiteAt;
-			AResourceNode* Node = nullptr;
-			if (!bPiles) Node = FindNextNode();
-			else
-				for (TActorIterator<AResourceNode> It(Site->GetWorld()); It && !Node; ++It)
-					if (It->IsPile() && *It != AvoidNode.Get() && IsUsableNode(*It) && FShamanSpace::HorizontalDistance(Site, SiteAt, It->GetActorLocation()) <= PileReach) Node = *It;
-			if (!Node || !Site->ReserveMaterial(Type)) continue;
-			BuildFetchType = Type;
-			bMaterialReserved = true;
-			GoToNode(Node, false, Now);
-			return true;
-		}
+		if (Site->GetUnclaimed(Type) <= 0) continue;
+		GatherType = Type;
+		GatherOrigin = Site->GetActorLocation();
+		AResourceNode* Node = FindNextNode();
+		if (!Node || !Site->ReserveMaterial(Type)) continue;
+		BuildFetchType = Type;
+		bMaterialReserved = true;
+		GoToNode(Node, false, Now);
+		return true;
 	}
 	return false;
 }
@@ -1055,7 +1077,7 @@ void FUnitTaskExecutor::UpdateBuild(double Now)
 	const float SiteAcceptance = C.ActorArrivalRadius + FMath::Clamp(Site->GetSimpleCollisionRadius(), 0.f, 2000.f);
 	bool bFailed = false;
 
-	if (Kind == ETaskExecKind::Build && Site->IsComplete())
+	if (Kind == ETaskExecKind::Build && !Site->NeedsBuilders())
 	{
 		Finish(ETribeTaskState::Completed, NAME_None, ETaskMoveResult::Arrived); // finished (by this builder or another)
 		return;
@@ -1086,13 +1108,32 @@ void FUnitTaskExecutor::UpdateBuild(double Now)
 		M->ClearCarried();
 		bMaterialReserved = false;
 		bCarryingForSite = false;
-		if (!bDelivered && Tribe) Tribe->AddResource(BuildFetchType, 1, TEXT("BuildNotNeeded")); // should not happen: keep the bundle
+		if (!bDelivered && Tribe) Tribe->AddResourceAt(BuildFetchType, 1, M->GetOwner()->GetActorLocation(), TEXT("BuildNotNeeded")); // should not happen: keep the bundle
 		EnterBuildPhase(EBuildPhase::AtSite, Now);
 		ContinueBuild(Now);
 		return;
 	}
 	case EBuildPhase::ToStore:
 	{
+		if (!bDepositFirst)
+		{
+			// To the pile it chose; somebody else may empty it or carry it off meanwhile.
+			AResourceNode* Pile = GatherNode.Get();
+			if (!bMaterialReserved || !Pile || Pile->IsPendingKillPending() || Pile->IsDepleted() || !Pile->IsStockOf(M->TribeId)) { AbandonErrand(Now); ContinueBuild(Now); return; }
+			const float PileAcceptance = C.ActorArrivalRadius + FMath::Clamp(Pile->GetSimpleCollisionRadius(), 0.f, 2000.f);
+			if (!WalkLeg(Pile, Pile->GetActorLocation(), PileAcceptance, Now, bFailed))
+			{
+				if (bFailed) { AvoidNode = Pile; AbandonErrand(Now); }
+				return;
+			}
+			if (Pile->Harvest(1) <= 0) { AbandonErrand(Now); return; }
+			GatherNode = nullptr;
+			M->SetCarried(BuildFetchType, 1);
+			bCarryingForSite = true;
+			EnterBuildPhase(EBuildPhase::Carrying, Now);
+			ContinueBuild(Now);
+			return;
+		}
 		FVector StoreAt;
 		float StoreAcceptance = C.ActorArrivalRadius;
 		if (!ResolveDropOff(StoreAt, StoreAcceptance))
@@ -1102,29 +1143,9 @@ void FUnitTaskExecutor::UpdateBuild(double Now)
 		}
 		AActor* StoreActor = GatherGoalActor.Get();
 		if (!WalkLeg(StoreActor, StoreAt, StoreAcceptance, Now, bFailed)) return;
-		if (bDepositFirst)
-		{
-			DepositCarried(); // an unrelated load from earlier gathering goes into the stockpile
-			bDepositFirst = false;
-			EnterBuildPhase(EBuildPhase::ToSite, Now);
-			ContinueBuild(Now);
-			return;
-		}
-		FResourceCost One;
-		FConstructionRules::AddOne(One, BuildFetchType, 1);
-		if (bMaterialReserved && Tribe && Tribe->SpendResources(One, TEXT("Construction")))
-		{
-			M->SetCarried(BuildFetchType, 1);
-			bCarryingForSite = true;
-			EnterBuildPhase(EBuildPhase::Carrying, Now);
-		}
-		else
-		{
-			// The stockpile ran dry while we walked: give the reservation back and wait at the site.
-			if (bMaterialReserved) Site->ReleaseMaterial(BuildFetchType);
-			bMaterialReserved = false;
-			EnterBuildPhase(EBuildPhase::ToSite, Now);
-		}
+		DepositCarried(); // an unrelated load from earlier gathering goes on the tribe's piles
+		bDepositFirst = false;
+		EnterBuildPhase(EBuildPhase::ToSite, Now);
 		ContinueBuild(Now);
 		return;
 	}
@@ -1168,7 +1189,7 @@ void FUnitTaskExecutor::UpdateBuild(double Now)
 		const EResourceType Type = M->GetCarriedType();
 		const int32 Amount = M->GetCarriedAmount();
 		M->ClearCarried();
-		AResourceNode::DropPile(M->GetWorld(), Type, Amount, PileSpot);
+		AResourceNode::DropPile(M->GetWorld(), Type, Amount, PileSpot, M->TribeId);
 		AbandonErrand(Now); // done: back for the next one
 		ContinueBuild(Now);
 		return;
@@ -1192,9 +1213,13 @@ void FUnitTaskExecutor::UpdateBuild(double Now)
 			BuildStep = Tribe ? Site->GetMaterialStep(Tribe->GetStockpile(), FetchType) : EBuilderStep::Stalled;
 			if (BuildStep == EBuilderStep::Work) BuildStep = EBuilderStep::Wait;
 		}
-		if ((BuildStep == EBuilderStep::Fetch || BuildStep == EBuilderStep::Stalled) && SetOutForSite(BuildStep == EBuilderStep::Fetch, Now)) return;
-		if (BuildStep == EBuilderStep::Fetch && Site->ReserveMaterial(FetchType))
+		const UShamanPileSubsystem* Piles = UShamanPileSubsystem::Get(M);
+		AResourceNode* Pile = BuildStep == EBuilderStep::Fetch && Piles ? Piles->FindStock(M->TribeId, FetchType, Site->GetActorLocation(), AvoidNode.Get()) : nullptr;
+		if (BuildStep == EBuilderStep::Fetch && !Pile && BuildPhase == EBuildPhase::AtSite && Now - Progress.StartTime > 10.0) { AvoidNode = nullptr; Progress.Reset(Now); } // perhaps there is a way by now
+		if ((BuildStep == EBuilderStep::Stalled || (BuildStep == EBuilderStep::Fetch && !Pile)) && SetOutForSite(Now)) return;
+		if (Pile && Site->ReserveMaterial(FetchType))
 		{
+			GatherNode = Pile;
 			BuildFetchType = FetchType;
 			bMaterialReserved = true;
 			EnterBuildPhase(EBuildPhase::ToStore, Now);
@@ -1212,7 +1237,7 @@ void FUnitTaskExecutor::UpdateBuild(double Now)
 		LastWorkTime = Now;
 		if (BuildStep == EBuilderStep::Level) Site->AddLevelWork(Dt * BC.WorkPerSecond);
 		if (BuildStep == EBuilderStep::Work) Site->AddWork(Dt * BC.WorkPerSecond);
-		if (Site->IsComplete()) Finish(ETribeTaskState::Completed, NAME_None, ETaskMoveResult::Arrived);
+		if (!Site->NeedsBuilders()) Finish(ETribeTaskState::Completed, NAME_None, ETaskMoveResult::Arrived);
 		return;
 	}
 	}
@@ -1225,6 +1250,9 @@ void FUnitTaskExecutor::BeginTrain(const FTribeTask& Task)
 	UTribeMemberComponent* M = Member.Get();
 	ABuildingActor* Building = Cast<ABuildingActor>(Task.TargetActor.Get());
 	bInTrainingQueue = false;
+	bTrainErrand = false;
+	bTrainReturning = false;
+	NextErrandAt = 0.0;
 	TrainBuilding = nullptr;
 	TrainedUnitId = NAME_None;
 	const FName Why = Building ? Building->CheckTrainee(M) : FName(TEXT("InvalidTarget"));
@@ -1261,7 +1289,7 @@ void FUnitTaskExecutor::UpdateTrain(double Now)
 	{
 		M->SetTaskActivity(EUnitSimState::Moving);
 		bool bFailed = false;
-		if (!WalkLeg(Building, Building->GetActorLocation(), Acceptance, Now, bFailed)) return;
+		if (!WalkLeg(Building, Building->GetActorLocation(), Config().ActorArrivalRadius + FMath::Clamp(Building->GetSimpleCollisionRadius(), 0.f, 2000.f), Now, bFailed)) return;
 		if (!Building->JoinTrainingQueue(M))
 		{
 			const FName Why = Building->CheckTrainee(M);
@@ -1269,6 +1297,11 @@ void FUnitTaskExecutor::UpdateTrain(double Now)
 			return;
 		}
 		bInTrainingQueue = true;
+		if (M->IsCarrying() && M->GetCarriedAmount() == 1 && Building->ReserveTrainingMaterial(M->GetCarriedType(), M))
+		{
+			Building->EndTrainingErrand(M->GetCarriedType(), M, true); // it happens to bring what is needed
+			M->ClearCarried();
+		}
 		LastResult = ETaskMoveResult::OnStation;
 		UE_LOG(LogShaman, Log, TEXT("[Task] %s is in line at %s (%d in line)."), *GetNameSafe(M->GetOwner()), *Building->GetName(),
 			Building->GetTrainingQueueLength());
@@ -1279,13 +1312,78 @@ void FUnitTaskExecutor::UpdateTrain(double Now)
 		Finish(ETribeTaskState::Failed, TEXT("LeftLine"), ETaskMoveResult::Interrupted);
 		return;
 	}
+	if ((!U || !U->IsInsideBuilding()) && UpdateTrainErrand(Now)) return;
+	if (!HasControl()) return; // it couldn't get back to the building
 	Progress.LastProgressTime = Now; // waiting in line or training is not being stuck
 	M->SetTaskActivity(EUnitSimState::Working);
+}
+
+bool FUnitTaskExecutor::UpdateTrainErrand(double Now)
+{
+	UTribeMemberComponent* M = Member.Get();
+	ABuildingActor* Building = TrainBuilding.Get();
+	const UShamanPileSubsystem* Piles = UShamanPileSubsystem::Get(M);
+	if (!Piles) return false;
+	bool bFailed = false;
+	if (!bTrainErrand)
+	{
+		if (Now < NextErrandAt || M->IsCarrying()) return false;
+		for (const EResourceType Type : GShamanResources)
+		{
+			if (!Building->NeedsTrainingMaterial(Type)) continue;
+			AResourceNode* Pile = Piles->FindStock(M->TribeId, Type, Building->GetActorLocation(), AvoidNode.Get());
+			if (!Pile || !Building->ReserveTrainingMaterial(Type, M)) continue;
+			GatherType = Type;
+			GatherNode = Pile;
+			bTrainErrand = true;
+			ResetLeg(Now);
+			break;
+		}
+		AvoidNode = nullptr; // another try next time
+		if (!bTrainErrand) return false;
+	}
+	M->SetTaskActivity(EUnitSimState::Gathering);
+	const float Near = Config().ActorArrivalRadius;
+	if (!bTrainReturning)
+	{
+		AResourceNode* Pile = GatherNode.Get();
+		const bool bThere = Pile && !Pile->IsPendingKillPending() && !Pile->IsDepleted() && Pile->IsStockOf(M->TribeId);
+		if (bThere && !WalkLeg(Pile, Pile->GetActorLocation(), Near + FMath::Clamp(Pile->GetSimpleCollisionRadius(), 0.f, 2000.f), Now, bFailed) && !bFailed) return true;
+		if (bThere && !bFailed && Pile->Harvest(1) > 0) M->SetCarried(GatherType, 1);
+		else
+		{
+			// Somebody else was first, or there is no way there: back to its place in line, and another try later.
+			AvoidNode = Pile;
+			NextErrandAt = Now + 5.0;
+		}
+		bTrainReturning = true;
+		ResetLeg(Now);
+	}
+	const float DoorAcceptance = Config().ActorArrivalRadius + FMath::Clamp(Building->GetSimpleCollisionRadius(), 0.f, 2000.f);
+	if (!WalkLeg(Building, Building->GetActorLocation(), DoorAcceptance, Now, bFailed)) return HasControl();
+	const bool bBroughtIt = M->IsCarrying();
+	M->ClearCarried();
+	bTrainErrand = false;
+	bTrainReturning = false;
+	GatherNode = nullptr;
+	Building->EndTrainingErrand(GatherType, M, bBroughtIt);
+	ResetLeg(Now);
+	return false;
+}
+
+void FUnitTaskExecutor::DropTrainErrand()
+{
+	if (!bTrainErrand) return;
+	if (ABuildingActor* Building = TrainBuilding.Get()) Building->EndTrainingErrand(GatherType, Member.Get(), false);
+	bTrainErrand = false;
+	bTrainReturning = false;
+	GatherNode = nullptr;
 }
 
 void FUnitTaskExecutor::ReleaseTrain()
 {
 	UTribeMemberComponent* M = Member.Get();
+	DropTrainErrand();
 	if (ABuildingActor* Building = TrainBuilding.Get())
 		if (M && !Building->IsPendingKillPending()) Building->LeaveTrainingQueue(M);
 	TrainBuilding = nullptr;
@@ -1444,7 +1542,7 @@ void FUnitTaskExecutor::UpdateLiveIn(double Now)
 			int32 Left = M->GetCarriedAmount();
 			M->ClearCarried();
 			while (Left > 0 && House->ReserveHomeMaterial(Type) && House->DeliverHomeMaterial(Type)) --Left;
-			if (Left > 0 && TaskTribe.IsValid()) TaskTribe->AddResource(Type, Left, TEXT("ResidentDeposit"));
+			if (Left > 0 && TaskTribe.IsValid()) TaskTribe->AddResourceAt(Type, Left, House->GetActorLocation(), TEXT("ResidentDeposit"), House->GetFootprint().GetReach() + 400.f);
 			++GatherTrips;
 		}
 		Progress.Reset(Now);
@@ -1470,7 +1568,7 @@ void FUnitTaskExecutor::UpdateLiveIn(double Now)
 			EnterResidentPhase(EResidentPhase::Renovating, Now);
 			return;
 		}
-		if (Now < NextOutingAt || !House->GetNextUpgrade()) return;
+		if (Now < NextOutingAt || !House->GetActiveUpgrade()) return;
 		if (!SetOutForMaterial(Now)) { NextOutingAt = Now + P.StayInsideSeconds; AvoidNode = nullptr; }
 		return;
 	}

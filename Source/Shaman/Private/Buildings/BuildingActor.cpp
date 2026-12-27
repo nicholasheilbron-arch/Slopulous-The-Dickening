@@ -26,6 +26,7 @@
 #include "TimerManager.h"
 #include "World/ResourceNode.h"
 #include "World/ShamanGround.h"
+#include "World/ShamanPileSubsystem.h"
 
 #define LOCTEXT_NAMESPACE "ShamanBuildings"
 
@@ -34,11 +35,12 @@ namespace
 	/** Site visuals step in tenths so the mesh (and the navmesh around it) isn't rebuilt on every work tick. */
 	float SiteVisualStep(float Progress01) { return FMath::FloorToFloat(FMath::Clamp(Progress01, 0.f, 1.f) * 10.f) / 10.f; }
 
-	/** Puts Cost back into the tribe's stockpile (cancelled site, stopped training, a trainee saved mid-training). */
-	void RefundTo(UTribeComponent* Tribe, const FResourceCost& Cost, FName Why)
+	/** Lays Cost down beside Building for its tribe (cancelled site, stopped training, a trainee saved mid-training). */
+	void RefundTo(UTribeComponent* Tribe, const FResourceCost& Cost, const ABuildingActor* Building, FName Why)
 	{
 		if (!Tribe) return;
-		for (EResourceType T : GShamanResources) if (Cost.Get(T) > 0) Tribe->AddResource(T, Cost.Get(T), Why);
+		for (EResourceType T : GShamanResources)
+			if (Cost.Get(T) > 0) Tribe->AddResourceAt(T, Cost.Get(T), Building->GetActorLocation(), Why, Building->GetFootprint().GetReach() + 400.f);
 	}
 }
 
@@ -83,7 +85,7 @@ void ABuildingActor::BeginPlay()
 	if (bStartAsSite)
 	{
 		PrepareGround();
-		GetWorldTimerManager().SetTimer(SiteTimer, this, &ABuildingActor::CallNearbyBraves, 1.f, true);
+		StartCallingBraves();
 	}
 	RefreshVisuals();
 
@@ -111,12 +113,53 @@ void ABuildingActor::EndPlay(const EEndPlayReason::Type Reason)
 	Super::EndPlay(Reason);
 }
 
-void ABuildingActor::SetTowerOccupant(AShamanUnitBase* Unit) { TowerOccupant = Unit; }
+// ---- Guard tower -----------------------------------------------------------------------------------------------------
+
+void ABuildingActor::AddTowerOccupant(AShamanUnitBase* Unit)
+{
+	TowerOccupants.RemoveAll([this](const TWeakObjectPtr<AShamanUnitBase>& U) { return !U.IsValid() || U->GetTower() != this; });
+	TowerOccupants.AddUnique(Unit);
+}
+
+TArray<AShamanUnitBase*> ABuildingActor::GetTowerOccupants() const
+{
+	TArray<AShamanUnitBase*> Out;
+	for (const TWeakObjectPtr<AShamanUnitBase>& W : TowerOccupants)
+		if (AShamanUnitBase* U = W.Get()) if (U->IsAlive() && U->GetTower() == this) Out.Add(U);
+	return Out;
+}
 
 AShamanUnitBase* ABuildingActor::GetTowerOccupant() const
 {
-	AShamanUnitBase* U = TowerOccupant.Get();
-	return U && U->IsAlive() && U->GetTower() == this ? U : nullptr;
+	const TArray<AShamanUnitBase*> Up = GetTowerOccupants();
+	for (AShamanUnitBase* U : Up) if (U->IsShaman()) return U;
+	return Up.Num() > 0 ? Up[0] : nullptr;
+}
+
+int32 ABuildingActor::GetTowerCapacity() const
+{
+	return FMath::Max(1, FMath::RoundToInt32(GetLevelValue([](const FBuildingUpgrade& U) { return (float)U.TowerCapacity; }, (float)Row.TowerCapacity)));
+}
+
+float ABuildingActor::GetTowerRangeBonus() const
+{
+	return IsGuardTower() ? GetLevelValue([](const FBuildingUpgrade& U) { return U.TowerRangeBonus; }, Row.TowerRangeBonus) : 0.f;
+}
+
+bool ABuildingActor::HasTowerPlaceFor(const AShamanUnitBase* Unit) const
+{
+	const TArray<AShamanUnitBase*> Up = GetTowerOccupants();
+	return Up.Num() < GetTowerCapacity() || Up.ContainsByPredicate([Unit](const AShamanUnitBase* U) { return U == Unit || !U->IsShaman(); });
+}
+
+FVector ABuildingActor::GetTowerStand(const AShamanUnitBase* Unit) const
+{
+	const TArray<AShamanUnitBase*> Up = GetTowerOccupants();
+	const int32 I = Up.IndexOfByKey(Unit);
+	const FVector Roof = GetRoofLocation();
+	if (Up.Num() < 2 || I == INDEX_NONE) return Roof;
+	const float Out = FMath::Min(Row.MeshScale.X, Row.MeshScale.Y) * 50.f * 0.55f, A = 2.f * PI * I / Up.Num();
+	return Roof + (GetActorForwardVector() * FMath::Cos(A) + GetActorRightVector() * FMath::Sin(A)) * Out;
 }
 
 void ABuildingActor::ApplyRow(const FBuildingRow& NewRow)
@@ -151,6 +194,38 @@ void ABuildingActor::RefreshVisuals()
 	}
 	ShamanVisuals::ApplyMesh(Mesh, Row.Mesh, FallbackMesh, Scale, Tint);
 	RefreshSiteLook();
+	RefreshSkirt();
+}
+
+void ABuildingActor::RefreshSkirt()
+{
+	int32 Ordered = 0;
+	EResourceType Of = EResourceType::Stone;
+	if (IsComplete())
+		for (int32 I = 0; I < FMath::Min(HouseLevel, Row.Upgrades.Num()); ++I)
+			if (Row.Upgrades[I].bOrdered)
+			{
+				++Ordered;
+				for (EResourceType T : GShamanResources) if (T != EResourceType::Wood && Row.Upgrades[I].Cost.Get(T) > 0) Of = T;
+			}
+	if (Ordered == 0)
+	{
+		if (Skirt) Skirt->DestroyComponent();
+		Skirt = nullptr;
+		return;
+	}
+	if (!Skirt)
+	{
+		Skirt = NewObject<UStaticMeshComponent>(this);
+		Skirt->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Skirt->SetCanEverAffectNavigation(false);
+		Skirt->SetupAttachment(Root);
+		Skirt->RegisterComponent();
+	}
+	const FLinearColor Tint = Of == EResourceType::Ore ? FLinearColor(0.62f, 0.36f, 0.18f) : Of == EResourceType::Obsidian ? FLinearColor(0.05f, 0.02f, 0.09f)
+		: Of == EResourceType::Incense ? FLinearColor(0.85f, 0.65f, 0.95f) : FLinearColor(0.5f, 0.5f, 0.52f);
+	UStaticMesh* Shape = Row.bRoundFootprint ? LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")) : FallbackMesh;
+	ShamanVisuals::ApplyMesh(Skirt, nullptr, Shape, FVector(Row.MeshScale.X * 1.08f, Row.MeshScale.Y * 1.08f, GetSizedScale().Z * 0.22f * Ordered), Tint);
 }
 
 bool ABuildingActor::IsInvulnerable() const
@@ -178,7 +253,7 @@ float ABuildingActor::GetBuildProgress01() const
 
 EBuilderStep ABuildingActor::GetNextBuilderStep(const FTribeStockpile& Stock, EResourceType& OutType) const
 {
-	if (IsComplete()) return EBuilderStep::Done;
+	if (IsComplete() && !IsUpgradeOrdered()) return EBuilderStep::Done;
 	if (!IsStarted())
 	{
 		if (!IsGroundLevelled()) return EBuilderStep::Level;
@@ -189,23 +264,34 @@ EBuilderStep ABuildingActor::GetNextBuilderStep(const FTribeStockpile& Stock, ER
 
 EBuilderStep ABuildingActor::GetMaterialStep(const FTribeStockpile& Stock, EResourceType& OutType) const
 {
-	return FConstructionRules::NextStep(Row.Cost, Row.BuildWork, Construction, Stock, OutType);
+	if (!IsUpgradeOrdered()) return FConstructionRules::NextStep(Row.Cost, Row.BuildWork, Construction, Stock, OutType);
+	if (IsReadyToRenovate()) return IsBurning() || Renovation.WorkDone >= GetActiveUpgrade()->Work ? EBuilderStep::Wait : EBuilderStep::Work;
+	return FConstructionRules::NextStep(GetActiveUpgrade()->Cost, 0.f, GetRenovationState(), Stock, OutType); // all of it first, then the work
+}
+
+int32 ABuildingActor::GetUnclaimed(EResourceType Type) const
+{
+	if (IsUnderConstruction()) return FConstructionRules::Unclaimed(Row.Cost, Construction, Type);
+	return IsUpgradeOrdered() ? FConstructionRules::Unclaimed(GetActiveUpgrade()->Cost, GetRenovationState(), Type) : 0;
 }
 
 bool ABuildingActor::ReserveMaterial(EResourceType Type)
 {
-	if (!IsUnderConstruction() || FConstructionRules::Unclaimed(Row.Cost, Construction, Type) <= 0) return false;
+	if (IsUpgradeOrdered()) return ReserveHomeMaterial(Type);
+	if (!IsUnderConstruction() || GetUnclaimed(Type) <= 0) return false;
 	FConstructionRules::AddOne(Construction.InFlight, Type, +1);
 	return true;
 }
 
 void ABuildingActor::ReleaseMaterial(EResourceType Type)
 {
-	FConstructionRules::AddOne(Construction.InFlight, Type, -1);
+	if (IsComplete()) ReleaseHomeMaterial(Type);
+	else FConstructionRules::AddOne(Construction.InFlight, Type, -1);
 }
 
 bool ABuildingActor::DeliverMaterial(EResourceType Type)
 {
+	if (IsUpgradeOrdered()) return DeliverHomeMaterial(Type);
 	if (!IsUnderConstruction() || Construction.InFlight.Get(Type) <= 0) return false;
 	const float Before = SiteVisualStep(GetBuildProgress01());
 	FConstructionRules::AddOne(Construction.InFlight, Type, -1);
@@ -219,6 +305,13 @@ bool ABuildingActor::DeliverMaterial(EResourceType Type)
 
 float ABuildingActor::AddWork(float Amount)
 {
+	if (IsUpgradeOrdered())
+	{
+		const float Done = Renovation.WorkDone;
+		const int32 Level = HouseLevel;
+		AddRenovationWork(Amount);
+		return HouseLevel > Level ? Amount : Renovation.WorkDone - Done;
+	}
 	if (!IsUnderConstruction() || Amount <= 0.f || !IsGroundReady()) return 0.f;
 	const float Cap = FConstructionRules::WorkCap(Row.Cost, Construction.Delivered, Row.BuildWork);
 	const float Added = FMath::Clamp(Cap - Construction.WorkDone, 0.f, Amount);
@@ -259,7 +352,7 @@ void ABuildingActor::Finish()
 bool ABuildingActor::CancelConstruction()
 {
 	if (!IsUnderConstruction()) return false;
-	RefundTo(GetOwnerTribe(), Construction.Delivered, TEXT("SiteCancelled"));
+	RefundTo(GetOwnerTribe(), Construction.Delivered, this, TEXT("SiteCancelled"));
 	UE_LOG(LogShaman, Log, TEXT("[Build] %s cancelled: %s refunded to tribe %d."), *GetName(), *Construction.Delivered.ToString(), TribeId);
 	Construction.Delivered = FResourceCost();
 	OnBuildingDestroyed.Broadcast(this);
@@ -278,9 +371,9 @@ bool ABuildingActor::AddBuilder(UTribeMemberComponent* Member)
 	return true;
 }
 
-void ABuildingActor::RemoveBuilder(UTribeMemberComponent* Member)
+void ABuildingActor::RemoveBuilder(UTribeMemberComponent* Member, bool bGaveUp)
 {
-	if (Member && IsUnderConstruction() && !IsPendingKillPending() && Builders.Contains(Member)) LeftTheJob.Add(FObjectKey(Member));
+	if (bGaveUp && Member && NeedsBuilders() && !IsPendingKillPending() && Builders.Contains(Member)) LeftTheJob.Add(FObjectKey(Member));
 	Builders.RemoveAll([Member](const TWeakObjectPtr<UTribeMemberComponent>& B) { return !B.IsValid() || B.Get() == Member; });
 }
 
@@ -493,9 +586,14 @@ void ABuildingActor::RefreshSiteLook()
 
 bool ABuildingActor::HasLeft(const UTribeMemberComponent* Member) const { return LeftTheJob.Contains(FObjectKey(Member)); }
 
+void ABuildingActor::StartCallingBraves()
+{
+	if (!GetWorldTimerManager().TimerExists(SiteTimer)) GetWorldTimerManager().SetTimer(SiteTimer, this, &ABuildingActor::CallNearbyBraves, 1.f, true);
+}
+
 void ABuildingActor::CallNearbyBraves()
 {
-	if (!IsUnderConstruction() || TribeId != ShamanTribe::Player) return; // other tribes' chiefs hand out their work
+	if (!NeedsBuilders() || TribeId != ShamanTribe::Player) return; // other tribes' chiefs hand out their work
 	const FConstructionConfig& C = UShamanGameData::Get(this)->Construction;
 	const int32 Room = FMath::Min(C.AutoBuildersPerSite, FMath::Max(1, Row.MaxBuilders)) - GetBuilderCount();
 	UShamanConstructionSubsystem* Sites = UShamanConstructionSubsystem::Get(this);
@@ -503,6 +601,16 @@ void ABuildingActor::CallNearbyBraves()
 }
 
 // ---- Health ----------------------------------------------------------------------------------------------------------
+
+float ABuildingActor::GetMaxHealth() const
+{
+	return FMath::Max(1.f, Row.MaxHealth * GetLevelValue([](const FBuildingUpgrade& U) { return U.HealthScale; }, 1.f));
+}
+
+float ABuildingActor::GetSpellDamageScale() const
+{
+	return 1.f - FMath::Clamp(GetLevelValue([](const FBuildingUpgrade& U) { return U.SpellResistance; }, 0.f), 0.f, 1.f);
+}
 
 float ABuildingActor::ApplyBuildingDamage(float Amount, AActor* DamageSource)
 {
@@ -641,13 +749,88 @@ void ABuildingActor::Tick(float DeltaSeconds)
 	if (FireLight) FireLight->SetIntensity(20000.f + 8000.f * FMath::Sin(BurnTimeLeft * 17.f));
 }
 
+// ---- Levels ----------------------------------------------------------------------------------------------------------
+
+float ABuildingActor::GetLevelValue(TFunctionRef<float(const FBuildingUpgrade&)> Get, float Base) const
+{
+	for (int32 I = FMath::Min(HouseLevel, Row.Upgrades.Num()) - 1; I >= 0; --I)
+		if (const float V = Get(Row.Upgrades[I]); V > 0.f) return V;
+	return Base;
+}
+
+const FBuildingUpgrade* ABuildingActor::GetNextUpgrade() const
+{
+	return IsComplete() && Row.Upgrades.IsValidIndex(HouseLevel) ? &Row.Upgrades[HouseLevel] : nullptr;
+}
+
+const FBuildingUpgrade* ABuildingActor::GetActiveUpgrade() const
+{
+	const FBuildingUpgrade* Next = GetNextUpgrade();
+	return Next && (bUpgradeOrdered || (!Next->bOrdered && IsHouse())) ? Next : nullptr;
+}
+
+bool ABuildingActor::CanOrderUpgrade() const
+{
+	const FBuildingUpgrade* Next = GetNextUpgrade();
+	return Next && Next->bOrdered && !bUpgradeOrdered && IsAlive() && !IsPendingKillPending();
+}
+
+bool ABuildingActor::OrderUpgrade()
+{
+	if (!CanOrderUpgrade()) return false;
+	bUpgradeOrdered = true;
+	Renovation = FConstructionState();
+	UpgradeManaPaid = 0.f;
+	LeftTheJob.Reset();
+	StartCallingBraves();
+	UE_LOG(LogShaman, Log, TEXT("[Upgrade] %s: level %d ordered (%s, %.0f mana)."), *GetName(), HouseLevel + 2, *GetNextUpgrade()->Cost.ToString(), GetNextUpgrade()->ManaCost);
+	return true;
+}
+
+bool ABuildingActor::CancelUpgrade()
+{
+	if (!IsUpgradeOrdered()) return false;
+	bUpgradeOrdered = false;
+	Renovation = FConstructionState();
+	UpgradeManaPaid = 0.f;
+	LeftTheJob.Reset();
+	GetWorldTimerManager().ClearTimer(SiteTimer);
+	if (UShamanPileSubsystem* Piles = UShamanPileSubsystem::Get(this)) Piles->ReleaseDoorstep(this);
+	UE_LOG(LogShaman, Log, TEXT("[Upgrade] %s: called off."), *GetName());
+	return true;
+}
+
+float ABuildingActor::GetUpgradeManaNeed() const
+{
+	return IsUpgradeOrdered() && IsReadyToRenovate() ? FTrainingRules::ManaNeeded(UpgradeManaPaid, GetActiveUpgrade()->ManaCost) : 0.f;
+}
+
+void ABuildingActor::TryFinishUpgrade()
+{
+	const FBuildingUpgrade* Next = GetActiveUpgrade();
+	if (!Next || !IsReadyToRenovate() || Renovation.WorkDone < Next->Work || GetUpgradeManaNeed() > 0.f) return;
+	UShamanPileSubsystem* Piles = UShamanPileSubsystem::Get(this);
+	if (!Piles || !Piles->TakeDoorstep(this, Next->Cost)) return;
+	const float HealthBefore = GetMaxHealth();
+	++HouseLevel;
+	Health += GetMaxHealth() - HealthBefore; // what it had lost it still lacks
+	Renovation = FConstructionState();
+	bUpgradeOrdered = false;
+	UpgradeManaPaid = 0.f;
+	LeftTheJob.Reset();
+	GetWorldTimerManager().ClearTimer(SiteTimer);
+	RefreshVisuals();
+	UE_LOG(LogShaman, Log, TEXT("[Upgrade] %s is level %d now (%d spots, %.0f health)."), *GetName(), HouseLevel + 1, GetPopulationCapacity(), GetMaxHealth());
+	if (UTribeSubsystem* Tribes = GetWorld() ? GetWorld()->GetSubsystem<UTribeSubsystem>() : nullptr)
+		Tribes->RegisterBuilding(this); // refreshes the tribe's population capacity
+}
+
 // ---- Living in it ----------------------------------------------------------------------------------------------------
 
 int32 ABuildingActor::GetPopulationCapacity() const
 {
-	if (!IsComplete()) return 0;
-	const int32 Level = FMath::Min(HouseLevel, Row.Upgrades.Num());
-	return Level > 0 ? Row.Upgrades[Level - 1].PopulationCapacity : Row.PopulationCapacity;
+	if (!IsComplete() || Row.PopulationCapacity <= 0) return 0;
+	return FMath::RoundToInt32(GetLevelValue([](const FBuildingUpgrade& U) { return (float)U.PopulationCapacity; }, (float)Row.PopulationCapacity));
 }
 
 FVector ABuildingActor::GetSizedScale() const
@@ -655,11 +838,6 @@ FVector ABuildingActor::GetSizedScale() const
 	FVector Scale = Row.MeshScale;
 	Scale.Z *= 1.f + 0.12f * FMath::Min(HouseLevel, Row.Upgrades.Num());
 	return Scale;
-}
-
-const FBuildingUpgrade* ABuildingActor::GetNextUpgrade() const
-{
-	return IsHouse() && Row.Upgrades.IsValidIndex(HouseLevel) ? &Row.Upgrades[HouseLevel] : nullptr;
 }
 
 FName ABuildingActor::CheckResident(const UTribeMemberComponent* Member) const
@@ -719,10 +897,24 @@ void ABuildingActor::LeaveHouse(UTribeMemberComponent* Member)
 	if (U && U->GetInsideBuilding() == this) U->SetInsideBuilding(nullptr);
 }
 
+FConstructionState ABuildingActor::GetRenovationState() const
+{
+	FConstructionState State = Renovation;
+	const UShamanPileSubsystem* Piles = UShamanPileSubsystem::Get(this);
+	State.Delivered = Piles && IsComplete() ? Piles->GetDoorstep(this) : FResourceCost();
+	return State;
+}
+
+void ABuildingActor::LayAtDoor(EResourceType Type, int32 Amount)
+{
+	const FVector Door = GetSpotBeside(GetActorLocation() + GetActorForwardVector() * 1000.f, 130.f);
+	AResourceNode::DropPile(GetWorld(), Type, Amount, Door, TribeId, this, 500.f);
+}
+
 bool ABuildingActor::NeedsHomeMaterial(EResourceType Type) const
 {
-	const FBuildingUpgrade* Next = GetNextUpgrade();
-	return Next && FConstructionRules::Unclaimed(Next->Cost, Renovation, Type) > 0;
+	const FBuildingUpgrade* Next = GetActiveUpgrade();
+	return Next && Next->Cost.Get(Type) > 0 && FConstructionRules::Unclaimed(Next->Cost, GetRenovationState(), Type) > 0;
 }
 
 bool ABuildingActor::ReserveHomeMaterial(EResourceType Type)
@@ -739,40 +931,35 @@ void ABuildingActor::ReleaseHomeMaterial(EResourceType Type)
 
 bool ABuildingActor::DeliverHomeMaterial(EResourceType Type)
 {
-	const FBuildingUpgrade* Next = GetNextUpgrade();
+	const FBuildingUpgrade* Next = GetActiveUpgrade();
 	if (!Next || Renovation.InFlight.Get(Type) <= 0) return false;
 	FConstructionRules::AddOne(Renovation.InFlight, Type, -1);
-	FConstructionRules::AddOne(Renovation.Delivered, Type, +1);
-	UE_LOG(LogShaman, Log, TEXT("[House] %s: 1 %s brought home (%s of %s for %d spots)."), *GetName(), FGatherRules::ResourceName(Type),
-		*Renovation.Delivered.ToString(), *Next->Cost.ToString(), Next->PopulationCapacity);
+	LayAtDoor(Type, 1);
+	UE_LOG(LogShaman, Log, TEXT("[Upgrade] %s: 1 %s laid at the door (%s of %s for level %d)."), *GetName(), FGatherRules::ResourceName(Type),
+		*GetRenovationState().Delivered.ToString(), *Next->Cost.ToString(), HouseLevel + 2);
 	return true;
 }
 
 bool ABuildingActor::IsReadyToRenovate() const
 {
-	const FBuildingUpgrade* Next = GetNextUpgrade();
+	const FBuildingUpgrade* Next = GetActiveUpgrade();
 	if (!Next) return false;
-	for (EResourceType T : GShamanResources) if (Renovation.Delivered.Get(T) < Next->Cost.Get(T)) return false;
+	const FResourceCost Have = GetRenovationState().Delivered;
+	for (EResourceType T : GShamanResources) if (Have.Get(T) < Next->Cost.Get(T)) return false;
 	return true;
 }
 
 float ABuildingActor::GetRenovationProgress01() const
 {
-	const FBuildingUpgrade* Next = GetNextUpgrade();
+	const FBuildingUpgrade* Next = GetActiveUpgrade();
 	return Next && Next->Work > 0.f ? FMath::Clamp(Renovation.WorkDone / Next->Work, 0.f, 1.f) : 0.f;
 }
 
 void ABuildingActor::AddRenovationWork(float Amount)
 {
 	if (!IsReadyToRenovate() || IsBurning()) return;
-	Renovation.WorkDone += FMath::Max(0.f, Amount);
-	if (Renovation.WorkDone < GetNextUpgrade()->Work) return;
-	++HouseLevel;
-	Renovation = FConstructionState();
-	RefreshVisuals();
-	UE_LOG(LogShaman, Log, TEXT("[House] %s is bigger now: %d spots."), *GetName(), GetPopulationCapacity());
-	if (UTribeSubsystem* Tribes = GetWorld() ? GetWorld()->GetSubsystem<UTribeSubsystem>() : nullptr)
-		Tribes->RegisterBuilding(this); // refreshes the tribe's population capacity
+	Renovation.WorkDone = FMath::Min(GetActiveUpgrade()->Work, Renovation.WorkDone + FMath::Max(0.f, Amount));
+	TryFinishUpgrade();
 }
 
 bool ABuildingActor::AddBirthProgress(float Amount)
@@ -801,6 +988,39 @@ FName ABuildingActor::CheckTrainee(const UTribeMemberComponent* Member) const
 	return NAME_None;
 }
 
+bool ABuildingActor::NeedsTrainingMaterial(EResourceType Type) const
+{
+	const UShamanPileSubsystem* Piles = UShamanPileSubsystem::Get(this);
+	if (!Piles || !IsTrainingBuilding() || IsUpgradeOrdered() || Row.TrainCost.Get(Type) <= 0) return false;
+	FConstructionState State;
+	State.Delivered = Piles->GetDoorstep(this);
+	State.InFlight = TrainInFlight;
+	return FConstructionRules::Unclaimed(Row.TrainCost, State, Type) > 0;
+}
+
+bool ABuildingActor::HasTrainingMaterials() const
+{
+	const UShamanPileSubsystem* Piles = UShamanPileSubsystem::Get(this);
+	const FResourceCost Have = Piles ? Piles->GetDoorstep(this) : FResourceCost();
+	for (EResourceType T : GShamanResources) if (Have.Get(T) < Row.TrainCost.Get(T)) return false;
+	return true;
+}
+
+bool ABuildingActor::ReserveTrainingMaterial(EResourceType Type, UTribeMemberComponent* Member)
+{
+	if (!Member || !NeedsTrainingMaterial(Type)) return false;
+	FConstructionRules::AddOne(TrainInFlight, Type, +1);
+	TrainErrands.AddUnique(Member);
+	return true;
+}
+
+void ABuildingActor::EndTrainingErrand(EResourceType Type, UTribeMemberComponent* Member, bool bBroughtIt)
+{
+	FConstructionRules::AddOne(TrainInFlight, Type, -1);
+	TrainErrands.Remove(Member);
+	if (bBroughtIt) LayAtDoor(Type, 1);
+}
+
 bool ABuildingActor::IsInTrainingQueue(const UTribeMemberComponent* Member) const
 {
 	if (!Member) return false;
@@ -825,7 +1045,7 @@ void ABuildingActor::LeaveTrainingQueue(UTribeMemberComponent* Member)
 void ABuildingActor::EndTrainee(bool bRefund, const TCHAR* Why)
 {
 	UTribeMemberComponent* M = Trainee.Get();
-	if (bTraineePaid && bRefund) RefundTo(GetOwnerTribe(), Row.TrainCost, TEXT("TrainingStopped"));
+	if (bTraineePaid && bRefund) RefundTo(GetOwnerTribe(), Row.TrainCost, this, TEXT("TrainingStopped"));
 	if (AShamanUnitBase* U = Cast<AShamanUnitBase>(M ? M->GetOwner() : nullptr)) U->SetInsideBuilding(nullptr);
 	if (M)
 		UE_LOG(LogShaman, Log, TEXT("[Train] %s stopped training at %s (%s)%s."), *GetNameSafe(M->GetOwner()), *GetName(), Why,
@@ -849,19 +1069,25 @@ float ABuildingActor::GetTrainingProgress01() const
 
 bool ABuildingActor::NeedsTrainingMana() const
 {
-	return IsTraineeInside() && GetTrainingManaNeed() > 0.f;
+	return GetTrainingManaNeed() > 0.f;
 }
 
 float ABuildingActor::GetTrainingManaNeed() const
 {
-	return FTrainingRules::ManaNeeded(TrainManaPaid, Row.TrainManaCost);
+	const float Trainees = IsTraineeInside() ? FTrainingRules::ManaNeeded(TrainManaPaid, Row.TrainManaCost) : 0.f;
+	return Trainees > 0.f ? Trainees : GetUpgradeManaNeed();
 }
 
 float ABuildingActor::FeedTrainingMana(float Amount)
 {
-	if (!IsTraineeInside() || Amount <= 0.f) return 0.f;
+	if (Amount <= 0.f) return 0.f;
 	const float Taken = FMath::Min(Amount, GetTrainingManaNeed());
-	TrainManaPaid += Taken;
+	if (IsTraineeInside() && FTrainingRules::ManaNeeded(TrainManaPaid, Row.TrainManaCost) > 0.f) TrainManaPaid += Taken;
+	else if (Taken > 0.f)
+	{
+		UpgradeManaPaid += Taken;
+		TryFinishUpgrade();
+	}
 	return Taken;
 }
 
@@ -889,13 +1115,16 @@ void ABuildingActor::AdvanceTraining(float DeltaSeconds)
 	AShamanUnitBase* U = Cast<AShamanUnitBase>(M->GetOwner());
 	if (!bTraineePaid)
 	{
-		// Goes in once the stockpile can pay (FIFO: everybody pays the same, so nobody behind it could go in either).
+		if (IsUpgradeOrdered()) return; // nobody goes in until that is done
+		// Goes in once its materials lie at the door and it isn't out fetching some (FIFO: everybody costs the same, so
+		// nobody behind it could go in either).
 		UTribeComponent* TC = GetOwnerTribe();
-		if (!TC || !TC->SpendResources(Row.TrainCost, TEXT("Training"))) return;
+		UShamanPileSubsystem* Piles = UShamanPileSubsystem::Get(this);
+		if (!TC || !Piles || TrainErrands.Contains(M) || !Piles->TakeDoorstep(this, Row.TrainCost)) return;
 		bTraineePaid = true;
-		if (M->IsCarrying()) // a load in hand goes into the stockpile at the door
+		if (M->IsCarrying()) // a load in hand stays outside
 		{
-			TC->AddResource(M->GetCarriedType(), M->GetCarriedAmount(), TEXT("TraineeDeposit"));
+			TC->AddResourceAt(M->GetCarriedType(), M->GetCarriedAmount(), GetActorLocation(), TEXT("TraineeDeposit"), GetFootprint().GetReach() + 400.f);
 			M->ClearCarried();
 		}
 		if (U) U->SetInsideBuilding(this);
@@ -937,6 +1166,7 @@ void ABuildingActor::SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx)
 	Ar << bSite;
 	Ar << Construction.Delivered.Wood; Ar << Construction.Delivered.Food; Ar << Construction.Delivered.Stone; Ar << Construction.Delivered.Ore;
 	if (Ctx.Version >= 13) Ar << Construction.Delivered.Obsidian;
+	if (Ctx.Version >= 20) Ar << Construction.Delivered.Incense;
 	Ar << Construction.WorkDone;
 	Ar << Health;
 	if (Ctx.Version >= 3)
@@ -945,6 +1175,7 @@ void ABuildingActor::SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx)
 		FResourceCost Refund = bTraineePaid ? Row.TrainCost : FResourceCost();
 		Ar << Refund.Wood; Ar << Refund.Food; Ar << Refund.Stone; Ar << Refund.Ore;
 		if (Ctx.Version >= 13) Ar << Refund.Obsidian;
+		if (Ctx.Version >= 20) Ar << Refund.Incense;
 		if (Ar.IsLoading()) LoadedTrainRefund = Refund;
 	}
 	if (Ctx.Version >= 6) Ar << BurnTimeLeft << BurnStepTime;
@@ -953,6 +1184,7 @@ void ABuildingActor::SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx)
 		Ar << HouseLevel << BirthProgress;
 		Ar << Renovation.Delivered.Wood << Renovation.Delivered.Food << Renovation.Delivered.Stone << Renovation.Delivered.Ore << Renovation.WorkDone;
 		if (Ctx.Version >= 13) Ar << Renovation.Delivered.Obsidian;
+		if (Ctx.Version >= 20) Ar << Renovation.Delivered.Incense << bUpgradeOrdered << UpgradeManaPaid;
 		// Residents are outside after a load (their tasks are not saved); UShamanPopulationSubsystem sends them back in.
 		TArray<UTribeMemberComponent*> Live = GetResidents();
 		int32 Num = Live.Num();
@@ -974,8 +1206,11 @@ void ABuildingActor::SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx)
 		bStartAsSite = bSite;
 		Construction.InFlight = FResourceCost(); // builders' tasks are not saved
 		LevelPending = 0.f;
-		if (!bSite) GetWorldTimerManager().ClearTimer(SiteTimer);
-		else if (!GetWorldTimerManager().TimerExists(SiteTimer)) GetWorldTimerManager().SetTimer(SiteTimer, this, &ABuildingActor::CallNearbyBraves, 1.f, true);
+		HouseLevel = FMath::Clamp(HouseLevel, 0, Row.Upgrades.Num());
+		// Before version 20 every size came by itself: a house somebody lives in goes on as it did.
+		if (Ctx.Version < 20) bUpgradeOrdered = IsHouse() && LoadedResidents.Num() > 0 && GetNextUpgrade() && GetNextUpgrade()->bOrdered;
+		if (!NeedsBuilders()) GetWorldTimerManager().ClearTimer(SiteTimer);
+		else StartCallingBraves();
 	}
 }
 
@@ -983,7 +1218,17 @@ void ABuildingActor::PostLoadSaveState(const FShamanSaveContext& Ctx)
 {
 	RefreshVisuals();
 	RefreshFire();
-	RefundTo(GetOwnerTribe(), LoadedTrainRefund, TEXT("TrainingSaved"));
+	// Never more than it can have held: these become things on the ground, and a damaged save must not lay down a billion of them.
+	FResourceCost Refund;
+	const FResourceCost UpgradeCost = Row.Upgrades.IsValidIndex(HouseLevel) ? Row.Upgrades[HouseLevel].Cost : FResourceCost();
+	for (EResourceType T : GShamanResources)
+	{
+		FConstructionRules::AddOne(Refund, T, FMath::Clamp(LoadedTrainRefund.Get(T), 0, Row.TrainCost.Get(T)));
+		const int32 AtDoor = FMath::Clamp(Renovation.Delivered.Get(T), 0, UpgradeCost.Get(T)); // before version 19
+		if (AtDoor > 0) LayAtDoor(T, AtDoor);
+	}
+	RefundTo(GetOwnerTribe(), Refund, this, TEXT("TrainingSaved"));
+	Renovation.Delivered = FResourceCost();
 	LoadedTrainRefund = FResourceCost();
 	if (UTribeSubsystem* Tribes = GetWorld() ? GetWorld()->GetSubsystem<UTribeSubsystem>() : nullptr)
 		Tribes->RegisterBuilding(this); // a loaded site has no effects; a loaded finished building has them
@@ -1009,6 +1254,9 @@ FText ABuildingActor::GetInteractionText(const AActor* Interactor) const
 		return FText::Format(LOCTEXT("Circle", "{0}: rebirth in {1}s with {2} followers"), Row.DisplayName,
 			FText::AsNumber(FMath::RoundToInt(T)), FText::AsNumber(Tribes->GetFollowerCount(TribeId)));
 	}
+	if (IsUpgradeOrdered())
+		return FText::Format(LOCTEXT("Upgrading", "{0}: becoming level {1}, {2} of {3} at the door"), Row.DisplayName, FText::AsNumber(HouseLevel + 2),
+			FText::FromString(GetRenovationState().Delivered.IsFree() ? TEXT("0") : GetRenovationState().Delivered.ToString()), FText::FromString(GetActiveUpgrade()->Cost.ToString()));
 	if (IsTrainingBuilding())
 	{
 		const int32 Queue = GetTrainingQueueLength();
@@ -1022,7 +1270,7 @@ FText ABuildingActor::GetInteractionText(const AActor* Interactor) const
 	}
 	if (IsGuardTower() && bOwn)
 		return IsBurning() ? FText::Format(LOCTEXT("TowerFire", "{0}: on fire"), Row.DisplayName)
-			: FText::Format(LOCTEXT("Tower", "[E] Climb the {0}: spells reach {1}% farther"), Row.DisplayName, FText::AsNumber(FMath::RoundToInt(Row.TowerRangeBonus * 100.f)));
+			: FText::Format(LOCTEXT("Tower", "[E] Climb the {0}: spells reach {1}% farther"), Row.DisplayName, FText::AsNumber(FMath::RoundToInt(GetTowerRangeBonus() * 100.f)));
 	if (Row.bIsGatheringPoint && bOwn)
 		return FText::Format(LOCTEXT("Gather", "[E] {0}: call your followers here"), Row.DisplayName);
 	if (IsHouse())

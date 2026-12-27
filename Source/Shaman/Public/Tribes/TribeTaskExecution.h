@@ -38,7 +38,7 @@ enum class ETaskExecKind : uint8
 	Gather,          // Task.Gather.*: gather from TargetActor (a resource node; TargetLocation = search origin) until cancelled or nothing is left
 	Build,           // Task.Build (3.2): bring a site (TargetActor) its materials from the stockpile and work on it until it is finished
 	Repair,          // Task.Repair (3.2): work on a damaged finished building (TargetActor) until it is at full health
-	Train,           // Task.Train (3.3): walk to a training building (TargetActor), wait in line, train inside, come out as its unit
+	Train,           // Task.Train (3.3): walk to a training building (TargetActor), wait in line, fetch what it costs, train inside, come out as its unit
 	LiveIn,           // Task.LiveIn (population): live in a house (TargetActor), fetch what its next size needs, renovate it; until cancelled
 	Pray              // Task.Pray (4.3): pray at sacred ground (TargetActor) until a circle rises there
 };
@@ -60,7 +60,7 @@ enum class EBuildPhase : uint8
 {
 	ToSite,    // walking to the building (empty-handed)
 	AtSite,    // at the building: working, or waiting for materials
-	ToStore,   // walking to the stockpile (nearest drop-off, else the settlement anchor) to fetch a bundle
+	ToStore,   // walking to one of the tribe's piles to fetch a bundle (or to the drop-off with a load that isn't for the site)
 	Carrying,  // carrying a bundle to the site
 	ToNode,    // walking to a tree, rock or pile: one on the footprint to clear away, or one that has what the stockpile lacks
 	Harvesting,
@@ -226,6 +226,8 @@ public:
 	// Train inspection (Task.Train)
 	ABuildingActor* GetTrainBuilding() const { return TrainBuilding.Get(); }
 	bool IsAtTrainingBuilding() const { return HasControl() && Kind == ETaskExecKind::Train && bInTrainingQueue; }
+	/** In line, but away fetching a bundle for the next trainee. */
+	bool IsOnTrainErrand() const { return bTrainErrand; }
 	bool IsOnStation() const { return HasControl() && Progress.bOnStation; }
 	FString Describe() const;
 
@@ -256,13 +258,14 @@ private:
 	void EnterBuildPhase(EBuildPhase NewPhase, double Now);
 	/** Walks toward Goal (GoalActor: its edge); true once there. bOutFailed: the walk failed (the task is finished). */
 	bool WalkLeg(AActor* GoalActor, const FVector& GoalAt, float LegAcceptance, double Now, bool& bOutFailed);
-	/** Builders fetch what the site lacks themselves: from piles beside it first, from trees and rocks when the stockpile is empty. */
-	bool SetOutForSite(bool bPilesOnly, double Now);
+	/** The tribe has no bundles for the site: builders get them from trees and rocks themselves. */
+	bool SetOutForSite(double Now);
 	void GoToNode(AResourceNode* Node, bool bToClear, double Now);
 	/** Gives up on a tree, rock or pile and goes back to the site. */
 	void AbandonErrand(double Now);
 	/** A walk that fails ends this trip, not the task. */
-	bool IsOnErrand() const { return Kind == ETaskExecKind::LiveIn || (Kind == ETaskExecKind::Build && (BuildPhase == EBuildPhase::ToNode || BuildPhase == EBuildPhase::ToPile)); }
+	bool IsOnErrand() const { return Kind == ETaskExecKind::LiveIn || (Kind == ETaskExecKind::Build && (BuildPhase == EBuildPhase::ToNode || BuildPhase == EBuildPhase::ToPile || (BuildPhase == EBuildPhase::ToStore && !bDepositFirst)))
+		|| (Kind == ETaskExecKind::Train && bTrainErrand && !bTrainReturning); }
 	/** Undoes what the builder holds for its site: the reserved bundle is released and a bundle in hand goes back to
 	 *  the stockpile (the site was cancelled or lost, or the order changed). Also gives up its builder place. */
 	void ReleaseBuild();
@@ -272,6 +275,14 @@ private:
 	/** At sacred ground (4.3). */
 	void UpdatePray(double Now);
 	void ReleasePray();
+	/** In line, with the next trainee's materials not at the door: fetches a bundle. True while it is away. */
+	bool UpdateTrainErrand(double Now);
+	/** The errand is over; a bundle in hand stays there. */
+	void DropTrainErrand();
+	/** A new walk begins: nothing issued yet, not stuck. */
+	void ResetLeg(double Now);
+	/** Pile lies where gathered bundles are brought anyway: nothing to gain by carrying it there. */
+	bool IsHomeAlready(const AResourceNode* Pile) const;
 	/** Out of the building's line (or out of the building, refunded) when the task stops before the unit is trained. */
 	void ReleaseTrain();
 	// Living in a house (population). A resident's walk that fails ends the trip, not the task, unless it can't get home.
@@ -337,6 +348,9 @@ private:
 	TWeakObjectPtr<ABuildingActor> TrainBuilding;
 	FName TrainedUnitId;           // what the building turns its trainees into (the task is done once the unit is one)
 	bool bInTrainingQueue = false; // arrived: waiting in line or inside
+	bool bTrainErrand = false;     // out fetching a bundle of GatherType (reserved at the building)
+	bool bTrainReturning = false;  // on the way back, with the bundle or without
+	double NextErrandAt = 0.0;     // couldn't get there last time
 
 	// Inspection (survives the end of a task)
 	ETaskMoveResult LastResult = ETaskMoveResult::None;

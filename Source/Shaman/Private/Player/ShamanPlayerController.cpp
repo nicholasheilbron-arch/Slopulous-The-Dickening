@@ -122,6 +122,7 @@ void AShamanPlayerController::BindControllerInput(UEnhancedInputComponent* Input
 	Input->BindAction(In->RTSPlaceFlag, ETriggerEvent::Started, this, &AShamanPlayerController::OnPlaceFlagPressed);
 	Input->BindAction(In->RTSRemoveFlag, ETriggerEvent::Started, this, &AShamanPlayerController::OnRemoveFlagPressed);
 	Input->BindAction(In->RTSBuild, ETriggerEvent::Started, this, &AShamanPlayerController::OnBuildPressed);
+	Input->BindAction(In->RTSUpgrade, ETriggerEvent::Started, this, &AShamanPlayerController::OnUpgradePressed);
 	Input->BindAction(In->RTSCallOut, ETriggerEvent::Started, this, &AShamanPlayerController::OnCallOutPressed);
 	Input->BindAction(In->RTSOrbit, ETriggerEvent::Started, this, &AShamanPlayerController::OnOrbitPressed);
 	Input->BindAction(In->RTSOrbit, ETriggerEvent::Completed, this, &AShamanPlayerController::OnOrbitReleased);
@@ -548,19 +549,32 @@ int32 AShamanPlayerController::CommandManTower(const TArray<AShamanUnitBase*>& U
 	const int32 Tribe = GetPlayerTribe();
 	if (!IsValid(InTower) || !InTower->IsGuardTower() || InTower->GetTribeId() != Tribe) return 0;
 	const FVector Foot = InTower->GetActorLocation();
-	AShamanUnitBase* Climber = nullptr;
-	float Best = TNumericLimits<float>::Max();
+	// She goes first, then those nearest, as many as fit.
+	TArray<AShamanUnitBase*> Climbers;
 	for (AShamanUnitBase* U : Units)
+		if (FShamanSelectionRules::IsSelectable(U, Tribe) && !U->IsIllusion() && (!U->IsShaman() || U == GetPawn())) Climbers.AddUnique(U);
+	if (Climbers.Num() == 0) return 0;
+	Climbers.Sort([&](const AShamanUnitBase& A, const AShamanUnitBase& B)
 	{
-		if (!FShamanSelectionRules::IsSelectable(U, Tribe) || U->IsIllusion()) continue;
-		if (U->IsShaman()) { if (U != GetPawn()) continue; Climber = U; break; }
-		const float D = FShamanSpace::HorizontalDistance(this, U->GetActorLocation(), Foot);
-		if (D < Best) { Best = D; Climber = U; }
+		if (A.IsShaman() != B.IsShaman()) return A.IsShaman();
+		return FShamanSpace::HorizontalDistance(this, A.GetActorLocation(), Foot) < FShamanSpace::HorizontalDistance(this, B.GetActorLocation(), Foot);
+	});
+	const AShamanUnitBase* Up = InTower->GetTowerOccupant();
+	const int32 Places = InTower->GetTowerCapacity() - (Up && Up->IsShaman() && !Climbers.Contains(Up) ? 1 : 0);
+	if (Places <= 0)
+	{
+		UE_LOG(LogShaman, Log, TEXT("[Command] the Shaman is up there: the selection guards the tower"));
+		return CommandGuardTarget(Units, InTower);
 	}
-	if (!Climber) return 0;
+	Climbers.SetNum(FMath::Min(Climbers.Num(), Places));
 	int32 Ordered = 0;
-	if (Climber->IsShaman())
+	for (AShamanUnitBase* Climber : Climbers)
 	{
+		if (!Climber->IsShaman())
+		{
+			if (TakeBravesForOrder({ Climber }).Num() > 0) { Climber->SetTowerOrder(InTower); ++Ordered; } // its task is dropped
+			continue;
+		}
 		++Ordered;
 		if (Climber->IsAtTower(InTower) && !Climber->GetTower() && Climber->EnterTower(InTower)) StopShamanMove(TEXT("at the tower"));
 		else if (Climber->GetTower() != InTower)
@@ -569,14 +583,8 @@ int32 AShamanPlayerController::CommandManTower(const TArray<AShamanUnitBase*>& U
 			ShamanTowerGoal = InTower;
 		}
 	}
-	else if (InTower->GetTowerOccupant() && InTower->GetTowerOccupant()->IsShaman())
-	{
-		UE_LOG(LogShaman, Log, TEXT("[Command] the Shaman is up there: the selection guards the tower"));
-		return CommandGuardTarget(Units, InTower);
-	}
-	else if (TakeBravesForOrder({ Climber }).Num() > 0) { Climber->SetTowerOrder(InTower); ++Ordered; } // its task is dropped
 	TArray<AShamanUnitBase*> Rest = Units;
-	Rest.Remove(Climber);
+	Rest.RemoveAll([&Climbers](const AShamanUnitBase* U) { return Climbers.Contains(U); });
 	if (InTower->NeedsRepair())
 	{
 		const TArray<AShamanUnitBase*> Braves = Rest.FilterByPredicate([](const AShamanUnitBase* U) { return IsValid(U) && U->GetRow().Role == EUnitRole::Brave; });
@@ -586,7 +594,7 @@ int32 AShamanPlayerController::CommandManTower(const TArray<AShamanUnitBase*>& U
 	Rest.RemoveAll([](const AShamanUnitBase* U) { return !IsValid(U) || U->IsShaman(); });
 	if (Rest.Num() > 0) Ordered += CommandGuardTarget(Rest, InTower);
 	MarkCommand(Foot, true);
-	UE_LOG(LogShaman, Log, TEXT("[Command] %s climbs %s (%d unit(s) ordered)"), *Climber->GetName(), *InTower->GetName(), Ordered);
+	UE_LOG(LogShaman, Log, TEXT("[Command] %d climb %s (%d unit(s) ordered)"), Climbers.Num(), *InTower->GetName(), Ordered);
 	return Ordered;
 }
 
@@ -799,7 +807,15 @@ void AShamanPlayerController::OnCommandPressed()
 		// 3.2: a site or a damaged building gets builders. 3.3: a training building takes the selected Braves in.
 		// Population: Braves move into a house with room. Otherwise the selection guards it, as before.
 		ABuildingActor* B = Cast<ABuildingActor>(Building);
-		if (B && B->IsGuardTower() && CommandManTower(Units, B) > 0) {}
+		if (B && B->IsUpgradeOrdered())
+		{
+			// An upgrade under way: the Braves help with it, the others do what they do at any such building.
+			TArray<AShamanUnitBase*> Braves, Others;
+			for (AShamanUnitBase* U : Units) (U->GetRow().Role == EUnitRole::Brave ? Braves : Others).Add(U);
+			if (Braves.Num() > 0) CommandBuild(Braves, B);
+			if (Others.Num() > 0 && (!B->IsGuardTower() || CommandManTower(Others, B) == 0)) CommandGuardTarget(Others, B);
+		}
+		else if (B && B->IsGuardTower() && CommandManTower(Units, B) > 0) {}
 		else if (B && (B->IsUnderConstruction() || B->NeedsRepair())) CommandBuild(Units, B);
 		else if (B && B->IsTrainingBuilding() && CommandTrain(Units, B) > 0) {}
 		else if (B && B->IsHouse() && CommandLiveIn(Units, B) > 0) {}
@@ -1303,7 +1319,8 @@ void AShamanPlayerController::OnRemoveFlagPressed()
 	if (AShamanGuardFlag* Flag = PickGuardFlag(FVector2D(X, Y))) { RemoveGuardFlag(Flag); return; }
 	ABuildingActor* Site = Cast<ABuildingActor>(PickOwnBuilding(FVector2D(X, Y)));
 	if (Site && Site->IsUnderConstruction()) { CancelOwnSite(Site); return; }
-	UE_LOG(LogShaman, Log, TEXT("[Flag] Delete: point at one of your flags (or construction sites) to remove it"));
+	if (Site && Site->CancelUpgrade()) return;
+	UE_LOG(LogShaman, Log, TEXT("[Flag] Delete: point at one of your flags, construction sites or buildings being upgraded to call it off"));
 }
 
 // ---- Construction (Slice 3 milestone 3.2) ----------------------------------------------------------------------------
@@ -1505,6 +1522,32 @@ void AShamanPlayerController::OnCallOutPressed()
 	RefreshPlayerTribe();
 	if (CommandCallOut(Cast<ABuildingActor>(PickOwnBuilding(FVector2D(X, Y)))) == 0)
 		UE_LOG(LogShaman, Log, TEXT("[Command] C: point at one of your houses to call its residents out"));
+}
+
+bool AShamanPlayerController::CommandUpgrade(const TArray<AShamanUnitBase*>& Units, ABuildingActor* Building)
+{
+	RefreshPlayerTribe();
+	if (!Building || Building->GetTribeId() != GetPlayerTribe() || (!Building->IsUpgradeOrdered() && !Building->OrderUpgrade())) return false;
+	TArray<AShamanUnitBase*> Braves;
+	for (AShamanUnitBase* U : Units) if (IsValid(U) && U->GetRow().Role == EUnitRole::Brave) Braves.Add(U);
+	if (Braves.Num() > 0) CommandBuild(Braves, Building);
+	else MarkCommand(Building->GetActorLocation(), false);
+	return true;
+}
+
+ABuildingActor* AShamanPlayerController::GetHoveredBuilding() const
+{
+	float X = 0.f, Y = 0.f;
+	if (Mode != EShamanControlMode::RTS || IsPlacing() || IsCastingSpell() || !GetMousePosition(X, Y)) return nullptr;
+	const AShamanHUD* HUD = Cast<AShamanHUD>(GetHUD());
+	return HUD && HUD->IsOverPanel(FVector2D(X, Y)) ? nullptr : Cast<ABuildingActor>(PickOwnBuilding(FVector2D(X, Y)));
+}
+
+void AShamanPlayerController::OnUpgradePressed()
+{
+	RefreshPlayerTribe();
+	if (!CommandUpgrade(Selection ? Selection->GetSelectedUnits() : TArray<AShamanUnitBase*>(), GetHoveredBuilding()))
+		UE_LOG(LogShaman, Log, TEXT("[Upgrade] U: point at one of your buildings that has a level to order"));
 }
 
 bool AShamanPlayerController::CancelOwnSite(ABuildingActor* Site)

@@ -10,6 +10,7 @@
 #include "Characters/ShamanUnitBase.h"
 #include "Characters/ShamanCharacter.h"
 #include "Buildings/BuildingActor.h"
+#include "World/ResourceNode.h"
 #include "Buildings/BuildingRow.h"
 #include "Buildings/ConstructionRules.h"
 #include "Buildings/ShamanConstructionSubsystem.h"
@@ -288,7 +289,7 @@ bool FShamanConstructionBuildLoopTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Ordered"), F.Order(Site, 0), 1);
 	const int32 Id = F.TaskOf(0);
 	TestTrue(TEXT("Build task runs"), E.HasControl() && E.GetKind() == ETaskExecKind::Build && M->GetSimState() == EUnitSimState::Building);
-	TestTrue(TEXT("Goes to the store for wood"), E.GetBuildPhase() == EBuildPhase::ToStore && F.Movers[0].LastGoalActor == F.Fire);
+	TestTrue(TEXT("Goes to the store for wood"), E.GetBuildPhase() == EBuildPhase::ToStore && F.Movers[0].LastGoalActor && F.Movers[0].LastGoalActor == E.GetGatherNode());
 	TestEqual(TEXT("One wood reserved at the site"), Site->GetConstructionState().InFlight.Wood, 1);
 	TestEqual(TEXT("Still in the stockpile until picked up"), F.Wood(), 3);
 	TestEqual(TEXT("Holds a builder place"), Site->GetBuilderCount(), 1);

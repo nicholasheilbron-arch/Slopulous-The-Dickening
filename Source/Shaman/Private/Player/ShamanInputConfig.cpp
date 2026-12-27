@@ -52,7 +52,7 @@ TArray<const UInputAction*> UShamanInputConfig::GetAllActions() const
 {
 	return { ToggleMode, ToggleDebug,
 		Move, Look, LookRate, Jump, CastSpell, Melee, Interact, NextSpell, PrevSpell, RallyFollowers,
-		RTSSelect, RTSCommand, RTSGuardShaman, RTSPlaceFlag, RTSRemoveFlag, RTSBuild, RTSCallOut, RTSOrbit, RTSZoomIn, RTSZoomOut,
+		RTSSelect, RTSCommand, RTSGuardShaman, RTSPlaceFlag, RTSRemoveFlag, RTSBuild, RTSUpgrade, RTSCallOut, RTSOrbit, RTSZoomIn, RTSZoomOut,
 		RTSFocusSelection, RTSFocusShaman, RTSSelectShaman, RTSClearSelection, RTSPan, RTSRotate };
 }
 
@@ -130,6 +130,8 @@ void UShamanInputConfig::Build()
 	Map(RTSContext, RTSRemoveFlag, EKeys::Delete);
 	RTSBuild = MakeAction(this, TEXT("IA_RTS_Build"));
 	Map(RTSContext, RTSBuild, EKeys::B); // 3.2: not a legacy binding
+	RTSUpgrade = MakeAction(this, TEXT("IA_RTS_Upgrade"));
+	Map(RTSContext, RTSUpgrade, EKeys::U); // not a legacy binding
 	RTSCallOut = MakeAction(this, TEXT("IA_RTS_CallOut"));
 	Map(RTSContext, RTSCallOut, EKeys::C); // population: not a legacy binding
 	RTSOrbit = MakeAction(this, TEXT("IA_RTS_Orbit"));

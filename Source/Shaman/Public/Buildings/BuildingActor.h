@@ -60,11 +60,19 @@ public:
 	/** Radius around it where its tribe may build (0 while under construction). */
 	UFUNCTION(BlueprintCallable) float GetBuildZoneRadius() const { return IsComplete() ? Row.BuildZoneRadius : 0.f; }
 	float GetFootprintRadius() const { return Row.GetFootprintRadius(); }
-	/** The tribe's Shaman can climb it (Row.TowerRangeBonus). */
+	/** Its tribe's units can climb it (Row.TowerRangeBonus). */
 	UFUNCTION(BlueprintCallable) bool IsGuardTower() const { return IsComplete() && Row.TowerRangeBonus > 0.f; }
-	/** Who is up there: one unit at most; null when it is free. */
+	/** Who is up there, in the order they came. */
+	TArray<AShamanUnitBase*> GetTowerOccupants() const;
+	/** The Shaman if she is up there, else whoever came first; null when it is free. */
 	AShamanUnitBase* GetTowerOccupant() const;
-	void SetTowerOccupant(AShamanUnitBase* Unit);
+	void AddTowerOccupant(AShamanUnitBase* Unit);
+	int32 GetTowerCapacity() const;
+	float GetTowerRangeBonus() const;
+	/** There is room up there, or a follower who would make some. */
+	bool HasTowerPlaceFor(const AShamanUnitBase* Unit) const;
+	/** Where Unit, one of the occupants, stands on the roof. */
+	FVector GetTowerStand(const AShamanUnitBase* Unit) const;
 	/** The middle of its roof. */
 	FVector GetRoofLocation() const { return GetActorLocation() + GetActorUpVector() * GetSizedScale().Z * 100.f; }
 	/** Where a reborn Shaman appears (the middle of the circle). */
@@ -75,6 +83,10 @@ public:
 	UFUNCTION(BlueprintCallable) bool IsUnderConstruction() const { return Construction.bUnderConstruction; }
 	const FConstructionState& GetConstructionState() const { return Construction; }
 	UFUNCTION(BlueprintCallable) float GetBuildProgress01() const;
+	/** There is work for Task.Build: it is a site, or an upgrade was ordered. ReserveMaterial, AddWork and the like serve both. */
+	UFUNCTION(BlueprintCallable) bool NeedsBuilders() const { return IsUnderConstruction() || IsUpgradeOrdered(); }
+	/** Bundles of Type still needed (site or ordered upgrade) that nobody is bringing. */
+	int32 GetUnclaimed(EResourceType Type) const;
 	/** What a builder should do next, given its tribe's stockpile (Fetch: OutType says what to fetch). */
 	EBuilderStep GetNextBuilderStep(const FTribeStockpile& Stock, EResourceType& OutType) const;
 	/** A builder sets off to fetch one bundle of Type. False when nothing of Type is unclaimed. */
@@ -119,13 +131,16 @@ public:
 
 	// Builders (Task.Build / Task.Repair) holding a place at this building (at most Row.MaxBuilders).
 	bool AddBuilder(UTribeMemberComponent* Member);
-	void RemoveBuilder(UTribeMemberComponent* Member);
+	/** bGaveUp: it left with the work unfinished, so it is not called back by itself (HasLeft). */
+	void RemoveBuilder(UTribeMemberComponent* Member, bool bGaveUp = true);
 	bool HasBuilderSlotFor(const UTribeMemberComponent* Member) const;
 	int32 GetBuilderCount() const;
 
 	// ---- Health, damage, repair (3.2) --------------------------------------------------------------------------------
 	UFUNCTION(BlueprintCallable) float GetHealth() const { return Health; }
-	UFUNCTION(BlueprintCallable) float GetMaxHealth() const { return FMath::Max(1.f, Row.MaxHealth); }
+	UFUNCTION(BlueprintCallable) float GetMaxHealth() const;
+	/** Damage from spells times this (FBuildingUpgrade::SpellResistance). */
+	float GetSpellDamageScale() const;
 	UFUNCTION(BlueprintCallable) bool NeedsRepair() const { return IsComplete() && Health < GetMaxHealth() - KINDA_SMALL_NUMBER; }
 	/** Damage from spells and attacking units. Ignored while invulnerable. At 0 the building is destroyed. Returns
 	 *  the damage taken. */
@@ -140,14 +155,28 @@ public:
 	/** Moves the fire on by Seconds (Tick calls this; tests call it directly). Can destroy the building. */
 	void AdvanceFire(float Seconds);
 
+	// ---- Levels -------------------------------------------------------------------------------------------------------
+	// Row.Upgrades. Residents make their house grow by themselves up to the first level that has to be ordered. An ordered one is
+	// brought by builders (Task.Build), and residents help. While it is under way a training building takes nobody in: what lies at
+	// its door is for the upgrade.
+	/** Levels gained; the first is 0. */
+	UFUNCTION(BlueprintCallable) int32 GetHouseLevel() const { return HouseLevel; }
+	/** The next level; null once it has them all. */
+	const FBuildingUpgrade* GetNextUpgrade() const;
+	/** The next level, if it is being worked towards: null while it waits for an order. */
+	const FBuildingUpgrade* GetActiveUpgrade() const;
+	UFUNCTION(BlueprintCallable) bool CanOrderUpgrade() const;
+	UFUNCTION(BlueprintCallable) bool IsUpgradeOrdered() const { return bUpgradeOrdered && GetActiveUpgrade(); }
+	UFUNCTION(BlueprintCallable) bool OrderUpgrade();
+	/** What lies at the door goes back to the tribe. */
+	UFUNCTION(BlueprintCallable) bool CancelUpgrade();
+	/** Mana an ordered upgrade still lacks; it draws some only once every bundle is there. */
+	float GetUpgradeManaNeed() const;
+
 	// ---- Living in it (population growth) ------------------------------------------------------------------------------
 	// A finished building with housing spots. Braves live in it (Task.LiveIn), bring it the materials its next size needs
 	// and enlarge it (Row.Upgrades). Births: UShamanPopulationSubsystem.
 	UFUNCTION(BlueprintCallable) bool IsHouse() const { return IsComplete() && Row.PopulationCapacity > 0; }
-	/** Times it has been enlarged. */
-	UFUNCTION(BlueprintCallable) int32 GetHouseLevel() const { return HouseLevel; }
-	/** What the next size costs; null once it is as big as it gets. */
-	const FBuildingUpgrade* GetNextUpgrade() const;
 	/** Why Member can't live here (NotAHouse, Dead, WrongTribe, NotABrave, HouseFull); NAME_None when it can (or does). */
 	FName CheckResident(const UTribeMemberComponent* Member) const;
 	bool HasResidentRoom() const { return IsHouse() && !IsPendingKillPending() && GetResidents().Num() < GetPopulationCapacity(); }
@@ -161,18 +190,21 @@ public:
 	/** A resident steps in (false while burning) or out. */
 	bool EnterHouse(UTribeMemberComponent* Member);
 	void LeaveHouse(UTribeMemberComponent* Member);
-	/** Materials for the next size, gathered by the residents themselves. */
-	const FConstructionState& GetRenovationState() const { return Renovation; }
+	/** Materials for the next level: the bundles lying at its door (Delivered), and those on their way (InFlight). They come
+	 *  one at a time, and work begins only once all of them lie there. */
+	FConstructionState GetRenovationState() const;
 	bool NeedsHomeMaterial(EResourceType Type) const;
 	bool ReserveHomeMaterial(EResourceType Type);
 	void ReleaseHomeMaterial(EResourceType Type);
-	/** A reserved bundle arrives. */
+	/** A reserved bundle arrives: it is laid down at the door. */
 	bool DeliverHomeMaterial(EResourceType Type);
-	/** Every material for the next size is there: the residents renovate. */
+	/** Every material for the next level is there: work can go on. */
 	UFUNCTION(BlueprintCallable) bool IsReadyToRenovate() const;
+	/** Lays bundles down at its door, meant for this building only (UShamanPileSubsystem::GetDoorstep). */
+	void LayAtDoor(EResourceType Type, int32 Amount);
 	/** 0..1 of the renovation work. */
 	UFUNCTION(BlueprintCallable) float GetRenovationProgress01() const;
-	/** Adds renovation work; the house grows a size once it is done. */
+	/** Adds renovation work; the building gains a level once it is done (and its mana is paid). */
 	void AddRenovationWork(float Amount);
 	/** Adds to the next birth. True (and it starts over) when a Brave is born. */
 	bool AddBirthProgress(float Amount);
@@ -181,8 +213,8 @@ public:
 	TArray<TWeakObjectPtr<AActor>> TakeLoadedResidents() { return MoveTemp(LoadedResidents); }
 
 	// ---- Training (3.3) -----------------------------------------------------------------------------------------------
-	// A finished building whose row has TrainsUnitId trains Braves, one at a time: a trainee goes in once the stockpile
-	// pays TrainCost, stays hidden inside for TrainTime seconds and TrainManaCost training mana, and comes out as that unit.
+	// A finished building whose row has TrainsUnitId trains Braves, one at a time: a trainee goes in once its TrainCost
+	// lies at the door (those in line fetch it from the tribe's piles), stays hidden inside for TrainTime seconds and TrainManaCost training mana, and comes out as that unit.
 	UFUNCTION(BlueprintCallable) bool IsTrainingBuilding() const { return IsComplete() && !Row.TrainsUnitId.IsNone(); }
 	FName GetTrainsUnitId() const { return Row.TrainsUnitId; }
 	/** Why Member can't train here (NotATrainingBuilding, WrongTribe, NotABrave, Dead); NAME_None when it can. */
@@ -192,6 +224,14 @@ public:
 	/** Member stops training (order changed, task cancelled): out of the queue, or out of the building with its TrainCost
 	 *  refunded if it was inside. The mana it already drew is not returned. */
 	void LeaveTrainingQueue(UTribeMemberComponent* Member);
+	/** The next trainee still lacks a bundle of Type that nobody is fetching. */
+	bool NeedsTrainingMaterial(EResourceType Type) const;
+	/** Everything the next trainee costs lies at the door. */
+	bool HasTrainingMaterials() const;
+	/** Member, in line, sets off to fetch a bundle; it can't go in until it is back. False when none is needed. */
+	bool ReserveTrainingMaterial(EResourceType Type, UTribeMemberComponent* Member);
+	/** Member is back, with the bundle or without. */
+	void EndTrainingErrand(EResourceType Type, UTribeMemberComponent* Member, bool bBroughtIt);
 	/** In the queue or inside. */
 	bool IsInTrainingQueue(const UTribeMemberComponent* Member) const;
 	/** Waiting at the door plus the one inside. */
@@ -200,10 +240,10 @@ public:
 	bool IsTraineeInside() const { return Trainee.IsValid() && bTraineePaid; }
 	ETrainingStatus GetTrainingStatus() const;
 	float GetTrainingProgress01() const;
-	/** A trainee is inside and still short of training mana. */
+	/** A trainee inside, or else an upgrade, is still short of training mana. */
 	bool NeedsTrainingMana() const;
 	float GetTrainingManaNeed() const;
-	/** Takes up to Amount of training mana for the trainee inside. Returns what it took. */
+	/** Takes up to Amount of training mana for it. Returns what it took. */
 	float FeedTrainingMana(float Amount);
 	/** Pays for the next trainee, advances the one inside and lets it out when it is done (UShamanTrainingSubsystem). */
 	void AdvanceTraining(float DeltaSeconds);
@@ -214,7 +254,7 @@ public:
 	// ITribeOwned
 	virtual int32 GetTribeId() const override { return TribeId; }
 	// IShamanSaveable (F2; 3.2 adds construction progress and health, save version 2; 3.3 a trainee refund, version 3; fire, version 6;
-	// house size, renovation, birth progress and residents, version 7).
+	// house size, renovation, birth progress and residents, version 7; an ordered upgrade, version 20).
 	virtual void SerializeSaveIdentity(FArchive& Ar) override;
 	virtual void SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx) override;
 	virtual void PostLoadSaveState(const FShamanSaveContext& Ctx) override;
@@ -257,7 +297,7 @@ protected:
 	UPROPERTY(VisibleInstanceOnly, Category="Construction") FConstructionState Construction;
 	UPROPERTY(VisibleInstanceOnly, Category="Construction") float Health = 0.f;
 	TArray<TWeakObjectPtr<UTribeMemberComponent>> Builders;
-	TWeakObjectPtr<AShamanUnitBase> TowerOccupant;
+	TArray<TWeakObjectPtr<AShamanUnitBase>> TowerOccupants;
 	bool bRowResolved = false;
 
 	// Fire
@@ -271,10 +311,20 @@ protected:
 	UPROPERTY(Transient) UPointLightComponent* FireLight = nullptr;
 
 	// Housing
-	/** Mesh scale at its current size: a house grows taller, its footprint stays. */
+	/** What Get finds in the latest level reached that sets it (above 0), else Base. */
+	float GetLevelValue(TFunctionRef<float(const FBuildingUpgrade&)> Get, float Base) const;
+	/** The work is done and the mana paid: up a level. */
+	void TryFinishUpgrade();
+	void StartCallingBraves();
+	/** Placeholder: a wall round its foot, of what the last level was built with. */
+	void RefreshSkirt();
+	UPROPERTY(Transient) UStaticMeshComponent* Skirt = nullptr;
+	bool bUpgradeOrdered = false;
+	float UpgradeManaPaid = 0.f;
+	/** Mesh scale at its current level: it grows taller, its footprint stays. */
 	FVector GetSizedScale() const;
 	UPROPERTY(VisibleInstanceOnly, Category="Housing") int32 HouseLevel = 0;
-	/** Materials and work toward the next size (bUnderConstruction is not used). */
+	/** Work toward the next size and materials on their way. Delivered is not used: those bundles lie at the door. */
 	UPROPERTY(VisibleInstanceOnly, Category="Housing") FConstructionState Renovation;
 	UPROPERTY(VisibleInstanceOnly, Category="Housing") float BirthProgress = 0.f;
 	TArray<TWeakObjectPtr<UTribeMemberComponent>> Residents;
@@ -288,6 +338,9 @@ protected:
 	TArray<TWeakObjectPtr<UTribeMemberComponent>> TrainQueue;
 	TWeakObjectPtr<UTribeMemberComponent> Trainee;
 	bool bTraineePaid = false;
+	/** Bundles for the next trainee on their way, and who is out fetching them. */
+	FResourceCost TrainInFlight;
+	TArray<TWeakObjectPtr<UTribeMemberComponent>> TrainErrands;
 	float TrainTimeDone = 0.f;
 	float TrainManaPaid = 0.f;
 	/** Save version 3: a trainee inside at save time comes back as a Brave, so its TrainCost is refunded on load. */

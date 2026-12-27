@@ -170,6 +170,11 @@ public:
 	bool IsOnVisibleSide(const FVector& WorldLocation) const;
 	/** Everybody who lives in House comes out, is selected and waits for orders. Returns how many. */
 	int32 CommandCallOut(ABuildingActor* House);
+	/** Orders the next level of Building and sends the Braves among Units to it; idle ones nearby come by themselves. Again, once
+	 *  it is ordered: more Braves. False when there is no level to order. */
+	bool CommandUpgrade(const TArray<AShamanUnitBase*>& Units, ABuildingActor* Building);
+	/** The player's own building the mouse is on in RTS mode. */
+	ABuildingActor* GetHoveredBuilding() const;
 	/** Cancels one of the player's sites (refunds delivered materials). */
 	bool CancelOwnSite(ABuildingActor* Site);
 
@@ -203,6 +208,7 @@ protected:
 	void OnRemoveFlagPressed();
 	void OnBuildPressed();
 	void OnCallOutPressed();
+	void OnUpgradePressed();
 	void UpdatePlacementPreview();
 	/** The player's guard flag under a screen position (screen-space pick on the pole: easy to hit). */
 	AShamanGuardFlag* PickGuardFlag(const FVector2D& ScreenPos) const;

@@ -644,7 +644,7 @@ void AShamanUnitAIController::FollowOrders(AShamanUnitBase* U)
 	case EFollowerOrder::ManTower:
 	{
 		ABuildingActor* Post = Cast<ABuildingActor>(U->GetOrderTarget());
-		if (!IsValid(Post) || !Post->IsGuardTower() || Post->GetTribeId() != U->GetTribeId() || (Post->GetTowerOccupant() && Post->GetTowerOccupant()->IsShaman()))
+		if (!IsValid(Post) || !Post->IsGuardTower() || Post->GetTribeId() != U->GetTribeId() || !Post->HasTowerPlaceFor(U))
 		{
 			// Gone, or the Shaman took it. The player's wait there for orders; a computer tribe's go home.
 			const UTribeSubsystem* Tribes = GetWorld()->GetSubsystem<UTribeSubsystem>();

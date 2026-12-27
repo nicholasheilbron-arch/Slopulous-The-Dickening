@@ -79,6 +79,7 @@ void UShamanPopulationSubsystem::Step(float Seconds)
 		UTribeComponent* Tribe = TribeState->GetTribeComponent(Id);
 		if (!Tribe) { Tribes.Remove(Id); continue; }
 		FTribePopulation Pop;
+		Tribe->PlaceUnplaced();
 		Feed(Tribe, Seconds, Pop);
 
 		const TArray<ABuildingActor*> Buildings = TribeState->GetBuildings(Id);

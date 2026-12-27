@@ -266,7 +266,7 @@ void AShamanHUD::DrawControlOverlay(const AShamanPlayerController* PC, float SW,
 			TEXT("LMB: select / drag box (Shift adds)   Space: select the Shaman (twice: go to her)   Backspace: clear   Spells: LMB cast, RMB charge   Enter: Shaman mode"),
 			TEXT("RMB: move   on Shaman, flag, own building: guard   guard tower: climb it   site, damaged building: build / repair   training hut: train   house: move in"),
 			TEXT("RMB on an enemy building: destroy it   tree, stone, ore, bush: gather   sacred ground: pray   Ctrl+RMB flags, Ctrl+Alt+RMB ground: patrol (double-click: guard spot)"),
-			TEXT("B: build (B again: next)   G: guard Shaman   P: flag   Del: remove flag or site   C on a house: call out   WASD: pan   Q/E or MMB drag: rotate   Wheel: zoom   F: focus   Home: Shaman") };
+			TEXT("B: build (B again: next)   G: guard Shaman   P: flag   Del: remove flag, site or upgrade   U on a building: upgrade it   C on a house: call out   WASD: pan   Q/E or MMB drag: rotate   Wheel: zoom   F: focus   Home: Shaman") };
 		float Y = 14.f;
 		for (const TCHAR* Line : Help) { DrawLine(Line, SW * 0.5f, Y * UI, FLinearColor(1.f, 1.f, 1.f, 0.65f), 0.65f * UI, true); Y += 14.f; }
 	}
@@ -704,6 +704,16 @@ void AShamanHUD::DrawConstructionOverlay(const AShamanPlayerController* PC, floa
 				if (B->IsReincarnationSite()) DrawOver(B, B->GetHealth() / B->GetMaxHealth(), FLinearColor(0.9f, 0.25f, 0.2f),
 					FString::Printf(TEXT("Enemy circle %.0f / %.0f"), B->GetHealth(), B->GetMaxHealth()));
 
+	// The building under the mouse: what its next level would take.
+	const ABuildingActor* Over = PC ? PC->GetHoveredBuilding() : nullptr;
+	float MouseX = 0.f, MouseY = 0.f;
+	if (Over && Over->CanOrderUpgrade() && PlayerOwner->GetMousePosition(MouseX, MouseY))
+	{
+		const FBuildingUpgrade* Next = Over->GetNextUpgrade();
+		DrawLine(FString::Printf(TEXT("U: %s to level %d for %s%s"), *Over->GetRow().DisplayName.ToString(), Over->GetHouseLevel() + 2, *Next->Cost.ToString(),
+			Next->ManaCost > 0.f ? *FString::Printf(TEXT(" and %.0f mana"), Next->ManaCost) : TEXT("")), MouseX, MouseY + 26.f * UI, FLinearColor(1.f, 0.9f, 0.55f), 0.75f * UI, true);
+	}
+
 	const UShamanPopulationSubsystem* Population = UShamanPopulationSubsystem::Get(this);
 	// Progress bars over the player's sites, houses, busy training buildings (3.3) and damaged buildings (visible ones only).
 	for (const ABuildingActor* B : Tribes->GetBuildings(Tribe))
@@ -713,7 +723,8 @@ void AShamanHUD::DrawConstructionOverlay(const AShamanPlayerController* PC, floa
 		const bool bBurning = B->IsBurning(); // a fire shows the health bar, whatever else goes on there
 		const bool bTraining = B->IsTrainingBuilding() && B->GetTrainingQueueLength() > 0 && !bBurning;
 		const bool bLivedIn = B->IsHouse() && !bBurning && !B->NeedsRepair() && B->GetResidents().Num() > 0;
-		if (!bSite && !bTraining && !bBurning && !bLivedIn && !B->NeedsRepair()) continue;
+		const bool bUpgrading = B->IsUpgradeOrdered() && !bBurning && !B->NeedsRepair();
+		if (!bSite && !bTraining && !bBurning && !bLivedIn && !bUpgrading && !B->NeedsRepair()) continue;
 		const FVector Up = FShamanSpace::GetUp(this, B->GetActorLocation());
 		FVector2D S;
 		if (!PlayerOwner->ProjectWorldLocationToScreen(B->GetActorLocation() + Up * 320.f, S, false)) continue;
@@ -734,9 +745,20 @@ void AShamanHUD::DrawConstructionOverlay(const AShamanPlayerController* PC, floa
 				FString::Printf(TEXT("%s %d%%  %s / %s  (%d)"), *B->GetRow().DisplayName.ToString(), FMath::RoundToInt(B->GetBuildProgress01() * 100.f),
 					St.Delivered.IsFree() ? TEXT("0") : *St.Delivered.ToString(), *B->GetRow().Cost.ToString(), B->GetBuilderCount()));
 		}
+		else if (bUpgrading)
+		{
+			const FBuildingUpgrade* Next = B->GetActiveUpgrade();
+			const FResourceCost AtDoor = B->GetRenovationState().Delivered;
+			const float ManaLeft = B->GetUpgradeManaNeed();
+			const FString How = !B->IsReadyToRenovate() ? FString::Printf(TEXT("%s of %s at the door"), AtDoor.IsFree() ? TEXT("0") : *AtDoor.ToString(), *Next->Cost.ToString())
+				: ManaLeft > 0.f ? FString::Printf(TEXT("%d%%, %.0f mana to go"), FMath::RoundToInt(B->GetRenovationProgress01() * 100.f), ManaLeft)
+				: FString::Printf(TEXT("%d%%"), FMath::RoundToInt(B->GetRenovationProgress01() * 100.f));
+			DrawBar(S.X - W * 0.5f, S.Y, W, H, B->GetRenovationProgress01(), FLinearColor(0.95f, 0.75f, 0.3f),
+				FString::Printf(TEXT("%s to level %d: %s  (%d)"), *B->GetRow().DisplayName.ToString(), B->GetHouseLevel() + 2, *How, B->GetBuilderCount()));
+		}
 		else if (bLivedIn)
 		{
-			const FBuildingUpgrade* Next = B->GetNextUpgrade();
+			const FBuildingUpgrade* Next = B->GetActiveUpgrade();
 			const FString Grow = !Next ? FString() : B->IsReadyToRenovate()
 				? FString::Printf(TEXT("  renovating %d%%"), FMath::RoundToInt(B->GetRenovationProgress01() * 100.f))
 				: FString::Printf(TEXT("  next size %s / %s"), *B->GetRenovationState().Delivered.ToString(), *Next->Cost.ToString());

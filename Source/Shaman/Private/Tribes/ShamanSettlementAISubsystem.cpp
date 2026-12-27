@@ -178,7 +178,7 @@ void UShamanSettlementAISubsystem::WatchSite(FSettlement& S, ABuildingActor* Sit
 	if (Site)
 	{
 		const FConstructionState& C = Site->GetConstructionState();
-		Progress = C.WorkDone + C.LevelDone + C.Delivered.Wood + C.Delivered.Food + C.Delivered.Stone + C.Delivered.Ore + C.Delivered.Obsidian;
+		Progress = C.WorkDone + C.LevelDone + C.Delivered.Wood + C.Delivered.Food + C.Delivered.Stone + C.Delivered.Ore + C.Delivered.Obsidian + C.Delivered.Incense;
 	}
 	if (S.Site.Get() == Site && Progress <= S.SiteProgress + KINDA_SMALL_NUMBER) return;
 	// Another one, or somebody got there and did something: whoever fails has only itself to blame.
@@ -254,7 +254,7 @@ void UShamanSettlementAISubsystem::CollectNodes(int32 TribeId, const FSettlement
 	for (TActorIterator<AResourceNode> It(GetWorld()); It; ++It)
 	{
 		AResourceNode* N = *It;
-		if (N->IsPendingKillPending() || N->IsDepleted() || N->IsSubmerged() || IsAvoided(S, N)) continue;
+		if (N->IsPendingKillPending() || N->IsDepleted() || N->IsSubmerged() || IsAvoided(S, N) || !N->IsFreeFor(nullptr, false)) continue;
 		const FVector Where = N->GetActorLocation();
 		const float FromCentre = FShamanSpace::HorizontalDistance(this, Anchor, Where);
 		float D = DropOffs.Num() > 0 ? TNumericLimits<float>::Max() : FromCentre;
@@ -308,7 +308,7 @@ AResourceNode* UShamanSettlementAISubsystem::FindOutpostTarget(int32 TribeId, co
 	{
 		AResourceNode* N = *It;
 		const int32 Type = (int32)N->GetResourceType();
-		if (!bUsed[Type] || N->IsPendingKillPending() || N->IsDepleted() || N->IsSubmerged() || IsAvoided(S, N)) continue;
+		if (!bUsed[Type] || N->IsPendingKillPending() || N->IsDepleted() || N->IsSubmerged() || IsAvoided(S, N) || !N->IsFreeFor(nullptr, false)) continue;
 		const FVector Where = N->GetActorLocation();
 		float D = TNumericLimits<float>::Max();
 		for (const FVector& P : DropOffs) D = FMath::Min(D, FShamanSpace::HorizontalDistance(this, P, Where));
@@ -523,9 +523,12 @@ void UShamanSettlementAISubsystem::ManTowers(int32 TribeId, TArray<FString>& Pla
 	{
 		if (!B || B->IsPendingKillPending() || !B->IsGuardTower()) continue;
 		++Towers;
-		if (B->GetTowerOccupant() || Followers.ContainsByPredicate([B](const AShamanUnitBase* U)
-			{ return U && U->IsAlive() && U->GetOrder() == EFollowerOrder::ManTower && U->GetOrderTarget() == B; })) { ++Manned; continue; }
-		if (B->IsBurning()) continue;
+		int32 Lookouts = 0; // up there or on the way
+		for (const AShamanUnitBase* U : Followers)
+			if (U && U->IsAlive() && (U->GetTower() == B || (U->GetOrder() == EFollowerOrder::ManTower && U->GetOrderTarget() == B))) ++Lookouts;
+		if (const AShamanUnitBase* Up = B->GetTowerOccupant()) if (Up->IsShaman()) ++Lookouts;
+		if (Lookouts > 0) ++Manned;
+		if (Lookouts >= B->GetTowerCapacity() || B->IsBurning()) continue;
 		AShamanUnitBase* Best = nullptr;
 		float BestD = TNumericLimits<float>::Max();
 		for (AShamanUnitBase* U : Followers)
@@ -538,7 +541,7 @@ void UShamanSettlementAISubsystem::ManTowers(int32 TribeId, TArray<FString>& Pla
 		}
 		if (!Best) continue;
 		Best->SetTowerOrder(B);
-		++Manned;
+		if (Lookouts == 0) ++Manned;
 	}
 	if (Towers > 0) Plan.Add(FString::Printf(TEXT("%d of %d tower(s) manned"), Manned, Towers));
 }
@@ -754,11 +757,7 @@ void UShamanSettlementAISubsystem::Decide(int32 TribeId, FSettlement& S, const F
 	{
 		const FConstructionState& State = Site->GetConstructionState();
 		FResourceCost Left;
-		Left.Wood = FMath::Max(0, Site->GetRow().Cost.Wood - State.Delivered.Wood);
-		Left.Food = FMath::Max(0, Site->GetRow().Cost.Food - State.Delivered.Food);
-		Left.Stone = FMath::Max(0, Site->GetRow().Cost.Stone - State.Delivered.Stone);
-		Left.Ore = FMath::Max(0, Site->GetRow().Cost.Ore - State.Delivered.Ore);
-		Left.Obsidian = FMath::Max(0, Site->GetRow().Cost.Obsidian - State.Delivered.Obsidian);
+		for (EResourceType T : GShamanResources) FConstructionRules::AddOne(Left, T, FMath::Max(0, Site->GetRow().Cost.Get(T) - State.Delivered.Get(T)));
 		AddDemand(Left);
 		EResourceType Fetch;
 		if (Site->GetNextBuilderStep(Stock, Fetch) == EBuilderStep::Stalled)
@@ -796,7 +795,7 @@ void UShamanSettlementAISubsystem::Decide(int32 TribeId, FSettlement& S, const F
 		{
 			ABuildingActor* Hut = Cast<ABuildingActor>(W.Target);
 			if (Hut) { Huts.Remove(Hut); ++Army.FindOrAdd(Hut->GetTrainsUnitId()); }
-			if (Hut && !W.Unit->IsInsideBuilding()) AddDemand(Hut->GetRow().TrainCost); // it pays at the door
+			if (Hut && !W.Unit->IsInsideBuilding() && !Hut->HasTrainingMaterials()) AddDemand(Hut->GetRow().TrainCost); // it pays at the door
 			Plan.Add(FString::Printf(TEXT("training a %s"), Hut ? *Hut->GetTrainsUnitId().ToString() : TEXT("Brave")));
 		}
 	if (Huts.Num() > 0 && NumWorkers > FSettlementRules::WorkersKept(Config, Tribes->GetFollowerCount(TribeId)))
@@ -875,6 +874,38 @@ void UShamanSettlementAISubsystem::Decide(int32 TribeId, FSettlement& S, const F
 				S.NoRoom.Add(Next, Clock + Config.RetrySeconds);
 				UE_LOG(LogShaman, Log, TEXT("[Settlement] tribe %d found no room for a %s."), TribeId, *Next.ToString());
 			}
+		}
+	}
+
+	// 4b. Levels to order. Houses get theirs from their residents, as they do the first ones; a tower is one more job for builders,
+	// one at a time, saved for after the next building. Training buildings: not until their levels make better units.
+	if (Config.bUpgradeBuildings && Config.bKeepGrowing)
+	{
+		ABuildingActor* Tower = nullptr; // under way, else one that could be
+		for (ABuildingActor* B : Tribes->GetBuildings(TribeId))
+		{
+			if (!B || B->IsPendingKillPending() || B->IsBurning()) continue;
+			if (B->IsHouse() && B->CanOrderUpgrade() && B->GetResidents().Num() > 0) B->OrderUpgrade();
+			if (!B->IsGuardTower() || IsAvoided(S, B) || (Tower && Tower->IsUpgradeOrdered())) continue;
+			if (B->IsUpgradeOrdered() || (!Tower && B->CanOrderUpgrade() && CanObtain(B->GetNextUpgrade()->Cost))) Tower = B;
+		}
+		if (Tower)
+		{
+			const FResourceCost AtDoor = Tower->IsUpgradeOrdered() ? Tower->GetRenovationState().Delivered : FResourceCost();
+			FResourceCost Left;
+			for (EResourceType T : GShamanResources) FConstructionRules::AddOne(Left, T, FMath::Max(0, Tower->GetNextUpgrade()->Cost.Get(T) - AtDoor.Get(T)));
+			const bool bGoes = Tower->IsUpgradeOrdered() || (!Site && CanPayOnTop(Left) && Tower->OrderUpgrade());
+			AddDemand(Left);
+			EResourceType Fetch;
+			if (bGoes && Tower->GetNextBuilderStep(Stock, Fetch) == EBuilderStep::Stalled)
+			{
+				// As at a site: the builder goes and gathers what is missing, unless a bundle is still on its way.
+				if (Tower->GetRenovationState().InFlight.IsFree())
+					for (FWorker& W : Workers)
+						if (W.bBuilding && W.Target == Tower && Release(S, W.Member, TEXT("SiteShort"))) { W.bBuilding = false; W.bFree = true; }
+			}
+			else if (bGoes && !Tower->NeedsRepair()) StaffBuilding(S, Tower, 1, Workers);
+			Plan.Add(FString::Printf(TEXT("%s %s"), bGoes ? TEXT("upgrading") : TEXT("saving to upgrade"), *Tower->BuildingId.ToString()));
 		}
 	}
 

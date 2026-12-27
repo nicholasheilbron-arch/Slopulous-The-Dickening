@@ -6,16 +6,28 @@
 
 class UStaticMesh;
 
-/** One enlargement of a house. Its residents gather the materials themselves and do the work. */
+/** One more level of a building. Every bundle must lie at its door before the work begins. A field left at 0 keeps what
+ *  the level before had. */
 USTRUCT(BlueprintType)
 struct SHAMAN_API FBuildingUpgrade
 {
 	GENERATED_BODY()
+	/** Waits for its tribe to order it. Off: the residents of a house see to it by themselves. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bOrdered = false;
 	/** Housing spots once done. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 PopulationCapacity = 0;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FResourceCost Cost;
 	/** Brave-seconds of work once every material is there. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float Work = 10.f;
+	/** Training mana it draws once every material is there (training buildings only: nothing else gets any). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float ManaCost = 0.f;
+	/** Max health, as a multiple of the row's MaxHealth. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float HealthScale = 0.f;
+	/** Share of the damage from spells, moving ground included, that it shrugs off (0.5 = half). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0", ClampMax="1")) float SpellResistance = 0.f;
+	/** Guard towers: how many can stand on it, and FBuildingRow::TowerRangeBonus from now on. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) int32 TowerCapacity = 0;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float TowerRangeBonus = 0.f;
 };
 
 /** One row per building in DT_Buildings (Content/Data/Buildings.csv). House, Campfire and Reincarnation Circle
@@ -28,7 +40,7 @@ struct SHAMAN_API FBuildingRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FText DisplayName;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FText Description;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) int32 PopulationCapacity = 0;
-	/** Sizes a house grows through, in order (PopulationCapacity above is its first size). Empty = it never grows. */
+	/** The levels it can go through after its first, in order. Empty = it stays as it is. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) TArray<FBuildingUpgrade> Upgrades;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bIsReincarnationSite = false;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bIsGatheringPoint = false;   // Campfire: interacting calls followers here
@@ -62,6 +74,8 @@ struct SHAMAN_API FBuildingRow : public FTableRowBase
 	/** Above 0: a guard tower. The tribe's Shaman can climb it, and from up there her spells reach this much farther
 	 *  (0.3 = 30%), on top of what the ground it stands on gives. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float TowerRangeBonus = 0.f;
+	/** How many can stand on a guard tower at once. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="1")) int32 TowerCapacity = 1;
 
 	// ---- Training (Slice 3 milestone 3.3) ---------------------------------------------------------------------------
 	/** Unit row a Brave sent in here comes out as (Warrior, FireWarrior, Preacher). None = not a training building. */

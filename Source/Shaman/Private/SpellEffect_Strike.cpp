@@ -78,7 +78,7 @@ FSpellEffectResult USpellEffect_Strike::Execute(const FSpellEffectContext& Ctx)
 		const float Distance = FMath::Sqrt((float)B->Mesh->Bounds.GetBox().ComputeSquaredDistanceToPoint(Where));
 		if (Distance > Ctx.Radius) continue;
 		const float Damage = (Distance <= DirectHitTolerance ? Ctx.Damage : FStrikeRules::AreaDamage(Ctx.Damage, Distance, Ctx.Radius, AreaDamageFraction))
-			* Ctx.BuildingDamageMultiplier;
+			* Ctx.BuildingDamageMultiplier * B->GetSpellDamageScale();
 		if (Ctx.bIgnites) B->Ignite(Ctx.Caster); // first: whoever is inside gets out even if this hit destroys it
 		B->ApplyBuildingDamage(Damage, Ctx.Caster);
 		++Result.Candidates;

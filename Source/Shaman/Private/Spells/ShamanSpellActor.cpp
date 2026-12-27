@@ -156,7 +156,7 @@ void AShamanSpellActor::HurtBuildingBy(ABuildingActor* Building, float Amount) c
 {
 	if (!IsValid(Building) || Building->IsPendingKillPending() || Building->IsSpellProof()) return;
 	const FVector Where = Building->GetActorLocation();
-	Building->ApplyBuildingDamage(Amount, Caster.Get());
+	Building->ApplyBuildingDamage(Amount * Building->GetSpellDamageScale(), Caster.Get());
 	if (!IsValid(Building) || Building->IsPendingKillPending())
 		AShamanDebrisBurst::Spawn(GetWorld(), Where + FShamanSpace::GetUp(this, Where) * 100.f, 900.f, FLinearColor(0.35f, 0.25f, 0.15f));
 }

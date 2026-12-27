@@ -73,6 +73,8 @@ struct SHAMAN_API FSettlementAIConfig
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlement|Growth", meta=(ClampMin="0")) float WaterSearchRadius = 10000.f;
 	/** One more training building than BuildOrder has for every this many trained units beyond the first so many. 0 = never. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlement|Growth", meta=(ClampMin="0")) int32 TrainedPerTrainingBuilding = 8;
+	/** Orders the levels that have to be ordered: for houses whose residents see to it, and for guard towers, which it saves up for. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlement|Growth") bool bUpgradeBuildings = true;
 	/** Guard towers: one for every BuildingsPerTower other buildings (0 = none), where the nearest enemy's way enters the village.
 	 *  Never more than the tribe has units that throw farther from one. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlement|Growth") FName TowerId = TEXT("GuardTower");

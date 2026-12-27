@@ -309,7 +309,7 @@ ABuildingActor* AShamanUnitBase::GetTower() const { return bOnTower ? Cast<ABuil
 float AShamanUnitBase::GetTowerRangeBonus() const
 {
 	const ABuildingActor* B = GetTower();
-	return B && B->IsGuardTower() ? B->GetRow().TowerRangeBonus : 0.f;
+	return B ? B->GetTowerRangeBonus() : 0.f;
 }
 
 bool AShamanUnitBase::IsAtTower(const ABuildingActor* InTower) const
@@ -322,16 +322,18 @@ bool AShamanUnitBase::EnterTower(ABuildingActor* InTower)
 	if (!IsValid(InTower) || !InTower->IsGuardTower() || InTower->IsBurning() || InTower->GetTribeId() != GetTribeId()
 		|| !IsAlive() || IsRagdolling() || IsInsideBuilding() || IsIllusion()) return false;
 	if (GetTower() && GetTower() != InTower) LeaveTower();
-	if (AShamanUnitBase* Other = InTower->GetTowerOccupant())
-		if (Other != this)
+	if (!InTower->HasTowerPlaceFor(this)) return false;
+	const TArray<AShamanUnitBase*> Up = InTower->GetTowerOccupants();
+	if (!Up.Contains(this) && Up.Num() >= InTower->GetTowerCapacity())
+		if (AShamanUnitBase* const* First = Up.FindByPredicate([](const AShamanUnitBase* U) { return !U->IsShaman(); }))
 		{
-			if (Other->IsShaman()) return false;
+			AShamanUnitBase* Other = *First;
 			Other->LeaveTower();
 			Other->SetOrder(EFollowerOrder::HoldPosition, Other->GetActorLocation());
 		}
 	Tower = InTower;
 	bOnTower = true;
-	InTower->SetTowerOccupant(this);
+	InTower->AddTowerOccupant(this);
 	if (AController* C = GetController()) C->StopMovement();
 	GetCharacterMovement()->StopMovementImmediately();
 	GetCharacterMovement()->DisableMovement();
@@ -351,7 +353,7 @@ void AShamanUnitBase::UpdateTower()
 		return;
 	}
 	if (!IsAlive() || IsRagdolling() || GetCharacterMovement()->MovementMode != MOVE_None) { bOnTower = false; return; } // dead or thrown off
-	const FVector Roof = B->GetRoofLocation();
+	const FVector Roof = B->GetTowerStand(this);
 	const FVector Stand = Roof + FShamanSpace::GetUp(this, Roof) * (GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 2.f);
 	const FVector Here = GetActorLocation();
 	if (FShamanSpace::HorizontalDistance(this, Here, Roof) > B->GetFootprintRadius() + 200.f)

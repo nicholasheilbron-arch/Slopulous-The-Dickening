@@ -109,7 +109,7 @@ bool FShamanSaveRoundTripTest::RunTest(const FString& Parameters)
 	UShamanSaveGame* Save = Saves->CaptureWorld(&Error);
 	if (!TestNotNull(FString::Printf(TEXT("Capture (%s)"), *Error), Save)) return false;
 	TestEqual(TEXT("Save version"), Save->Version, UShamanSaveSubsystem::CurrentVersion);
-	TestEqual(TEXT("Saved actors: 4 buildings, 5 units, 1 flag, 1 tree"), Save->Actors.Num(), 11);
+	TestEqual(TEXT("Saved actors: 4 buildings, 5 units, 1 flag, 1 tree, 2 piles"), Save->Actors.Num(), 13);
 	TestFalse(TEXT("No seeds in a test world"), Save->bHasSeeds);
 
 	// Change everything after the save.
@@ -139,7 +139,8 @@ bool FShamanSaveRoundTripTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Stockpile wood"), NewT0->GetResourceAmount(EResourceType::Wood), WoodSaved);
 	TestEqual(TEXT("Stockpile food"), NewT0->GetResourceAmount(EResourceType::Food), FoodSaved);
 
-	const TArray<AResourceNode*> Nodes = AllLive<AResourceNode>(W.World);
+	TArray<AResourceNode*> Nodes = AllLive<AResourceNode>(W.World);
+	TestEqual(TEXT("Piles of wood and food"), Nodes.RemoveAll([](const AResourceNode* N) { return N->IsPile(); }), 2);
 	if (TestEqual(TEXT("Resource nodes"), Nodes.Num(), 1)) TestEqual(TEXT("Tree bundles left"), Nodes[0]->Remaining, TreeFull - 2);
 
 	AShamanGuardFlag* NewFlag = AllLive<AShamanGuardFlag>(W.World).Num() ? AllLive<AShamanGuardFlag>(W.World)[0] : nullptr;

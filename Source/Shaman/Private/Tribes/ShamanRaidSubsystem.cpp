@@ -771,9 +771,10 @@ ABuildingActor* UShamanRaidSubsystem::FindCover(int32 TribeId, const AActor* Tar
 		if (!FShamanTargetRules::AreHostile(TribeId, Id)) continue;
 		for (ABuildingActor* B : Tribes->GetBuildings(Id))
 		{
-			const AShamanUnitBase* Up = B && B->IsGuardTower() && IsTargetValid(TribeId, B) ? B->GetTowerOccupant() : nullptr;
-			if (Up && Up->HasRangedAttack() && !Up->IsInvisible() && FShamanSpace::HorizontalDistance(this, B->GetActorLocation(), Target->GetActorLocation())
-				<= Up->GetRow().RangedRange * (1.f + Up->GetTowerRangeBonus()) + Building->GetFootprintRadius()) return B;
+			if (!B || !B->IsGuardTower() || !IsTargetValid(TribeId, B)) continue;
+			for (const AShamanUnitBase* Up : B->GetTowerOccupants())
+				if (Up->HasRangedAttack() && !Up->IsInvisible() && FShamanSpace::HorizontalDistance(this, B->GetActorLocation(), Target->GetActorLocation())
+					<= Up->GetRow().RangedRange * (1.f + Up->GetTowerRangeBonus()) + Building->GetFootprintRadius()) return B;
 		}
 	}
 	return nullptr;

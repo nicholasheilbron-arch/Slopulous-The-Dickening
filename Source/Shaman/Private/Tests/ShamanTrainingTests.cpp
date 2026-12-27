@@ -20,6 +20,7 @@
 #include "Buildings/ShamanConstructionSubsystem.h"
 #include "Save/ShamanSaveable.h"
 #include "Engine/DataTable.h"
+#include "World/ResourceNode.h"
 #include "EngineUtils.h"
 #include "GameplayTagContainer.h"
 #include "Serialization/MemoryWriter.h"
@@ -135,6 +136,19 @@ namespace ShamanTrainingTestsPrivate
 		{
 			Braves[i]->SetActorLocation(HutAt + FVector(-260.f, 60.f * i, 100.f), false, nullptr, ETeleportType::TeleportPhysics);
 			Step(0.25);
+			Fetch();
+		}
+		/** Whoever is out for a bundle walks to the pile and back. */
+		void Fetch()
+		{
+			for (int32 i = 0; i < Braves.Num(); ++i)
+			{
+				if (!Execs[i].IsOnTrainErrand() || !Execs[i].GetGatherNode()) continue;
+				Braves[i]->SetActorLocation(Execs[i].GetGatherNode()->GetActorLocation() + FVector(40.f, 0.f, 100.f), false, nullptr, ETeleportType::TeleportPhysics);
+				Step(0.25);
+				Braves[i]->SetActorLocation(HutAt + FVector(-260.f, 60.f * i, 100.f), false, nullptr, ETeleportType::TeleportPhysics);
+				Step(0.25);
+			}
 		}
 		int32 Ore() const { return T0->GetResourceAmount(EResourceType::Ore); }
 		/** Finishes the trainee inside: its time and its mana. */
@@ -239,7 +253,14 @@ bool FShamanTrainingQueueTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("No mana drawn while waiting for materials"), F.Training->CountManaConsumers(0), 0);
 	F.T0->AddResource(EResourceType::Ore, 1, TEXT("Test"));
 	F.Training->Advance(0.1f);
-	TestTrue(TEXT("Ore arrives: goes in"), F.Braves[1]->IsInsideBuilding() && F.Ore() == 0);
+	TestTrue(TEXT("Ore lies somewhere: it doesn't pay from afar"), !F.Braves[1]->IsInsideBuilding() && F.Ore() == 1);
+	F.Step(0.25);
+	TestTrue(TEXT("...it goes and gets it"), F.Execs[1].IsOnTrainErrand());
+	F.Training->Advance(0.1f);
+	TestFalse(TEXT("...and isn't let in while it is away"), F.Braves[1]->IsInsideBuilding());
+	F.Fetch();
+	F.Training->Advance(0.1f);
+	TestTrue(TEXT("Ore at the door: goes in"), F.Braves[1]->IsInsideBuilding() && F.Ore() == 0);
 	F.FinishTrainee();
 	TestTrue(TEXT("Second trained"), F.Braves[1]->UnitId == WarriorId);
 	F.Step(0.25);

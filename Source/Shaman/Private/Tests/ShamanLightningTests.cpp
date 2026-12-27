@@ -231,6 +231,21 @@ bool FShamanLightningBuildingTest::RunTest(const FString& Parameters)
 	const float Area = FStrikeRules::AreaDamage(100.f, 125.f, 250.f, 0.5f) * 1.5f;
 	TestTrue(TEXT("Own buildings too (friendly fire); near the strike: the area share"), FMath::IsNearlyEqual(Own->GetHealth(), 400.f - Area, 0.5f) && Own->IsBurning());
 
+	// A building reinforced by its last level takes half.
+	FBuildingRow Strong;
+	Strong.MaxHealth = 400.f;
+	FBuildingUpgrade Stone;
+	Stone.bOrdered = true;
+	Stone.Work = 1.f;
+	Stone.SpellResistance = 0.5f;
+	Strong.Upgrades = { Stone };
+	UShamanConstructionSubsystem::Get(F.W.World)->SetRowOverride(TEXT("GuardTower"), Strong);
+	ABuildingActor* Reinforced = F.W.SpawnBuilding(TEXT("GuardTower"), 1, FVector(0.f, -3000.f, 0.f));
+	Reinforced->OrderUpgrade();
+	Reinforced->AddWork(1.f);
+	F.Strike(Reinforced->GetActorLocation());
+	TestTrue(FString::Printf(TEXT("Reinforced: half of it (%.0f left)"), Reinforced->GetHealth()), Reinforced->GetHouseLevel() == 1 && FMath::IsNearlyEqual(Reinforced->GetHealth(), 325.f, 0.1f));
+
 	const float CircleHealth = Circle->GetHealth();
 	F.Strike(Circle->GetActorLocation());
 	TestTrue(TEXT("A Reincarnation Circle neither breaks nor burns"), Circle->GetHealth() == CircleHealth && !Circle->IsBurning());
@@ -270,6 +285,8 @@ bool FShamanLightningOccupantsTest::RunTest(const FString& Parameters)
 	Enemy->AddResource(EResourceType::Wood, 5, TEXT("Test"));
 	const int32 Wood = Enemy->GetResourceAmount(EResourceType::Wood);
 	TestTrue(TEXT("Both in line"), Hut->JoinTrainingQueue(Inside->TribeMember) && Hut->JoinTrainingQueue(Waiting->TribeMember));
+	Enemy->SpendResources(FResourceCost(1, 0, 0), TEXT("Test")); // one bundle has been carried to the hut
+	Hut->LayAtDoor(EResourceType::Wood, 1);
 	Hut->AdvanceTraining(0.1f);
 	TestTrue(TEXT("One inside, paid"), Inside->IsInsideBuilding() && Enemy->GetResourceAmount(EResourceType::Wood) == Wood - 1);
 
@@ -287,7 +304,11 @@ bool FShamanLightningOccupantsTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Nobody goes into a burning building"), Waiting->IsInsideBuilding());
 	Hut->AdvanceFire(100.f);
 	Hut->AdvanceTraining(0.1f);
-	TestTrue(TEXT("Fire out: training goes on"), Waiting->IsInsideBuilding());
+	TestFalse(TEXT("Fire out, but what came back lies beside the hut, not at the door"), Waiting->IsInsideBuilding());
+	Enemy->SpendResources(FResourceCost(1, 0, 0), TEXT("Test"));
+	Hut->LayAtDoor(EResourceType::Wood, 1);
+	Hut->AdvanceTraining(0.1f);
+	TestTrue(TEXT("Carried there: training goes on"), Waiting->IsInsideBuilding());
 	return true;
 }
 

@@ -262,7 +262,7 @@ void AShamanHUD::DrawSidePanel(const AShamanCharacter* S, const AShamanPlayerCon
 			const FTribeStockpile& Stock = TC->GetStockpile();
 			DrawLine(FString::Printf(TEXT("Wood %d   Stone %d   Ore %d"), Stock.Get(EResourceType::Wood), Stock.Get(EResourceType::Stone), Stock.Get(EResourceType::Ore)),
 				PanelLayout.Body.GetCenter().X, PanelLayout.Body.Max.Y - 34.f * UI, FLinearColor(1.f, 0.9f, 0.65f), 0.65f * UI, true);
-			DrawLine(FString::Printf(TEXT("Food %d   Obsidian %d"), Stock.Get(EResourceType::Food), Stock.Get(EResourceType::Obsidian)),
+			DrawLine(FString::Printf(TEXT("Food %d   Obsidian %d   Incense %d"), Stock.Get(EResourceType::Food), Stock.Get(EResourceType::Obsidian), Stock.Get(EResourceType::Incense)),
 				PanelLayout.Body.GetCenter().X, PanelLayout.Body.Max.Y - 17.f * UI, FLinearColor(1.f, 0.9f, 0.65f), 0.65f * UI, true);
 		}
 	}

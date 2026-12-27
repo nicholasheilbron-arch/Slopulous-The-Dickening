@@ -168,7 +168,7 @@ ABuildingActor* UShamanConstructionSubsystem::PlaceSite(int32 TribeId, FName Bui
 int32 UShamanConstructionSubsystem::AssignBuilders(ABuildingActor* Building, const TArray<UTribeMemberComponent*>& Members, FName Source)
 {
 	if (!Building || Building->IsPendingKillPending()) return 0;
-	const bool bBuild = Building->IsUnderConstruction();
+	const bool bBuild = Building->NeedsBuilders() && !Building->NeedsRepair(); // an upgrade waits for the repairs
 	if (!bBuild && !Building->NeedsRepair()) return 0;
 	const UTribeSubsystem* Tribes = GetWorld() ? GetWorld()->GetSubsystem<UTribeSubsystem>() : nullptr;
 	UTribeComponent* TC = Tribes ? Tribes->GetTribeComponent(Building->GetTribeId()) : nullptr;

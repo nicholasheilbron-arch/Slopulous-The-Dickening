@@ -10,6 +10,7 @@ void FConstructionRules::AddOne(FResourceCost& Cost, EResourceType Type, int32 D
 	case EResourceType::Stone: Field = &Cost.Stone; break;
 	case EResourceType::Ore:   Field = &Cost.Ore; break;
 	case EResourceType::Obsidian: Field = &Cost.Obsidian; break;
+	case EResourceType::Incense: Field = &Cost.Incense; break;
 	}
 	if (Field) *Field = FMath::Max(0, *Field + Delta);
 }

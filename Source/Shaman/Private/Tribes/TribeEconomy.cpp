@@ -16,6 +16,7 @@ int32 FResourceCost::Get(EResourceType Type) const
 	case EResourceType::Stone: return TribeEconomyAtLeastZero(Stone);
 	case EResourceType::Ore:   return TribeEconomyAtLeastZero(Ore);
 	case EResourceType::Obsidian: return TribeEconomyAtLeastZero(Obsidian);
+	case EResourceType::Incense: return TribeEconomyAtLeastZero(Incense);
 	default:                   return 0;
 	}
 }
@@ -50,6 +51,7 @@ int32* FTribeStockpile::Find(EResourceType Type)
 	case EResourceType::Stone: return &Stone;
 	case EResourceType::Ore:   return &Ore;
 	case EResourceType::Obsidian: return &Obsidian;
+	case EResourceType::Incense: return &Incense;
 	default:                   return nullptr;
 	}
 }
@@ -63,6 +65,7 @@ int32 FTribeStockpile::Get(EResourceType Type) const
 	case EResourceType::Stone: return TribeEconomyAtLeastZero(Stone);
 	case EResourceType::Ore:   return TribeEconomyAtLeastZero(Ore);
 	case EResourceType::Obsidian: return TribeEconomyAtLeastZero(Obsidian);
+	case EResourceType::Incense: return TribeEconomyAtLeastZero(Incense);
 	default:                   return 0;
 	}
 }
@@ -91,13 +94,14 @@ bool FTribeStockpile::Spend(const FResourceCost& Cost)
 	Stone = Get(EResourceType::Stone) - Cost.Get(EResourceType::Stone);
 	Ore = Get(EResourceType::Ore) - Cost.Get(EResourceType::Ore);
 	Obsidian = Get(EResourceType::Obsidian) - Cost.Get(EResourceType::Obsidian);
+	Incense = Get(EResourceType::Incense) - Cost.Get(EResourceType::Incense);
 	return true;
 }
 
 FString FTribeStockpile::ToString() const
 {
-	return FString::Printf(TEXT("Wood %d  Stone %d  Ore %d  Food %d  Obsidian %d"), Get(EResourceType::Wood), Get(EResourceType::Stone),
-		Get(EResourceType::Ore), Get(EResourceType::Food), Get(EResourceType::Obsidian));
+	return FString::Printf(TEXT("Wood %d  Stone %d  Ore %d  Food %d  Obsidian %d  Incense %d"), Get(EResourceType::Wood), Get(EResourceType::Stone),
+		Get(EResourceType::Ore), Get(EResourceType::Food), Get(EResourceType::Obsidian), Get(EResourceType::Incense));
 }
 
 // ---- FResourceStock --------------------------------------------------------------------------------------------------
@@ -139,6 +143,7 @@ FGameplayTag FGatherRules::TagForResource(EResourceType Type)
 	static const FGameplayTag Stone = FGameplayTag::RequestGameplayTag(TEXT("Task.Gather.Stone"), false);
 	static const FGameplayTag Ore = FGameplayTag::RequestGameplayTag(TEXT("Task.Gather.Ore"), false);
 	static const FGameplayTag Obsidian = FGameplayTag::RequestGameplayTag(TEXT("Task.Gather.Obsidian"), false);
+	static const FGameplayTag Incense = FGameplayTag::RequestGameplayTag(TEXT("Task.Gather.Incense"), false);
 	switch (Type)
 	{
 	case EResourceType::Wood:  return Wood;
@@ -146,6 +151,7 @@ FGameplayTag FGatherRules::TagForResource(EResourceType Type)
 	case EResourceType::Stone: return Stone;
 	case EResourceType::Ore:   return Ore;
 	case EResourceType::Obsidian: return Obsidian;
+	case EResourceType::Incense: return Incense;
 	default:                   return FGameplayTag();
 	}
 }
@@ -173,6 +179,7 @@ const TCHAR* FGatherRules::ResourceName(EResourceType Type)
 	case EResourceType::Stone: return TEXT("stone");
 	case EResourceType::Ore:   return TEXT("ore");
 	case EResourceType::Obsidian: return TEXT("obsidian");
+	case EResourceType::Incense: return TEXT("incense");
 	default:                   return TEXT("?");
 	}
 }

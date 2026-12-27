@@ -7,6 +7,12 @@
 #include "Engine/World.h"
 #include "Core/ShamanLog.h"
 #include "Game/ShamanGameData.h"
+#include "Tribes/TribeSubsystem.h"
+#include "World/ResourceNode.h"
+#include "World/ShamanPileSubsystem.h"
+
+/** Bundles brought home go on any pile of their kind this near to the Campfire. */
+static constexpr float StoreReach = 900.f;
 
 UTribeComponent::UTribeComponent() { PrimaryComponentTick.bCanEverTick = false; }
 
@@ -18,31 +24,67 @@ void UTribeComponent::BeginPlay()
 	NotifyChanged();
 	// Slice 3: every tribe starts with the configured stockpile (nothing by default).
 	const FResourceCost& Start = UShamanGameData::Get(this)->Economy.StartingStockpile;
-	for (EResourceType T : GShamanResources) AddResource(T, Start.Get(T), TEXT("StartingStockpile"));
+	for (EResourceType T : GShamanResources) Unplaced.Add(T, Start.Get(T));
+}
+
+FTribeStockpile UTribeComponent::GetStockpile() const
+{
+	const UShamanPileSubsystem* Piles = UShamanPileSubsystem::Get(this);
+	FTribeStockpile Stock = Piles ? Piles->GetStock(TribeId) : FTribeStockpile();
+	for (EResourceType T : GShamanResources) Stock.Add(T, Unplaced.Get(T));
+	return Stock;
+}
+
+FVector UTribeComponent::GetStorePlace() const
+{
+	const UTribeSubsystem* Tribes = GetWorld() ? GetWorld()->GetSubsystem<UTribeSubsystem>() : nullptr;
+	FVector Where = GetOwner() ? GetOwner()->GetActorLocation() : FVector::ZeroVector;
+	if (Tribes) Tribes->GetSettlementAnchor(TribeId, Where);
+	return Where;
+}
+
+void UTribeComponent::PlaceUnplaced()
+{
+	if (Unplaced.Total() <= 0) return;
+	const FTribeStockpile Was = Unplaced;
+	Unplaced = FTribeStockpile();
+	const FVector Where = GetStorePlace();
+	for (EResourceType T : GShamanResources) AResourceNode::DropPile(GetWorld(), T, Was.Get(T), Where, TribeId, nullptr, StoreReach);
 }
 
 int32 UTribeComponent::AddResource(EResourceType Type, int32 Amount, FName Source)
 {
-	const int32 Added = Stockpile.Add(Type, Amount);
-	if (Added <= 0) return 0;
-	UE_LOG(LogShaman, Log, TEXT("[Economy] tribe %d +%d %s (%s): %s"), TribeId, Added, FGatherRules::ResourceName(Type),
-		Source.IsNone() ? TEXT("?") : *Source.ToString(), *Stockpile.ToString());
-	OnStockpileChanged.Broadcast(TribeId, Type, Stockpile.Get(Type));
-	return Added;
+	return AddResourceAt(Type, Amount, GetStorePlace(), Source, StoreReach);
+}
+
+int32 UTribeComponent::AddResourceAt(EResourceType Type, int32 Amount, const FVector& Where, FName Source, float Reach)
+{
+	if (Amount <= 0) return 0;
+	AResourceNode::DropPile(GetWorld(), Type, Amount, Where, TribeId, nullptr, Reach);
+	const FTribeStockpile Stock = GetStockpile();
+	UE_LOG(LogShaman, Log, TEXT("[Economy] tribe %d +%d %s (%s): %s"), TribeId, Amount, FGatherRules::ResourceName(Type),
+		Source.IsNone() ? TEXT("?") : *Source.ToString(), *Stock.ToString());
+	OnStockpileChanged.Broadcast(TribeId, Type, Stock.Get(Type));
+	return Amount;
 }
 
 bool UTribeComponent::SpendResources(const FResourceCost& Cost, FName Reason)
 {
-	if (!Stockpile.Spend(Cost))
+	PlaceUnplaced();
+	UShamanPileSubsystem* Piles = UShamanPileSubsystem::Get(this);
+	if (!Piles || !CanAfford(Cost))
 	{
 		UE_LOG(LogShaman, Log, TEXT("[Economy] tribe %d cannot afford %s (%s): has %s"), TribeId, *Cost.ToString(),
-			Reason.IsNone() ? TEXT("?") : *Reason.ToString(), *Stockpile.ToString());
+			Reason.IsNone() ? TEXT("?") : *Reason.ToString(), *GetStockpile().ToString());
 		return false;
 	}
+	const FVector Near = GetStorePlace();
+	for (EResourceType T : GShamanResources) if (Cost.Get(T) > 0) Piles->TakeStock(TribeId, T, Cost.Get(T), Near);
+	const FTribeStockpile Stock = GetStockpile();
 	UE_LOG(LogShaman, Log, TEXT("[Economy] tribe %d spent %s (%s): %s"), TribeId, *Cost.ToString(),
-		Reason.IsNone() ? TEXT("?") : *Reason.ToString(), *Stockpile.ToString());
+		Reason.IsNone() ? TEXT("?") : *Reason.ToString(), *Stock.ToString());
 	for (EResourceType T : GShamanResources)
-		if (Cost.Get(T) > 0) OnStockpileChanged.Broadcast(TribeId, T, Stockpile.Get(T));
+		if (Cost.Get(T) > 0) OnStockpileChanged.Broadcast(TribeId, T, Stock.Get(T));
 	return true;
 }
 
@@ -288,8 +330,11 @@ int32 UTribeComponent::GetOpenTaskCount() const
 
 void UTribeComponent::SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx)
 {
-	Ar << Stockpile.Wood << Stockpile.Food << Stockpile.Stone << Stockpile.Ore;
-	if (Ctx.Version >= 13) Ar << Stockpile.Obsidian;
+	// Since version 19 the piles are saved themselves and this is all but always nothing; before, it was the tribe's stockpile,
+	// and PostLoadSaveState lays it down as piles.
+	Ar << Unplaced.Wood << Unplaced.Food << Unplaced.Stone << Unplaced.Ore;
+	if (Ctx.Version >= 13) Ar << Unplaced.Obsidian;
+	if (Ctx.Version >= 20) Ar << Unplaced.Incense;
 	Ar << NextTaskId;
 	if (Ar.IsLoading())
 	{
@@ -301,7 +346,8 @@ void UTribeComponent::SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx)
 
 void UTribeComponent::PostLoadSaveState(const FShamanSaveContext& Ctx)
 {
-	for (EResourceType T : GShamanResources)
-		OnStockpileChanged.Broadcast(TribeId, T, Stockpile.Get(T));
+	PlaceUnplaced();
+	const FTribeStockpile Stock = GetStockpile();
+	for (EResourceType T : GShamanResources) OnStockpileChanged.Broadcast(TribeId, T, Stock.Get(T));
 	NotifyChanged();
 }

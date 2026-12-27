@@ -379,8 +379,9 @@ bool FShamanPopulationSaveTest::RunTest(const FString& Parameters)
 	};
 	ABuildingActor* Loaded = F.W.SpawnBuilding(TEXT("House"), 0, FVector(3000.f, 0.f, 0.f));
 	Copy(F.House, Loaded, UShamanSaveSubsystem::CurrentVersion);
-	TestTrue(TEXT("Size, materials and birth progress come back"), Loaded->GetPopulationCapacity() == 4 && FMath::IsNearlyEqual(Loaded->GetBirthProgress(), 0.4f)
-		&& Loaded->GetRenovationState().Delivered.Wood == F.House->GetRenovationState().Delivered.Wood);
+	// What lies on the doorstep is saved with its pile (Shaman.Bundles.Save), not with the house.
+	TestTrue(TEXT("Bundles on the doorstep of the next size"), F.House->GetRenovationState().Delivered.Wood > 0);
+	TestTrue(TEXT("Size and birth progress come back"), Loaded->GetPopulationCapacity() == 4 && FMath::IsNearlyEqual(Loaded->GetBirthProgress(), 0.4f));
 	Copy(F.Braves[0]->TribeMember, F.Braves[1]->TribeMember, UShamanSaveSubsystem::CurrentVersion);
 	TestTrue(TEXT("So does hunger"), F.Braves[1]->TribeMember->IsHungry() && F.Braves[1]->TribeMember->GetSecondsSinceMeal() == 500.f);
 
@@ -431,6 +432,8 @@ static bool CheckHouseSizes(FAutomationTestBase& Test, const UDataTable* Table, 
 		const FBuildingUpgrade& U = R->Upgrades[I];
 		Test.TestTrue(FString::Printf(TEXT("Size %d: wood%s"), 4 + I, I < 2 ? TEXT("") : TEXT(" and stone")),
 			U.PopulationCapacity == 4 + I && U.Cost.Wood > 0 && (U.Cost.Stone > 0) == (I >= 2) && U.Work > 0.f);
+		Test.TestTrue(FString::Printf(TEXT("Size %d: %s%s"), 4 + I, I < 2 ? TEXT("by itself") : TEXT("ordered, and sturdier"), Hint),
+			U.bOrdered == (I >= 2) && (U.HealthScale > 1.f) == (I >= 2) && (U.SpellResistance > 0.f) == (I >= 2));
 	}
 	return true;
 }

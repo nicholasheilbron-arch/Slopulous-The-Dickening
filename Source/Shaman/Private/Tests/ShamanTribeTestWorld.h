@@ -5,6 +5,7 @@
 #include "CoreGlobals.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "GameFramework/GameModeBase.h"
 #include "GameFramework/WorldSettings.h"
 #include "TimerManager.h"
 #include "Game/ShamanGameData.h"
@@ -43,6 +44,15 @@ namespace ShamanTribeTestsPrivate
 			World->DestroyWorld(false);
 			World->RemoveFromRoot();
 		}
+
+		/** Pawns take no damage from UGameplayStatics::ApplyDamage (blows, Blast) in a world without a game mode. While this
+		 *  lives, there is one. */
+		struct FDamageOn
+		{
+			UWorld* World;
+			explicit FDamageOn(UWorld* InWorld) : World(InWorld) { World->CopyGameState(World->SpawnActor<AGameModeBase>(), nullptr); }
+			~FDamageOn() { World->CopyGameState(nullptr, nullptr); }
+		};
 
 		/** Runs the world's timers (rebirth, end-of-frame death checks). The test runs inside one engine frame, so
 		 *  the frame counter is advanced for FTimerManager's once-per-frame guard. */

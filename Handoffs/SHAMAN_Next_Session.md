@@ -1,12 +1,12 @@
 # SHAMAN: start here (next session)
 
-State on 2026-12-26. 304 tests; all pass, except that `Shaman.Planet.VolcanoLavaBombs` fails now and then by chance (see the milestone B handoff).
+State on 2026-12-26. 308 tests; all pass, except that `Shaman.Planet.VolcanoLavaBombs` fails now and then by chance (see the milestone B handoff).
 
 **Where to work:** `C:\Shaman UE5`, in a new feature branch cut from `ue5/port`. All earlier branches are merged into `ue5/port`, and `main` (what GitHub shows) is brought up to date from it. The project now starts on the map `PlanetTest`. Backups are in `_Archive` (ignored by Git): never edit or commit them.
 
 **New before this branch:** resource nodes on planets, building placement and construction, the side panel with its round map and spell tiles, the Reincarnation Circle's flash, hidden god-tier spells. The PM has seen pictures of the panel, the map and the flash; nobody has played any of it with a mouse yet.
 
-**This phase: buildings** (`SHAMAN_Ground_Bundles.md` has the plan and the PM's decisions). One milestone at a time, each waits for the PM's OK. A, resources in bundles on the ground: done. B, two more levels for every building (`SHAMAN_Building_Upgrades.md`): done on the same branch, `feature/ground-bundles`, waiting for the PM's check. Next: C, better units from better huts.
+**This phase: buildings** (`SHAMAN_Ground_Bundles.md` has the plan and the PM's decisions). One milestone at a time, each waits for the PM's OK. A, resources in bundles on the ground: done. B, two more levels for every building (`SHAMAN_Building_Upgrades.md`): done. C, better units from better huts (`SHAMAN_Unit_Levels.md`): done. All on `feature/ground-bundles`, waiting for the PM's check. Next: D, incense in the world.
 
 ## What the PM has decided
 - **Planets are the main mode.** Flat maps are ignored for now. Nothing ships flat-only.
@@ -27,6 +27,7 @@ Map `Content/Maps/PlanetTest`. You start with all spells but the four god-tier o
 | `ShamanLockManaRegen max` / `min` / a number / `off` | fixes mana per minute |
 | `ShamanEnemyPassive 0` / `1` | wakes / calms the enemy tribe |
 | `ShamanRaidTest 8` | a small village for you, 8 Warriors for the enemy, and a raid at once |
+| `ShamanShowLevels` / `ShamanShowLevels 1` | Warriors, Fire Warriors and Preachers of levels 1 to 3 for you / the enemy |
 | `ShamanGiveResources 50 50 50 50 50 50` | wood, stone, ore, food, obsidian, incense |
 | `ShamanTribeReport`, `ShamanEconomyReport`, `ShamanSpellDump`, `ShamanTerrainReport` | print the state to the log |
 | `ShamanSave <slot>`, `ShamanLoad <slot>` | save and load |
@@ -35,6 +36,7 @@ Log: `Saved/Logs/Shaman.log` (editor session). A useful bug report says what you
 
 ## Waiting for the PM's check
 Steps are in each handoff. Newest first:
+0000000000. `SHAMAN_Unit_Levels.md`: better units from better huts
 000000000. `SHAMAN_Building_Upgrades.md`: building levels, ordered with U; towers for up to three
 00000000. `SHAMAN_Ground_Bundles.md`: resources lie on the ground in bundles; no stockpile
 0000000. `SHAMAN_Battle_Planet.md`: the map `BattlePlanet` for fighting and spells, three tribes that fight only when provoked
@@ -51,6 +53,7 @@ Steps are in each handoff. Newest first:
 5. `SHAMAN_Phase5_Remaining_Spells.md`, `SHAMAN_Phase4_4_Hypnotize.md`
 
 Open questions:
+- Unit levels: are the numbers in `SHAMAN_Unit_Levels.md` right, and the enemy's pace (level 2 at 4 trained units, level 3 at 8)? They are proposals.
 - Building levels: are the prices and the sturdiness in `SHAMAN_Building_Upgrades.md` right? They are proposals.
 - Second settlements: a new circle by prayer, a price in resources, rebirth at any circle? (`SHAMAN_Proposal_Second_Settlement.md`)
 - Is folding the side panel up the toggle the PM meant?

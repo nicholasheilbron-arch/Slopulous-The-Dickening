@@ -30,7 +30,9 @@
 #include "Player/ShamanSelectionComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Buildings/BuildingActor.h"
+#include "SpellProjectile.h"
 #include "SpellRow.h"
+#include "Components/SphereComponent.h"
 #include "TribeMemberComponent.h"
 #include "Characters/ShamanUnitProjectile.h"
 #include "EngineUtils.h"
@@ -895,6 +897,122 @@ bool FShamanGlobeMapTest::RunTest(const FString& Parameters)
 	auto ColorAt = [&](const FVector& Where) { FVector2D At; M.ToMap(G.W.World, Where, At); return Pixels[FMath::FloorToInt32((At.Y + 1.f) * 64.f) * 128 + FMath::FloorToInt32((At.X + 1.f) * 64.f)]; };
 	const FColor Land = ColorAt(G.On(1500.f, 0.f)), Water = ColorAt(G.On(-1500.f, 0.f));
 	TestTrue(TEXT("Land green, sea blue, clear outside"), Land.G > Land.B && Water.B > Water.R && Water.B > Water.G && Pixels[0].A == 0);
+	return true;
+}
+
+// ---- Better Preachers ------------------------------------------------------------------------------------------------------
+
+SHAMAN_GLOBE_TEST(FShamanGlobePreacherLevelsTest, "Shaman.Planet.UnitLevels.Preacher")
+bool FShamanGlobePreacherLevelsTest::RunTest(const FString& Parameters)
+{
+	FGlobe G(&GlobeFlat);
+	const FTribeTestWorld::FDamageOn Damage(G.W.World);
+	auto Preacher = [&](int32 Level, float X, float Y)
+	{
+		AShamanUnitBase* U = G.Unit(TEXT("Preacher"), 1, X, Y);
+		U->ChangeUnitType(TEXT("Preacher"), Level);
+		return U;
+	};
+	// A Blast between them, Distance away from three Preachers of levels 1 to 3: who is pushed?
+	const FSpellRow* Blast = G.Shaman[0]->Spells->GetSpellRow(TEXT("Blast"));
+	if (!TestNotNull(TEXT("Blast"), Blast)) return false;
+	auto Pushed = [&](float Share, bool (&Out)[3])
+	{
+		const FVector Mid = G.On(0.f, 0.f);
+		AShamanUnitBase* U[3];
+		for (int32 L = 0; L < 3; ++L)
+		{
+			const float A = L * 2.f * PI / 3.f;
+			U[L] = Preacher(L, FMath::Cos(A) * Share * Blast->Radius, FMath::Sin(A) * Share * Blast->Radius);
+			U[L]->GetCharacterMovement()->SetMovementMode(MOVE_Walking); // without a controller it has none, and can't be launched
+			U[L]->GetCharacterMovement()->PendingLaunchVelocity = FVector::ZeroVector;
+		}
+		FActorSpawnParameters P;
+		P.Owner = G.Shaman[0];
+		P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		ASpellProjectile* Shot = G.W.World->SpawnActor<ASpellProjectile>(ASpellProjectile::StaticClass(), Mid + G.Up() * 2000.f, FRotator::ZeroRotator, P);
+		Shot->Init(*Blast, 2000.f);
+		FHitResult Hit;
+		Hit.ImpactPoint = Mid;
+		Shot->Collision->OnComponentHit.Broadcast(Shot->Collision, nullptr, nullptr, FVector::ZeroVector, Hit);
+		for (int32 L = 0; L < 3; ++L)
+		{
+			TestTrue(TEXT("The Blast hurts them all"), U[L]->Health->Health < U[L]->Health->MaxHealth);
+			Out[L] = !U[L]->GetCharacterMovement()->PendingLaunchVelocity.IsNearlyZero();
+			U[L]->Destroy();
+		}
+	};
+	bool Edge[3], Half[3], Close[3];
+	Pushed(0.85f, Edge);
+	Pushed(0.55f, Half);
+	Pushed(0.25f, Close);
+	TestTrue(TEXT("Near the edge: only level 1 flinches"), Edge[0] && !Edge[1] && !Edge[2]);
+	TestTrue(TEXT("Half way: level 3 still stands"), Half[0] && Half[1] && !Half[2]);
+	TestTrue(TEXT("Close by: everybody flies"), Close[0] && Close[1] && Close[2]);
+
+	// Swarm: level 2 runs, level 3 goes on preaching, and is stung to death like anybody.
+	AShamanUnitBase* Two = Preacher(1, 150.f, 0.f);
+	AShamanUnitBase* Three = Preacher(2, -150.f, 0.f);
+	AShamanUnitBase* Listener = G.Brave(0, -400.f, 0.f);
+	TestTrue(TEXT("Preaching"), Three->UpdatePreaching(0.25f) && Listener->GetPreacher() == Three);
+	AShamanStatusArea* Cloud = G.CastActor<AShamanStatusArea>(TEXT("Swarm"), G.On(0.f, 0.f, 0.f));
+	if (!TestNotNull(TEXT("Swarm"), Cloud)) return false;
+	Cloud->SetMovement(FStatusAreaMovement(), 0);
+	Cloud->Pulse();
+	TestTrue(TEXT("Swarm: level 2 panics, level 3 doesn't"), Two->IsPanicking() && !Three->IsPanicking());
+	TestTrue(TEXT("...and preaches on"), Three->UpdatePreaching(0.25f) && Listener->GetPreacher() == Three);
+	Three->Health->Health = 2.f;
+	for (int32 i = 0; i < 40 && Three->IsAlive() && IsValid(Cloud); ++i) { Three->SetActorLocation(Cloud->GetActorLocation() + G.Up() * 95.f); Cloud->Advance(0.25f); }
+	TestFalse(TEXT("The insects kill it all the same"), Three->IsAlive());
+	if (IsValid(Cloud)) Cloud->Destroy();
+
+	// Lava: no panic, but it burns to death.
+	Three = Preacher(2, 0.f, 0.f);
+	FSpellEffectContext Ctx = G.Context(TEXT("Fissure"), G.On(-1000.f, 0.f, 0.f));
+	Ctx.bHasToward = true;
+	Ctx.Toward = G.On(0.f, 0.f, 0.f);
+	G.Shaman[0]->EffectDispatcher->Dispatch(Ctx);
+	AShamanFissure* Q = G.Find<AShamanFissure>();
+	if (!TestNotNull(TEXT("Fissure"), Q)) return false;
+	const FFissureTuning& T = G.W.Data->SpellTuning.Fissure;
+	Q->Advance(T.WarningSeconds + T.OpenSeconds);
+	bool bPanicked = false;
+	for (int32 i = 0; i < 60 && Three->IsAlive(); ++i) { Three->SetActorLocation(G.On(0.f, 0.f)); Q->Advance(0.1f); bPanicked |= Three->IsPanicking(); }
+	TestTrue(TEXT("Stands in lava without panic, and dies of it"), !bPanicked && !Three->IsAlive());
+	return true;
+}
+
+SHAMAN_GLOBE_TEST(FShamanGlobeUnitLevelsKeptTest, "Shaman.Planet.UnitLevels.Kept")
+bool FShamanGlobeUnitLevelsKeptTest::RunTest(const FString& Parameters)
+{
+	FGlobe G(&GlobeFlat);
+	G.W.SpawnBuilding(TEXT("House"), 0, G.On(2000.f, -2000.f, 0.f)); // room for a convert
+	AShamanUnitBase* U = G.Warrior(1, 0.f, 0.f);
+	U->ChangeUnitType(U->UnitId, 2);
+	const float Max = U->Health->MaxHealth;
+	U->Health->ApplyDamage(50.f, nullptr, nullptr);
+	const float Left = U->Health->Health;
+	TestTrue(TEXT("Converted by a preacher: still level 3"), U->TribeMember->ConvertToTribe(G.W.Tribes->GetTribeComponent(0), EConversionKind::Permanent)
+		&& U->GetTribeId() == 0 && U->UnitLevel == 2 && U->GetRow().bShield && FMath::IsNearlyEqual(U->Health->Health, Left, 0.1f));
+
+	auto Warriors = [&](bool bGhosts)
+	{
+		TArray<AShamanUnitBase*> Out;
+		for (TActorIterator<AShamanUnitBase> It(G.W.World); It; ++It) if (IsValid(*It) && !It->IsPendingKillPending() && It->UnitId == G.W.Data->WarriorUnitId && It->IsIllusion() == bGhosts) Out.Add(*It);
+		return Out;
+	};
+	G.Cast(TEXT("GhostArmy"), G.On(0.f, 0.f, 0.f));
+	TArray<AShamanUnitBase*> Ghosts = Warriors(true);
+	if (!TestTrue(TEXT("Ghosts"), Ghosts.Num() > 0)) return false;
+	TestTrue(TEXT("They look like the real one, and are worth nothing"), Ghosts[0]->UnitLevel == 2 && Ghosts[0]->GetRow().bShield && Ghosts[0]->Health->MaxHealth == 1.f);
+
+	if (!TestTrue(TEXT("Saved and loaded"), G.Load(G.Save()))) return false;
+	const TArray<AShamanUnitBase*> Back = Warriors(false);
+	Ghosts = Warriors(true);
+	if (!TestTrue(TEXT("All there"), Back.Num() == 1 && Ghosts.Num() > 0)) return false;
+	TestTrue(FString::Printf(TEXT("Same level and health (%.0f of %.0f)"), Back[0]->Health->Health, Back[0]->Health->MaxHealth), Back[0]->UnitLevel == 2 && Back[0]->GetRow().bShield
+		&& Back[0]->Health->MaxHealth == Max && FMath::IsNearlyEqual(Back[0]->Health->Health, Left, 0.1f));
+	TestTrue(TEXT("The ghosts too"), Ghosts[0]->UnitLevel == 2 && Ghosts[0]->Health->MaxHealth == 1.f);
 	return true;
 }
 

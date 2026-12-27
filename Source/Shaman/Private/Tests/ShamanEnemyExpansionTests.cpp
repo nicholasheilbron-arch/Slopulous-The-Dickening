@@ -171,7 +171,8 @@ bool FShamanExpansionGrowsTest::RunTest(const FString& Parameters)
 	const int32 Buildings = CountAll(G), Followers = G.W.Tribes->GetFollowerCount(1);
 	UE_LOG(LogTemp, Display, TEXT("EXPANSION seed %s after 20 minutes: %d buildings (%d houses, %d towers), %d followers"), *Parameters, Buildings, CountOf(G, TEXT("House")), CountOf(G, TEXT("GuardTower")), Followers);
 	TestTrue(FString::Printf(TEXT("Well beyond its build order (%d buildings)"), Buildings), Buildings >= C.BuildOrder.Num() + 5);
-	TestTrue(FString::Printf(TEXT("...and its people with it (%d)"), Followers), Followers >= 35);
+	// 37 (seed 5) and 39 (seed 7) without levels for its Warrior hut, 34 and 35 with them: what they cost it by now.
+	TestTrue(FString::Printf(TEXT("...and its people with it (%d)"), Followers), Followers >= 32);
 	TestTrue(TEXT("Houses and a tower among them"), CountOf(G, TEXT("House")) >= 3 && CountOf(G, TEXT("GuardTower")) >= 1);
 
 	float Nearest = 1.e9f, Narrowest = 1.e9f;

@@ -802,7 +802,7 @@ void UShamanSettlementAISubsystem::Decide(int32 TribeId, FSettlement& S, const F
 	{
 		TArray<FName> Trainable;
 		for (int32 I = Huts.Num() - 1; I >= 0; --I)
-			if (Huts[I]->IsBurning() || IsAvoided(S, Huts[I]) || !CanObtain(Huts[I]->GetRow().TrainCost)) Huts.RemoveAt(I);
+			if (Huts[I]->IsBurning() || Huts[I]->IsUpgradeOrdered() || IsAvoided(S, Huts[I]) || !CanObtain(Huts[I]->GetRow().TrainCost)) Huts.RemoveAt(I);
 		for (const ABuildingActor* H : Huts) Trainable.AddUnique(H->GetTrainsUnitId());
 		const FName UnitId = FSettlementRules::PickTrainee(Config, Trainable, Army);
 		ABuildingActor* const* Hut = UnitId.IsNone() ? nullptr : Huts.FindByPredicate([UnitId](const ABuildingActor* H) { return H->GetTrainsUnitId() == UnitId; });
@@ -877,35 +877,41 @@ void UShamanSettlementAISubsystem::Decide(int32 TribeId, FSettlement& S, const F
 		}
 	}
 
-	// 4b. Levels to order. Houses get theirs from their residents, as they do the first ones; a tower is one more job for builders,
-	// one at a time, saved for after the next building. Training buildings: not until their levels make better units.
+	// 4b. Levels to order. Houses get theirs from their residents, as they do the first ones; a tower or a training
+	// building is one more job for builders, one at a time, saved for after the next building. The lowest level goes first.
 	if (Config.bUpgradeBuildings && Config.bKeepGrowing)
 	{
-		ABuildingActor* Tower = nullptr; // under way, else one that could be
+		int32 Trained = 0;
+		for (const AShamanUnitBase* U : Tribes->GetFollowers(TribeId)) Trained += U && U->IsAlive() && U->GetRow().Role != EUnitRole::Brave ? 1 : 0;
+		ABuildingActor* Better = nullptr; // under way, else one that could be
 		for (ABuildingActor* B : Tribes->GetBuildings(TribeId))
 		{
 			if (!B || B->IsPendingKillPending() || B->IsBurning()) continue;
 			if (B->IsHouse() && B->CanOrderUpgrade() && B->GetResidents().Num() > 0) B->OrderUpgrade();
-			if (!B->IsGuardTower() || IsAvoided(S, B) || (Tower && Tower->IsUpgradeOrdered())) continue;
-			if (B->IsUpgradeOrdered() || (!Tower && B->CanOrderUpgrade() && CanObtain(B->GetNextUpgrade()->Cost))) Tower = B;
+			if ((!B->IsGuardTower() && !B->IsTrainingBuilding()) || IsAvoided(S, B) || (Better && Better->IsUpgradeOrdered())) continue;
+			if (B->IsTrainingBuilding() && !B->IsUpgradeOrdered() && Trained < Config.TrainedPerHutLevel * (B->GetHouseLevel() + 1)) continue;
+			if (B->IsUpgradeOrdered() || ((!Better || B->GetHouseLevel() < Better->GetHouseLevel()) && B->CanOrderUpgrade() && CanObtain(B->GetNextUpgrade()->Cost))) Better = B;
 		}
-		if (Tower)
+		if (Better)
 		{
-			const FResourceCost AtDoor = Tower->IsUpgradeOrdered() ? Tower->GetRenovationState().Delivered : FResourceCost();
+			// Whoever is in line there comes out first: nobody goes in once it is ordered.
+			const bool bTraining = Better->IsTrainingBuilding() && (Better->GetTrainingQueueLength() > 0
+				|| Workers.ContainsByPredicate([Better](const FWorker& W) { return W.bTraining && W.Target == Better; }));
+			const FResourceCost AtDoor = Better->IsUpgradeOrdered() ? Better->GetRenovationState().Delivered : FResourceCost();
 			FResourceCost Left;
-			for (EResourceType T : GShamanResources) FConstructionRules::AddOne(Left, T, FMath::Max(0, Tower->GetNextUpgrade()->Cost.Get(T) - AtDoor.Get(T)));
-			const bool bGoes = Tower->IsUpgradeOrdered() || (!Site && CanPayOnTop(Left) && Tower->OrderUpgrade());
+			for (EResourceType T : GShamanResources) FConstructionRules::AddOne(Left, T, FMath::Max(0, Better->GetNextUpgrade()->Cost.Get(T) - AtDoor.Get(T)));
+			const bool bGoes = Better->IsUpgradeOrdered() || (!Site && !bTraining && CanPayOnTop(Left) && Better->OrderUpgrade());
 			AddDemand(Left);
 			EResourceType Fetch;
-			if (bGoes && Tower->GetNextBuilderStep(Stock, Fetch) == EBuilderStep::Stalled)
+			if (bGoes && Better->GetNextBuilderStep(Stock, Fetch) == EBuilderStep::Stalled)
 			{
 				// As at a site: the builder goes and gathers what is missing, unless a bundle is still on its way.
-				if (Tower->GetRenovationState().InFlight.IsFree())
+				if (Better->GetRenovationState().InFlight.IsFree())
 					for (FWorker& W : Workers)
-						if (W.bBuilding && W.Target == Tower && Release(S, W.Member, TEXT("SiteShort"))) { W.bBuilding = false; W.bFree = true; }
+						if (W.bBuilding && W.Target == Better && Release(S, W.Member, TEXT("SiteShort"))) { W.bBuilding = false; W.bFree = true; }
 			}
-			else if (bGoes && !Tower->NeedsRepair()) StaffBuilding(S, Tower, 1, Workers);
-			Plan.Add(FString::Printf(TEXT("%s %s"), bGoes ? TEXT("upgrading") : TEXT("saving to upgrade"), *Tower->BuildingId.ToString()));
+			else if (bGoes && !Better->NeedsRepair()) StaffBuilding(S, Better, 1, Workers);
+			Plan.Add(FString::Printf(TEXT("%s %s"), bGoes ? TEXT("upgrading") : TEXT("saving to upgrade"), *Better->BuildingId.ToString()));
 		}
 	}
 

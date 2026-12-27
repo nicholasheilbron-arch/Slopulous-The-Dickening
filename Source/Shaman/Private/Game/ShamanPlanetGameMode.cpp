@@ -380,6 +380,34 @@ void AShamanPlanetGameMode::ShamanRaidTest(int32 Fighters)
 	}), 3.f, false);
 }
 
+void AShamanPlanetGameMode::ShamanShowLevels(int32 Tribe, bool bFilm)
+{
+	const UTribeSubsystem* Tribes = GetWorld()->GetSubsystem<UTribeSubsystem>();
+	const ABuildingActor* Mine = Tribes ? Tribes->GetReincarnationCircle(0) : nullptr;
+	if (!Mine || !Tribes->GetTribeComponent(Tribe)) return;
+	const FShamanGround Ground(this);
+	const FVector Middle = Ground.PointAt(FShamanSpace::OffsetAlongGround(this, Mine->GetActorLocation(), FVector2D(0.f, -1100.f))), Up = FShamanSpace::GetUp(this, Middle);
+	const FVector Eye = FShamanSpace::OffsetAlongGround(this, Middle, FVector2D(-750.f, 0.f)) + Up * 420.f;
+	const FName Ids[] = { ActiveData->WarriorUnitId, TEXT("FireWarrior"), TEXT("Preacher") };
+	for (int32 Kind = 0; Kind < 3; ++Kind)
+		for (int32 Level = 0; Level < 3; ++Level)
+		{
+			const FVector At = Ground.PointAt(FShamanSpace::OffsetAlongGround(this, Middle, FVector2D((Kind - 1) * 180.f, (Level - 1) * 200.f)));
+			const FTransform T(FShamanSpace::UprightRotation(this, At, Eye - At), At + FShamanSpace::GetUp(this, At) * 95.f);
+			if (AShamanUnitBase* U = SpawnUnit(UnitClass, Ids[Kind], Tribe, T))
+			{
+				U->ChangeUnitType(Ids[Kind], Level);
+				U->SetOrder(EFollowerOrder::HoldPosition, U->GetActorLocation());
+			}
+		}
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	if (!bFilm || !PC) return;
+	FilmEye = GetWorld()->SpawnActor<ACameraActor>(Eye, FRotationMatrix::MakeFromXZ(Middle - Eye, Up).Rotator());
+	PC->SetViewTarget(FilmEye.Get());
+	GetWorldTimerManager().SetTimer(FilmShutter, FTimerDelegate::CreateLambda([]() { FScreenshotRequest::RequestScreenshot(TEXT("Village_00.png"), false, false); }), 2.f, false);
+	GetWorldTimerManager().SetTimer(FilmTimer, FTimerDelegate::CreateWeakLambda(this, [this]() { UKismetSystemLibrary::QuitGame(this, nullptr, EQuitPreference::Quit, false); }), 4.f, false);
+}
+
 void AShamanPlanetGameMode::ShamanFilmRaid(float EverySeconds, int32 Shots)
 {
 	AShamanPlayerController* PC = Cast<AShamanPlayerController>(GetWorld()->GetFirstPlayerController());

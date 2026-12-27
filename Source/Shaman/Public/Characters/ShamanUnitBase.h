@@ -44,6 +44,12 @@ public:
 	/** Tribe at spawn (-1 = Wildman). Kept in sync with TribeMember; read GetTribeId() for the live value. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta=(ExposeOnSpawn=true)) int32 TribeId = -1; // ShamanTribe::Wild
 
+	/** Levels gained: 0 = as its row says, 1 and 2 from a training building of that level (FUnitRow::Upgrades). Set before it
+	 *  finishes spawning, or with ChangeUnitType. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ExposeOnSpawn=true, ClampMin="0")) int32 UnitLevel = 0;
+	/** "Warrior", or "Warrior (level 2)". */
+	FText GetUnitName() const;
+
 	/** Ghost Army: a copy that isn't real. Set before it finishes spawning; State.Illusion then says how long it lasts. */
 	UPROPERTY(BlueprintReadOnly) bool bIllusion = false;
 	bool IsIllusion() const { return bIllusion; }
@@ -143,9 +149,9 @@ public:
 	AShamanUnitBase* GetPreacher() const;
 
 	// Training (3.3)
-	/** Becomes another unit row in place (a trained Brave): stats, full health and look change; tribe, orders, carried
+	/** Becomes another unit row in place (a trained Brave), at NewLevel: stats, full health and look change; tribe, orders, carried
 	 *  load and position stay. */
-	void ChangeUnitType(FName NewUnitId);
+	void ChangeUnitType(FName NewUnitId, int32 NewLevel = 0);
 	/** Inside a building, training there or living in it (hidden, no collision or movement, can't be targeted) while Building is set; out
 	 *  again, where it went in, with null. */
 	void SetInsideBuilding(ABuildingActor* Building);
@@ -178,6 +184,8 @@ public:
 	UFUNCTION(BlueprintCallable) int32 GetHypnotizedFrom() const;
 	/** Swarm: panicking (State.Swarming). The AI drops its fight, task, preaching or listening and runs from FleeFrom. */
 	UFUNCTION(BlueprintCallable) bool IsPanicking() const;
+	/** Panics for Seconds, unless it is fearless (a level 3 Preacher). Every scare goes through here. True if it panics. */
+	bool Frighten(float Seconds, int32 SourceTribe, float Magnitude = 1.f);
 	/** Where to run from and how far that reaches (set by the area that panics it; not saved, the area sets it again).
 	 *  Source: a thing that moves (the Swarm cloud). While it exists the unit runs from where it is now, not where it was. */
 	void SetFleeFrom(const FVector& Center, float Radius, const AActor* Source = nullptr) { FleeFromCenter = Center; FleeFromRadius = Radius; FleeFromSource = Source; bHasFleeFrom = true; }
@@ -232,6 +240,8 @@ protected:
 	void ApplyIdentity();
 	void ApplyRowStats();
 	void ApplyVisuals();
+	/** Placeholder look of its level: a bronze ring at level 2, a golden one at level 3, and the shield if it has one. */
+	void RefreshLevelMarks();
 	AActor* FindMeleeTarget() const;
 	void UpdateWater(float DeltaSeconds);
 	UFUNCTION() void HandleStatusChanged(FGameplayTag Tag, bool bActive, FName Why);
@@ -278,4 +288,6 @@ protected:
 	uint8 CustomMoveModeBeforeBuilding = 0;
 
 	UPROPERTY() UStaticMesh* PlaceholderMesh = nullptr;
+	UPROPERTY() UStaticMeshComponent* LevelRing = nullptr;  // made when first needed
+	UPROPERTY() UStaticMeshComponent* LevelShield = nullptr;
 };

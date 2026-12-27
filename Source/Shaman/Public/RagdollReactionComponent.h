@@ -16,6 +16,8 @@ public:
 
 	/** How strongly hits are felt (Bloodlust shrugs them off). Deaths throw the body as usual. */
 	UPROPERTY(BlueprintReadWrite) float HitScale = 1.f;
+	/** Hits weaker than this don't move it (FUnitRow::SteadyBelow). Deaths throw the body as usual. */
+	UPROPERTY(BlueprintReadWrite) float SteadyBelow = 0.f;
 	UFUNCTION(BlueprintCallable) void ApplyHit(float Damage, FVector Direction);
 	UFUNCTION(BlueprintCallable) bool IsRagdolling() const { return bRagdolling; }
 

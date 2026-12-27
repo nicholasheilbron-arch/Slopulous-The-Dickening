@@ -20,11 +20,11 @@ The PM decided what each level is for. **The numbers are proposals**, all in `Co
 | House | 5 | 3 wood, 3 stone | 7 spots, 2 x health, 50% less spell damage |
 | Guard Tower | 2 | 2 wood, 2 stone | room for 2, range +40% (was +30%) |
 | Guard Tower | 3 | 3 wood, 4 stone | room for 3, 2 x health, 50% less spell damage |
-| Warrior hut | 2 / 3 | 3 wood, 2 ore / 4 wood, 4 ore | nothing yet |
-| Fire Warrior hut | 2 / 3 | 3 wood, 2 obsidian, 200 mana / 4 wood, 4 obsidian, 400 mana | nothing yet |
-| Temple | 2 / 3 | 3 wood, 2 incense / 4 wood, 4 incense | nothing yet |
+| Warrior hut | 2 / 3 | 3 wood, 2 ore / 4 wood, 4 ore | better Warriors |
+| Fire Warrior hut | 2 / 3 | 3 wood, 2 obsidian, 200 mana / 4 wood, 4 obsidian, 400 mana | better Fire Warriors |
+| Temple | 2 / 3 | 3 wood, 2 incense / 4 wood, 4 incense | better Preachers |
 
-- **The huts' levels give nothing yet.** They are there to give better units, which is milestone C.
+- **The huts' levels** give better units since milestone C (`SHAMAN_Unit_Levels.md`).
 - **Incense** exists as a resource, but the world has none until milestone D. For now: `ShamanGiveResources`.
 - **Spell damage** means all of it: land spells, storms, lava, Lightning, Blast. Fire keeps taking its share of max health.
 - **Looks:** a placeholder wall round the foot in the colour of the material, higher at the last level.
@@ -34,7 +34,7 @@ The PM decided what each level is for. **The numbers are proposals**, all in `Co
 - **A training building takes nobody in while its upgrade is under way.** Whoever is inside finishes. What lies at the door goes into the upgrade.
 - **Mana for the Fire Warrior hut** comes from the training half of the tribe's mana, once all bundles are there.
 - **Towers:** as many climb as there is room for. With several up there they stand apart. A newcomer to a full tower takes a follower's place, never the Shaman's.
-- **The enemy** orders levels for its houses, and saves up for its towers after its next building. It leaves its huts alone until C. Off per tribe: `bUpgradeBuildings`.
+- **The enemy** orders levels for its houses, and saves up for its towers after its next building. Its huts follow since milestone C. Off per tribe: `bUpgradeBuildings`.
 - **Saves:** version 20. In an older save, a house somebody lives in that is due for level 4 or 5 counts as ordered.
 
 **The enemy after 25 minutes** (one game each, so read it as a rough check):

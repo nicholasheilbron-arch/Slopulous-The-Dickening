@@ -58,6 +58,7 @@ FSpellEffectResult USpellEffect_GhostArmy::Execute(const FSpellEffectContext& Ct
 		AShamanUnitBase* Ghost = World->SpawnActorDeferred<AShamanUnitBase>(Original->GetClass(), Xf, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 		if (!Ghost) continue;
 		Ghost->UnitId = Original->UnitId;
+		Ghost->UnitLevel = Original->UnitLevel;
 		Ghost->TribeId = Original->GetTribeId();
 		Ghost->bIllusion = true;
 		Ghost->AutoPossessAI = Original->AutoPossessAI;

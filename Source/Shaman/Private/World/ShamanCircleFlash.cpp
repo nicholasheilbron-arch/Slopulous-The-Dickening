@@ -104,7 +104,7 @@ AShamanCircleFlash* AShamanCircleFlash::Fire(ABuildingActor* Circle, float LookD
 			const bool bSteady = Kind == EUnitRole::Warrior || Kind == EUnitRole::FireWarrior;
 			// The panic every spell uses: it drops its task and runs until it wears off.
 			U->SetFleeFrom(Middle, Reach);
-			if (U->Status && U->Status->Apply(ShamanStatusTags::Swarming(), bSteady ? C.WarriorFleeSeconds : C.FleeSeconds, Circle->TribeId, 1.f)) ++Result.Fled;
+			if (U->Frighten(bSteady ? C.WarriorFleeSeconds : C.FleeSeconds, Circle->TribeId)) ++Result.Fled;
 		}
 	}
 	UE_LOG(LogShaman, Log, TEXT("[Circle] tribe %d's circle flashes: %d ground points levelled, %d enemies flee, %d Wildmen join (%d without room), lava of %d spells put out."),

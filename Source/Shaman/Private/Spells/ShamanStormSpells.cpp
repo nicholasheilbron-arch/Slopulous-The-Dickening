@@ -90,7 +90,7 @@ void AShamanTornado::Throw(AShamanUnitBase* Unit)
 	if (!Unit->IsShaman()) // the shared panic: it forgets its task and stops fighting
 	{
 		Unit->SetFleeFrom(GetActorLocation(), Radius, this);
-		Unit->Status->Apply(ShamanStatusTags::Swarming(), T.DazeSeconds, CasterTribe, 1.f);
+		Unit->Frighten(T.DazeSeconds, CasterTribe);
 	}
 }
 

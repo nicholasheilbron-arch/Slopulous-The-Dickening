@@ -84,6 +84,9 @@ public:
 	/** To try raids without waiting: a small village for the player, an army of Fighters for the enemy, which wakes up and raids
 	 *  at once. The rest between raids is as always. */
 	UFUNCTION(Exec) void ShamanRaidTest(int32 Fighters);
+	/** Testing: Warriors, Fire Warriors and Preachers of levels 1, 2 and 3 for Tribe, in rows beside the player's circle.
+	 *  bFilm: takes a picture of them (Village_00.png) and quits. */
+	UFUNCTION(Exec) void ShamanShowLevels(int32 Tribe = 0, bool bFilm = false);
 	/** Films that raid as the player sees it in RTS mode, with the HUD: a screenshot every EverySeconds of game time, looking at
 	 *  what the raiders are after. The game ends after Shots of them. Tools/film_enemy_village.ps1 -Raid runs it. */
 	UFUNCTION(Exec) void ShamanFilmRaid(float EverySeconds, int32 Shots);

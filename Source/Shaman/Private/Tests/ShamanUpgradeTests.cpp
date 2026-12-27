@@ -5,6 +5,7 @@
 #include "Buildings/BuildingActor.h"
 #include "Buildings/ShamanConstructionSubsystem.h"
 #include "Buildings/ShamanTrainingSubsystem.h"
+#include "Characters/HealthComponent.h"
 #include "Characters/ShamanUnitAIController.h"
 #include "Engine/DataTable.h"
 #include "Misc/FileHelper.h"
@@ -307,6 +308,14 @@ bool FShamanUpgradeEnemyTest::RunTest(const FString& Parameters)
 	int32 Took = 0;
 	for (; Took < 300 && Tower->GetHouseLevel() < 2; ++Took) G.Run(1.f);
 	TestEqual(FString::Printf(TEXT("The enemy raises its tower twice (%d s)"), Took), Tower->GetHouseLevel(), 2);
+	ABuildingActor* Hut = Put(TEXT("WarriorHut"), FVector2D(-1000.f, 0.f));
+	T->AddResource(EResourceType::Wood, 7, TEXT("Test"));
+	T->AddResource(EResourceType::Ore, 6, TEXT("Test"));
+	G.Run(30.f);
+	TestFalse(TEXT("Not its Warrior hut, while it has nobody trained"), Hut->IsUpgradeOrdered());
+	C.TrainedPerHutLevel = 0;
+	for (Took = 0; Took < 400 && Hut->GetHouseLevel() < 2; ++Took) G.Run(1.f);
+	TestEqual(FString::Printf(TEXT("...but then, twice (%d s)"), Took), Hut->GetHouseLevel(), 2);
 	return true;
 }
 
@@ -340,6 +349,111 @@ bool FShamanUpgradeDataTest::RunTest(const FString& Parameters)
 	const FResourceRow* Pile = W.Data->ResourceTable ? W.Data->ResourceTable->FindRow<FResourceRow>(TEXT("IncensePile"), TEXT("Test"), false) : nullptr;
 	TestTrue(TEXT("Incense can lie in piles (reimport Resources.csv)"), Pile && Pile->Type == EResourceType::Incense && FGatherRules::TagForResource(EResourceType::Incense).IsValid());
 	return CheckUpgradeRows(*this, Table, TEXT("")) && CheckUpgradeRows(*this, W.Data->BuildingTable, TEXT(" (reimport Buildings.csv)"));
+}
+
+// ---- What better huts make -----------------------------------------------------------------------------------------------
+
+static bool CheckUnitLevels(FAutomationTestBase& Test, const UDataTable* Table, const TCHAR* Hint)
+{
+	auto At = [Table](const TCHAR* Id, int32 Level)
+	{
+		const FUnitRow* R = Table ? Table->FindRow<FUnitRow>(Id, TEXT("Test"), false) : nullptr;
+		FUnitRow Out = R ? *R : FUnitRow();
+		Out.ApplyLevel(Level);
+		return Out;
+	};
+	for (const TCHAR* Id : { TEXT("Warrior"), TEXT("FireWarrior"), TEXT("Preacher") })
+		if (!Test.TestEqual(FString::Printf(TEXT("%s has two more levels%s"), Id, Hint), At(Id, 0).Upgrades.Num(), 2)) return false;
+	const FUnitRow W[] = { At(TEXT("Warrior"), 0), At(TEXT("Warrior"), 1), At(TEXT("Warrior"), 2) };
+	Test.TestTrue(TEXT("The first Warrior is the one there always was"), W[0].MaxHealth == 120.f && W[0].MeleeDamage == 14.f && W[0].DamageTaken == 1.f && !W[0].bShield && W[0].SteadyBelow == 0.f);
+	Test.TestTrue(TEXT("Level 2 Warrior: more health and damage, no shield"), W[1].MaxHealth > W[0].MaxHealth && W[1].MeleeDamage > W[0].MeleeDamage && !W[1].bShield && W[1].DamageTaken == 1.f);
+	Test.TestTrue(TEXT("Level 3: a shield, much tougher, only a little more damage"), W[2].bShield && W[2].MaxHealth / W[2].DamageTaken > W[1].MaxHealth * 1.5f
+		&& W[2].MeleeDamage > W[1].MeleeDamage && W[2].MeleeDamage - W[1].MeleeDamage < W[1].MeleeDamage - W[0].MeleeDamage);
+	const FUnitRow F[] = { At(TEXT("FireWarrior"), 0), At(TEXT("FireWarrior"), 1), At(TEXT("FireWarrior"), 2) };
+	Test.TestTrue(TEXT("Fire Warriors: more damage and range each level"), F[1].RangedDamage > F[0].RangedDamage && F[2].RangedDamage > F[1].RangedDamage
+		&& F[1].RangedRange > F[0].RangedRange && F[2].RangedRange > F[1].RangedRange && F[2].RangedRange <= F[2].AggroRadius);
+	Test.TestTrue(TEXT("Level 3 Fire Warrior: a real blow"), F[1].MeleeDamage == F[0].MeleeDamage && F[2].MeleeDamage >= 2.f * F[0].MeleeDamage);
+	const FUnitRow P[] = { At(TEXT("Preacher"), 0), At(TEXT("Preacher"), 1), At(TEXT("Preacher"), 2) };
+	for (int32 L = 1; L <= 2; ++L)
+		Test.TestTrue(TEXT("Preachers: health grows more than range, and they stand firmer"), P[L].PreachRadius > P[L - 1].PreachRadius && P[L].SteadyBelow > P[L - 1].SteadyBelow
+			&& P[L].MaxHealth / P[L - 1].MaxHealth > P[L].PreachRadius / P[L - 1].PreachRadius);
+	Test.TestTrue(TEXT("Only level 3 is fearless"), !P[0].bFearless && !P[1].bFearless && P[2].bFearless);
+	return true;
+}
+
+SHAMAN_UPGRADE_TEST(FShamanUnitLevelDataTest, "Shaman.UnitLevels.Data")
+bool FShamanUnitLevelDataTest::RunTest(const FString& Parameters)
+{
+	FTribeTestWorld W;
+	FString Csv;
+	if (!TestTrue(TEXT("Units.csv"), FFileHelper::LoadFileToString(Csv, *(FPaths::ProjectContentDir() / TEXT("Data/Units.csv"))))) return false;
+	UDataTable* Table = NewObject<UDataTable>();
+	Table->RowStruct = FUnitRow::StaticStruct();
+	for (const FString& Problem : Table->CreateTableFromCSVString(Csv)) AddError(Problem);
+	return CheckUnitLevels(*this, Table, TEXT("")) && CheckUnitLevels(*this, W.Data->UnitTable, TEXT(" (reimport Units.csv)"));
+}
+
+SHAMAN_UPGRADE_TEST(FShamanUnitLevelTrainingTest, "Shaman.UnitLevels.Training")
+bool FShamanUnitLevelTrainingTest::RunTest(const FString& Parameters)
+{
+	FUpgradeFixture F;
+	FBuildingRow R;
+	R.MaxHealth = 400.f;
+	R.TrainsUnitId = TEXT("Warrior");
+	R.TrainTime = 2.f;
+	R.TrainManaCost = 0.f;
+	R.TrainCost = FResourceCost(0, 0, 1);
+	R.Upgrades = { Level(FResourceCost(1, 0, 0)), Level(FResourceCost(1, 0, 0)) };
+	ABuildingActor* B = F.Building(TEXT("WarriorHut"), R);
+	UShamanTrainingSubsystem* Training = UShamanTrainingSubsystem::Get(F.W.World);
+	TArray<AShamanUnitBase*> Out;
+	for (int32 L = 0; L <= 2; ++L)
+	{
+		AShamanUnitBase* U = L == 0 ? F.Brave : F.W.SpawnUnit<AShamanUnitBase>(F.W.Data->BraveUnitId, 0, FVector(1500.f, L * 300.f, 110.f));
+		F.Exec.Bind(U->TribeMember, &F.Mover);
+		F.Mover.Unit = U;
+		B->LayAtDoor(EResourceType::Ore, 1);
+		if (!TestEqual(TEXT("Sent to train"), Training->AssignTrainees(B, { U->TribeMember }, TEXT("Test")), 1)) return false;
+		for (int32 i = 0; i < 400 && U->UnitId != TEXT("Warrior"); ++i) { F.Run(0.25f); B->AdvanceTraining(0.25f); }
+		TestTrue(FString::Printf(TEXT("A level %d hut makes level %d Warriors (%d)"), L + 1, L + 1, U->UnitLevel + 1), U->UnitId == TEXT("Warrior") && U->UnitLevel == L);
+		Out.Add(U);
+		if (L == 2) break;
+		B->OrderUpgrade();
+		B->LayAtDoor(EResourceType::Wood, 1);
+		B->AddWork(100.f);
+		TestEqual(TEXT("The hut is better now"), B->GetHouseLevel(), L + 1);
+	}
+	TestTrue(TEXT("Those it made before stay as they were"), Out[0]->UnitLevel == 0 && Out[0]->Health->MaxHealth == 120.f && Out[1]->UnitLevel == 1);
+	TestTrue(TEXT("The new ones start with all their health"), Out[1]->Health->Health == Out[1]->GetRow().MaxHealth && Out[2]->Health->Health == Out[2]->GetRow().MaxHealth && Out[2]->Health->MaxHealth > Out[1]->Health->MaxHealth);
+	TestTrue(TEXT("Named by level"), Out[0]->GetUnitName().ToString() == TEXT("Warrior") && Out[2]->GetUnitName().ToString() == TEXT("Warrior (level 3)"));
+
+	// Fights: the shield takes its share, and the first level is what it was.
+	AShamanUnitBase* Enemy = F.W.SpawnUnit<AShamanUnitBase>(TEXT("Warrior"), 1, FVector(5000.f, 0.f, 110.f));
+	const FTribeTestWorld::FDamageOn Damage(F.W.World);
+	auto Struck = [&](AShamanUnitBase* By, AShamanUnitBase* On)
+	{
+		By->SetActorLocation(On->GetActorLocation() + FVector(150.f, 0.f, 0.f));
+		const float Before = On->Health->Health;
+		return By->TryMeleeAttack(On) ? Before - On->Health->Health : -1.f;
+	};
+	const float Full = Struck(Out[1], Enemy);
+	TestTrue(FString::Printf(TEXT("Level 2 hits harder (%.1f)"), Full), FMath::IsNearlyEqual(Full, Out[1]->GetRow().MeleeDamage, 0.01f) && Full > 14.f);
+	const float Dulled = Struck(Enemy, Out[2]);
+	TestTrue(FString::Printf(TEXT("The shield dulls the blow (%.1f)"), Dulled), FMath::IsNearlyEqual(Dulled, 14.f * Out[2]->GetRow().DamageTaken, 0.01f) && Dulled < 14.f);
+	Out[2]->Health->Kill(nullptr);
+	TestFalse(TEXT("It doesn't help against drowning"), Out[2]->IsAlive());
+
+	// A level 3 Fire Warrior throws from farther off, and strikes up close.
+	AShamanUnitBase* Fire = F.W.SpawnUnit<AShamanUnitBase>(TEXT("FireWarrior"), 0, FVector(5000.f, 6000.f, 110.f));
+	Enemy->Health->ResetHealth();
+	Enemy->SetActorLocation(Fire->GetActorLocation() + FVector(1450.f, 0.f, 0.f));
+	TestFalse(TEXT("Too far for a level 1 Fire Warrior"), Fire->TryRangedAttack(Enemy));
+	Fire->ChangeUnitType(TEXT("FireWarrior"), 2);
+	TestTrue(TEXT("Not for level 3"), Fire->UnitLevel == 2 && Fire->TryRangedAttack(Enemy));
+	TestTrue(TEXT("...who strikes as hard as a Warrior"), Struck(Fire, Enemy) >= 14.f);
+	Fire->ChangeUnitType(TEXT("FireWarrior"), 9);
+	TestEqual(TEXT("No more levels than there are"), Fire->UnitLevel, 2);
+	return true;
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

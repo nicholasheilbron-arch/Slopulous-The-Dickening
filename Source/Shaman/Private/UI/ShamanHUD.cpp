@@ -772,7 +772,8 @@ void AShamanHUD::DrawConstructionOverlay(const AShamanPlayerController* PC, floa
 			const ETrainingStatus Status = B->GetTrainingStatus();
 			const FString Need = Status == ETrainingStatus::WaitingForMaterials ? FString::Printf(TEXT(" (needs %s)"), *B->GetRow().TrainCost.ToString()) : FString();
 			DrawBar(S.X - W * 0.5f, S.Y, W, H, B->GetTrainingProgress01(), FLinearColor(0.55f, 0.75f, 1.f),
-				FString::Printf(TEXT("%s: %s %d%%%s  [%d in line]"), *B->GetTrainsUnitId().ToString(), FTrainingRules::StatusName(Status),
+				FString::Printf(TEXT("%s%s: %s %d%%%s  [%d in line]"), *B->GetTrainsUnitId().ToString(),
+					B->GetHouseLevel() > 0 ? *FString::Printf(TEXT(" (level %d)"), B->GetHouseLevel() + 1) : TEXT(""), FTrainingRules::StatusName(Status),
 					FMath::RoundToInt(B->GetTrainingProgress01() * 100.f), *Need, B->GetTrainingQueueLength()));
 		}
 		else

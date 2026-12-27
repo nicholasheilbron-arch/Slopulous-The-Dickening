@@ -7,6 +7,24 @@
 class USkeletalMesh;
 class UAnimInstance;
 
+/** What a unit from a better training building has instead of its row's numbers. A value left 0 stays as it was the level before. */
+USTRUCT(BlueprintType)
+struct SHAMAN_API FUnitLevel
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float MaxHealth = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float MeleeDamage = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float RangedDamage = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float RangedRange = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float PreachRadius = 0.f;
+	/** See the fields of the same names in FUnitRow. The two switches stay on once a level has them. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float DamageTaken = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float SteadyBelow = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bFearless = false;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bShield = false;
+};
+
 /** One row per unit archetype in DT_Units (Content/Data/Units.csv). Shaman, Brave, Warrior, Wildman are rows,
  *  not classes: the same AShamanUnitBase runs all of them. */
 USTRUCT(BlueprintType)
@@ -57,6 +75,21 @@ struct SHAMAN_API FUnitRow : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float BuildingDamage = 3.f;
 	/** Its fireballs set buildings on fire (FBuildingFireConfig). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bIgnitesBuildings = false;
+
+	// ---- Toughness and levels ------------------------------------------------------------------------------------------
+	/** Share of all damage it takes (a level 3 Warrior's shield). Drowning and other instant deaths don't ask. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float DamageTaken = 1.f;
+	/** Hits weaker than this (damage x knockback, as in UHitReactionConfig) hurt but don't push it. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float SteadyBelow = 0.f;
+	/** Never panics, whatever the cause. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bFearless = false;
+	/** Carries a shield (the look; what it does is DamageTaken). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) bool bShield = false;
+	/** Level 2, level 3...: what it is when it comes out of a training building of that level. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) TArray<FUnitLevel> Upgrades;
+
+	/** Puts the numbers of Level (0 = the first) into this row. Returns the level it really has: no more than there are. */
+	int32 ApplyLevel(int32 Level);
 
 	bool HasRangedAttack() const { return RangedRange > 0.f && RangedDamage > 0.f; }
 	bool CanPreach() const { return PreachRadius > 0.f; }

@@ -675,7 +675,7 @@ void ABuildingActor::DriveOutOccupants(int32 SourceTribe, float PanicSeconds)
 		if (!U || !U->IsAlive() || PanicSeconds <= 0.f) continue;
 		// The shared panic (State.Swarming): the unit runs from the building and forgets its training order.
 		U->SetFleeFrom(GetActorLocation(), GetFootprintRadius());
-		U->Status->Apply(ShamanStatusTags::Swarming(), PanicSeconds, SourceTribe, 1.f);
+		U->Frighten(PanicSeconds, SourceTribe);
 	}
 }
 
@@ -1143,9 +1143,9 @@ void ABuildingActor::AdvanceTraining(float DeltaSeconds)
 	if (U)
 	{
 		U->SetInsideBuilding(nullptr);
-		U->ChangeUnitType(Row.TrainsUnitId);
+		U->ChangeUnitType(Row.TrainsUnitId, HouseLevel); // a better hut makes better units; those it trained before stay as they are
 	}
-	UE_LOG(LogShaman, Log, TEXT("[Train] %s trained as %s at %s (%d waiting)."), *GetNameSafe(U), *Row.TrainsUnitId.ToString(), *GetName(), TrainQueue.Num());
+	UE_LOG(LogShaman, Log, TEXT("[Train] %s trained as %s (level %d) at %s (%d waiting)."), *GetNameSafe(U), *Row.TrainsUnitId.ToString(), HouseLevel + 1, *GetName(), TrainQueue.Num());
 }
 
 // ---- Save ------------------------------------------------------------------------------------------------------------
@@ -1260,7 +1260,7 @@ FText ABuildingActor::GetInteractionText(const AActor* Interactor) const
 	if (IsTrainingBuilding())
 	{
 		const int32 Queue = GetTrainingQueueLength();
-		const FText Unit = FText::FromName(Row.TrainsUnitId);
+		const FText Unit = HouseLevel > 0 ? FText::Format(LOCTEXT("TrainLevel", "level {0} {1}"), FText::AsNumber(HouseLevel + 1), FText::FromName(Row.TrainsUnitId)) : FText::FromName(Row.TrainsUnitId);
 		if (Queue == 0)
 			return FText::Format(LOCTEXT("TrainIdle", "{0}: trains {1} ({2} and {3} mana each)"), Row.DisplayName, Unit,
 				FText::FromString(Row.TrainCost.ToString()), FText::AsNumber(FMath::RoundToInt(Row.TrainManaCost)));

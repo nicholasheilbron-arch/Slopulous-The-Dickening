@@ -112,7 +112,7 @@ int32 AShamanStatusArea::Pulse()
 	for (AShamanUnitBase* U : Units)
 	{
 		if (!U->Status || (bFollowersOnly && !U->TribeMember->IsFollower())) continue;
-		if (!U->Status->Apply(Status, StatusLinger, CasterTribe, Magnitude)) continue;
+		if (!(Status == ShamanStatusTags::Swarming() ? U->Frighten(StatusLinger, CasterTribe, Magnitude) : U->Status->Apply(Status, StatusLinger, CasterTribe, Magnitude))) continue;
 		if (bFleeFrom) U->SetFleeFrom(GetActorLocation(), Radius, this);
 		++Count;
 	}

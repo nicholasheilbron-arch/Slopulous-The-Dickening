@@ -11,6 +11,7 @@ void URagdollReactionComponent::ApplyHit(float Damage, FVector Direction)
 {
 	if (!Config || bRagdolling) return;
 	Damage *= HitScale;
+	if (Damage < SteadyBelow) return;
 	const EHitTier Tier = Config->GetTier(Damage);
 	if (Tier == EHitTier::None) return;
 	OnHitReaction.Broadcast(Tier, Damage);

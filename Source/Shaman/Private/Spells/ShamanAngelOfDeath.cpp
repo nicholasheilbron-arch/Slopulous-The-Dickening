@@ -120,7 +120,7 @@ void AShamanAngelOfDeath::Grab(AShamanUnitBase* Unit)
 {
 	bCarrying = true;
 	SetAlight(Unit);
-	// Held: it can't walk or fight, and forgets what it was doing.
+	// Held: it can't walk or fight, and forgets what it was doing. Not a scare: the fearless are held as well.
 	Unit->SetFleeFrom(GetActorLocation(), 100.f, this);
 	Unit->Status->Apply(ShamanStatusTags::Swarming(), 10.f, CasterTribe, 1.f);
 	Unit->GetCharacterMovement()->StopMovementImmediately();

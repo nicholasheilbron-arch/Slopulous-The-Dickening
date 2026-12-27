@@ -79,12 +79,14 @@ void AShamanUnitBase::LoadRow()
 	if (const FUnitRow* R = UTribeSubsystem::FindUnitRow(this, UnitId)) // test override, else DT_Units
 	{
 		Row = *R;
+		UnitLevel = Row.ApplyLevel(UnitLevel);
 		if (bIllusion) MakeRowIllusory();
 		return;
 	}
 	if (ShamanLog::FirstTime(TEXT("UnitRow:") + UnitId.ToString()))
 		UE_LOG(LogShaman, Warning, TEXT("Unit row '%s' not found; using defaults (logged once)."), *UnitId.ToString());
 	Row = FUnitRow();
+	UnitLevel = 0;
 	if (UnitId == Data->ShamanUnitId) { Row.Role = EUnitRole::Shaman; Row.bCountsAsFollower = false; }
 	else if (UnitId == Data->WildmanUnitId) { Row.Role = EUnitRole::Wildman; Row.bCountsAsFollower = false; Row.bCanFight = false; }
 	if (bIllusion) MakeRowIllusory();
@@ -119,6 +121,7 @@ void AShamanUnitBase::ApplyRowStats()
 {
 	GetCapsuleComponent()->SetCapsuleSize(Row.CapsuleRadius, Row.CapsuleHalfHeight);
 	GetMesh()->SetRelativeLocation(FVector(0.f, 0.f, -Row.CapsuleHalfHeight));
+	HitReaction->SteadyBelow = Row.SteadyBelow;
 	GetCharacterMovement()->MaxWalkSpeed = Row.WalkSpeed * (IsBloodlusted() ? UShamanGameData::Get(this)->SpellTuning.Bloodlust.MoveSpeed : 1.f);
 }
 
@@ -171,7 +174,7 @@ void AShamanUnitBase::HandleConverted(UTribeMemberComponent* From, UTribeMemberC
 	const UShamanGameData* Data = UShamanGameData::Get(this);
 	TribeId = TribeMember->TribeId;
 	// Convert recruits Wildmen as Braves; a preacher's convert (Permanent) keeps its unit type (a Warrior stays a Warrior).
-	if (Kind == EConversionKind::Recruit) UnitId = Data->BraveUnitId;
+	if (Kind == EConversionKind::Recruit) { UnitId = Data->BraveUnitId; UnitLevel = 0; }
 	StopPreaching();
 	ListeningTo = nullptr;
 	const float HealthFraction = Health->GetHealthFraction();
@@ -202,7 +205,42 @@ void AShamanUnitBase::ApplyVisuals()
 		PlaceholderBody->SetRelativeLocationAndRotation(FVector::ZeroVector, FRotator::ZeroRotator);
 	}
 	PlaceholderRestTransform = PlaceholderBody->GetRelativeTransform();
+	RefreshLevelMarks();
 	RefreshTint();
+}
+
+void AShamanUnitBase::RefreshLevelMarks()
+{
+	const bool bPlaceholder = !PlaceholderBody->bHiddenInGame;
+	auto Show = [this](UStaticMeshComponent*& Mark, bool bShow, const TCHAR* Shape, const FTransform& Where, const FLinearColor& Color)
+	{
+		if (bShow && !Mark)
+		{
+			Mark = NewObject<UStaticMeshComponent>(this);
+			Mark->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, Shape));
+			Mark->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Mark->SetCanEverAffectNavigation(false);
+			Mark->SetupAttachment(PlaceholderBody); // lies down and fades with the body
+			Mark->RegisterComponent();
+		}
+		if (!Mark) return;
+		Mark->SetHiddenInGame(!bShow);
+		if (!bShow) return;
+		Mark->SetRelativeTransform(Where);
+		Mark->SetVisibility(PlaceholderBody->IsVisible());
+		ShamanVisuals::SetTint(Mark, Color);
+	};
+	// In the body's own scale: 100 across and 100 high, whatever the unit's size.
+	const FLinearColor Metal = UnitLevel >= 2 ? FLinearColor(1.f, 0.72f, 0.12f) : FLinearColor(0.5f, 0.24f, 0.08f);
+	Show(LevelRing, bPlaceholder && UnitLevel > 0, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"),
+		FTransform(FRotator::ZeroRotator, FVector(0.f, 0.f, 28.f), FVector(1.18f, 1.18f, 0.07f)), Metal);
+	Show(LevelShield, bPlaceholder && Row.bShield, TEXT("/Engine/BasicShapes/Cube.Cube"),
+		FTransform(FRotator::ZeroRotator, FVector(60.f, 0.f, 2.f), FVector(0.12f, 0.95f, 0.42f)), FLinearColor(0.45f, 0.48f, 0.52f));
+}
+
+FText AShamanUnitBase::GetUnitName() const
+{
+	return UnitLevel > 0 ? FText::Format(LOCTEXT("UnitLevel", "{0} (level {1})"), Row.DisplayName, FText::AsNumber(UnitLevel + 1)) : Row.DisplayName;
 }
 
 void AShamanUnitBase::RefreshTint()
@@ -445,6 +483,7 @@ void AShamanUnitBase::ChangeTribe(int32 NewTribeId)
 		// Joining a tribe turns a Wildman into a Brave (prefer UTribeMemberComponent::ConvertToTribe, which also checks capacity).
 		TribeMember->UnitKind = EUnitKind::Follower;
 		UnitId = UShamanGameData::Get(this)->BraveUnitId;
+		UnitLevel = 0;
 		LoadRow();
 		ApplyRowStats();
 	}
@@ -721,6 +760,11 @@ bool AShamanUnitBase::IsInvisible() const { return Status && Status->Has(ShamanS
 bool AShamanUnitBase::IsShielded() const { return Status && Status->Has(ShamanStatusTags::Shielded()); }
 bool AShamanUnitBase::IsPanicking() const { return Status && Status->Has(ShamanStatusTags::Swarming()); }
 
+bool AShamanUnitBase::Frighten(float Seconds, int32 SourceTribe, float Magnitude)
+{
+	return Status && !Row.bFearless && Status->Apply(ShamanStatusTags::Swarming(), Seconds, SourceTribe, Magnitude);
+}
+
 bool AShamanUnitBase::IsHypnotized() const { return Status && Status->Has(ShamanStatusTags::Hypnotized()); }
 
 int32 AShamanUnitBase::GetHypnotizedFrom() const
@@ -762,7 +806,7 @@ bool AShamanUnitBase::IsHiddenFromTribe(int32 ViewerTribe) const
 
 float AShamanUnitBase::GetIncomingDamageMultiplier() const
 {
-	return (IsShielded() ? FStatusRules::ShieldedDamage(1.f, Status->GetMagnitude(ShamanStatusTags::Shielded(), 1.f)) : 1.f)
+	return FMath::Max(0.f, Row.DamageTaken) * (IsShielded() ? FStatusRules::ShieldedDamage(1.f, Status->GetMagnitude(ShamanStatusTags::Shielded(), 1.f)) : 1.f)
 		* (IsBloodlusted() ? UShamanGameData::Get(this)->SpellTuning.Bloodlust.DamageTaken : 1.f);
 }
 
@@ -847,23 +891,26 @@ void AShamanUnitBase::RefreshStatusLook()
 	const bool bShown = !IsHiddenFromTribe(ShamanTribe::Player); // the player's eyes
 	PlaceholderBody->SetVisibility(bShown);
 	GetMesh()->SetVisibility(bShown);
+	if (LevelRing) LevelRing->SetVisibility(bShown);
+	if (LevelShield) LevelShield->SetVisibility(bShown);
 	RefreshTint();
 }
 
 // ---------------------------------------------------------------------------------------------------------
 // Training (3.3)
 
-void AShamanUnitBase::ChangeUnitType(FName NewUnitId)
+void AShamanUnitBase::ChangeUnitType(FName NewUnitId, int32 NewLevel)
 {
-	if (NewUnitId.IsNone() || NewUnitId == UnitId) return;
+	if (NewUnitId.IsNone() || (NewUnitId == UnitId && NewLevel == UnitLevel)) return;
 	const FName OldId = UnitId;
 	UnitId = NewUnitId;
+	UnitLevel = NewLevel;
 	StopPreaching();
 	LoadRow();
 	ApplyRowStats();
 	Health->InitHealth(Row.MaxHealth); // fresh out of training: full health
 	ApplyVisuals();
-	UE_LOG(LogShaman, Log, TEXT("%s is now a %s (was %s)."), *GetName(), *UnitId.ToString(), *OldId.ToString());
+	UE_LOG(LogShaman, Log, TEXT("%s is now a level %d %s (was %s)."), *GetName(), UnitLevel + 1, *UnitId.ToString(), *OldId.ToString());
 }
 
 void AShamanUnitBase::SetInsideBuilding(ABuildingActor* Building)
@@ -1073,14 +1120,14 @@ FText AShamanUnitBase::GetInteractionText(const AActor* Interactor) const
 {
 	const ETribeRelation Rel = FShamanTargetRules::GetActorRelation(Interactor, this);
 	if (Rel == ETribeRelation::Wild)
-		return FText::Format(LOCTEXT("Wild", "{0}: unaligned. The Convert spell can recruit them."), Row.DisplayName);
+		return FText::Format(LOCTEXT("Wild", "{0}: unaligned. The Convert spell can recruit them."), GetUnitName());
 	if (Rel == ETribeRelation::Hostile)
-		return FText::Format(LOCTEXT("Hostile", "Enemy {0} ({1} HP)"), Row.DisplayName, FText::AsNumber(FMath::CeilToInt(Health->Health)));
+		return FText::Format(LOCTEXT("Hostile", "Enemy {0} ({1} HP)"), GetUnitName(), FText::AsNumber(FMath::CeilToInt(Health->Health)));
 	if (Rel == ETribeRelation::Friendly && !IsShaman())
 		return Order == EFollowerOrder::FollowShaman
-			? FText::Format(LOCTEXT("Hold", "[E] {0}: following you. Order to hold here."), Row.DisplayName)
-			: FText::Format(LOCTEXT("Follow", "[E] {0}: holding. Order to follow you."), Row.DisplayName);
-	return Row.DisplayName;
+			? FText::Format(LOCTEXT("Hold", "[E] {0}: following you. Order to hold here."), GetUnitName())
+			: FText::Format(LOCTEXT("Follow", "[E] {0}: holding. Order to follow you."), GetUnitName());
+	return GetUnitName();
 }
 
 void AShamanUnitBase::Interact(AActor* Interactor)
@@ -1151,6 +1198,18 @@ void AShamanUnitBase::SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx)
 	if (Ar.IsLoading()) bLoadedDead = bDead;
 	if (Ctx.Version >= 11) { Ar << bOnTower; Ctx.SerializeActorRef(Ar, Tower); }
 	else bOnTower = false;
+	if (Ctx.Version >= 21)
+	{
+		int32 Level = UnitLevel;
+		Ar << Level;
+		if (Ar.IsLoading() && Level != UnitLevel) // it came back as a first-level unit; its health has its own record
+		{
+			UnitLevel = Level;
+			LoadRow();
+			ApplyRowStats();
+			ApplyVisuals();
+		}
+	}
 }
 
 void AShamanUnitBase::PostLoadSaveState(const FShamanSaveContext& Ctx)

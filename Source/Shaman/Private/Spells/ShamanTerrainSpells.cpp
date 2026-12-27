@@ -192,7 +192,7 @@ void AShamanFissure::Burn(float Dt)
 			if (!IsQuenched(Nearest))
 			{
 				U->SetFleeFrom(Nearest, T.TrenchHalfWidth);
-				U->Status->Apply(ShamanStatusTags::Swarming(), T.PanicSeconds, CasterTribe, 1.f);
+				U->Frighten(T.PanicSeconds, CasterTribe);
 			}
 		}
 		if (IsDeadlyAt(U->GetActorLocation())) { SetAlight(U); HurtUnit(U, T.LavaDamagePerSecond * Dt, -1.f, GetActorLocation()); }

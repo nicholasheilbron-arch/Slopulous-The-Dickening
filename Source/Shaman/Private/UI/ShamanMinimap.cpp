@@ -2,6 +2,7 @@
 #include "UI/ShamanMinimap.h"
 #include "Buildings/BuildingActor.h"
 #include "MonumentActor.h"
+#include "Vehicles/ShamanVehicle.h"
 #include "CanvasItem.h"
 #include "Characters/ShamanCharacter.h"
 #include "Characters/ShamanUnitBase.h"
@@ -191,6 +192,12 @@ void AShamanHUD::DrawMap(const AShamanCharacter* S, const AShamanPlayerControlle
 		{
 			DrawDisc(At, 3.8f * UI, FLinearColor(0.f, 0.f, 0.f, 0.8f));
 			DrawDisc(At, 2.8f * UI, FLinearColor(0.62f, 0.2f, 1.f));
+		}
+	for (TActorIterator<AShamanVehicle> It(GetWorld()); It; ++It) // a hull seen from the side
+		if (IsValid(*It) && It->IsAlive() && SpotOf(*It, At))
+		{
+			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.85f), At.X - 5.f * UI, At.Y - 2.4f * UI, 10.f * UI, 4.8f * UI);
+			DrawRect(It->GetAboard().Num() > 0 ? ShamanVisuals::GetTeamColor(this, It->GetTribeId(), Mine) : FLinearColor(0.75f, 0.72f, 0.65f), At.X - 4.f * UI, At.Y - 1.4f * UI, 8.f * UI, 2.8f * UI);
 		}
 	const AShamanUnitBase* Shamans[8] = {};
 	int32 NumShamans = 0;

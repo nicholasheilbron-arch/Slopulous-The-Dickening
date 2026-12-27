@@ -87,6 +87,11 @@ struct SHAMAN_API FBuildingRow : public FTableRowBase
 	/** Taken from the stockpile when a trainee goes in (it waits outside while the stockpile is short). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FResourceCost TrainCost;
 
+	/** Builds vehicles of this FVehicleRow, of its own level, when its tribe orders one. Finished ones are put on the water. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) FName BuildsVehicleId;
+	/** Water for such a vehicle has to lie this near, or it can't be built there. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float ShoreReach = 0.f;
+
 	/** FootprintRadius, else half the larger mesh side (engine shapes are 100 uu at scale 1). */
 	float GetFootprintRadius() const { return FootprintRadius > 0.f ? FootprintRadius : FMath::Max(MeshScale.X, MeshScale.Y) * 50.f; }
 };

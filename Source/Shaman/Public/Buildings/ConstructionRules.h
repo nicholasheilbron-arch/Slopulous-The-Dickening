@@ -33,6 +33,7 @@ enum class EPlacementResult : uint8
 	SacredGround,     // a circle stood here: only prayer raises something on it
 	SpoiledGround,    // a swamp, or a volcano's barren rock
 	Monument,         // too near to a Stone Head or the like
+	NoShore,          // builds boats: no water for them near enough
 	Num
 };
 

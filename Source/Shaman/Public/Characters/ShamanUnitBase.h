@@ -94,6 +94,19 @@ public:
 	/** Climbs down beside it. Does nothing when not up a tower. */
 	void LeaveTower();
 	ABuildingActor* GetTower() const;
+	// ---- Boats ----
+	/** BoardVehicle: go to it, get on and stay aboard until given another order; then it gets off at the next shore. */
+	void SetVehicleOrder(class AShamanVehicle* InVehicle);
+	/** Stands on its deck: can cast, throw, preach and fight those it can reach there, but not walk. */
+	bool EnterVehicle(class AShamanVehicle* InVehicle);
+	/** Off it: onto Ashore, or over the side where it lies. */
+	void LeaveVehicle(const FVector* Ashore);
+	class AShamanVehicle* GetVehicle() const;
+	/** The vehicle moved: this unit stands at Stand now. */
+	void RideAt(const FVector& Stand);
+	/** On a deck this unit can't reach by hand: only what is thrown gets there. */
+	bool IsOutOfReachAboard(const AActor* Other) const;
+
 	/** Close enough to InTower to climb it. */
 	bool IsAtTower(const ABuildingActor* InTower) const;
 	/** How far this unit throws now: farther from up a tower. */
@@ -255,6 +268,8 @@ protected:
 
 	/** Keeps the unit on the roof, and notices when it no longer is there. */
 	void UpdateTower();
+	bool bAboard = false;
+	TWeakObjectPtr<AActor> Vehicle; // likewise
 	bool bOnTower = false;
 	TWeakObjectPtr<AActor> Tower; // an AActor pointer: the save system's reference type
 	FUnitRow Row;

@@ -90,6 +90,8 @@ struct FPlanetGridPathfinder::FNavGrid
 	uint32 Revision = 0;
 	int32 Side = 0;
 	float Radius = 0.f, Sea = 0.f, MaxRise = 1.f;
+	float WaterDepth = 0.f;                   // above 0: the way of boats, over water at least this deep
+	TMap<int32, bool> OpenSea;                // by label: more than a pond
 	TArray<FVector3f> Dirs;
 	TArray<uint8> Walk;                       // this point, by itself
 	TArray<uint8> Cliff;                      // the cell from this point to the next in I and J has a face nobody can climb
@@ -153,6 +155,7 @@ struct FPlanetGridPathfinder::FNavGrid
 	bool ComputeWalk(int32 Node) const
 	{
 		const float H = Height(Node);
+		if (WaterDepth > 0.f) return H < -WaterDepth;
 		if (H < 0.f) return false;
 		const int32 J = Node % Side, I = (Node / Side) % Side;
 		const int32 I0 = I > 0 ? Node - Side : Node, I1 = I < Side - 1 ? Node + Side : Node;
@@ -164,6 +167,7 @@ struct FPlanetGridPathfinder::FNavGrid
 	/** Walk looks at the slope over two cells, which hides a step one cell wide (two building sites at different heights). */
 	bool ComputeCliff(int32 Node) const
 	{
+		if (WaterDepth > 0.f) return false;
 		const int32 J = Node % Side, I = (Node / Side) % Side;
 		if (I >= Side - 1 || J >= Side - 1) return false;
 		const int32 A = Node, B = Node + Side, C = Node + 1, D = B + 1;
@@ -200,6 +204,7 @@ struct FPlanetGridPathfinder::FNavGrid
 					const int32 Next = Node + A * Side + B;
 					const int32 C = CanonOf(Next);
 					if (!CanWalk(C)) continue;
+					if (WaterDepth > 0.f) { Fn(C, Dist(Node, Next)); continue; }
 					const float D = Dist(Node, Next), Rise = FMath::Abs(Field->GetGridHeight(Next) - Field->GetGridHeight(Node));
 					if (Rise <= MaxRise * D) Fn(C, FMath::Sqrt(D * D + Rise * Rise) * (bCliff || bOther ? ShamanSurfaceNavPrivate::LedgeCost : 1.f));
 				}
@@ -356,6 +361,7 @@ struct FPlanetGridPathfinder::FNavGrid
 		if (Revision == NowRevision) return;
 		Revision = NowRevision;
 		Recent.Reset();
+		OpenSea.Reset();
 		TArray<int32> Changed;
 		const TArray<FPlanetHeightField::FPatch>& Patches = Field->GetPatches();
 		for (int32 K = 0; K < Patches.Num(); ++K)
@@ -545,7 +551,7 @@ bool FShamanSurfaceNavigation::IsGroundClear(const UShamanTerrainSubsystem& Terr
 	return ShamanSurfaceNavPrivate::IsLineClear(Terrain, nullptr, A, B, 50.f);
 }
 
-FPlanetGridPathfinder::FPlanetGridPathfinder() {}
+FPlanetGridPathfinder::FPlanetGridPathfinder(float InWaterDepth) : WaterDepth(InWaterDepth) {}
 FPlanetGridPathfinder::~FPlanetGridPathfinder() {}
 
 FPlanetGridPathfinder::FNavGrid* FPlanetGridPathfinder::GetGrid(const UShamanTerrainSubsystem& Terrain) const
@@ -560,6 +566,7 @@ FPlanetGridPathfinder::FNavGrid* FPlanetGridPathfinder::GetGrid(const UShamanTer
 	if (!Known)
 	{
 		TUniquePtr<FNavGrid> New = MakeUnique<FNavGrid>();
+		New->WaterDepth = WaterDepth;
 		New->Build(Terrain, *Field);
 		New->FieldId = Field->GetId();
 		Known = &Grids[Grids.Add(MoveTemp(New))];
@@ -733,4 +740,130 @@ FShamanSurfacePath FPlanetGridPathfinder::FindPath(const UShamanTerrainSubsystem
 		Grid->Recent.Add(MoveTemp(R));
 	}
 	return Path;
+}
+
+// ---- Over water -----------------------------------------------------------------------------------------------------------
+
+namespace ShamanSurfaceNavPrivate
+{
+	/** Smaller waters are ponds: no place for boats. */
+	constexpr int32 OpenSeaPoints = 150;
+
+	/** Deep enough all the way, with room for a hull on both sides. */
+	bool IsWaterLineClear(const UShamanTerrainSubsystem& Terrain, const FVector& A, const FVector& B, float Depth)
+	{
+		const FPlanetFrame F = Terrain.GetPlanetFrame();
+		const FVector DA = F.GetDirection(A), DB = F.GetDirection(B);
+		const double Angle = FMath::Acos(FMath::Clamp(FVector::DotProduct(DA, DB), -1.0, 1.0));
+		const FVector Tangent = (DB - DA * FVector::DotProduct(DA, DB)).GetSafeNormal(), Side = FVector::CrossProduct(DA, Tangent);
+		const float Sea = Terrain.GetPlanetSettings().SeaLevelOffset;
+		const int32 Steps = FMath::Max(1, FMath::CeilToInt32(Angle * F.Radius / 80.0));
+		for (int32 i = 1; i <= Steps; ++i)
+		{
+			const FVector D = DA * FMath::Cos(Angle * i / Steps) + Tangent * FMath::Sin(Angle * i / Steps);
+			for (const double S : { 0.0, 110.0, -110.0 })
+				if (Terrain.GetTerrainHeight(F.GetPointAt(D + Side * (S / F.Radius), Sea)) - Sea > (S == 0.0 ? -Depth * 0.8f : -Depth * 0.4f)) return false;
+		}
+		return true;
+	}
+}
+
+bool FPlanetGridPathfinder::FindWater(const UShamanTerrainSubsystem& Terrain, const FVector& Near, float Within, FVector& Out, const FVector* SameSeaAs, TFunctionRef<bool(const FVector&)> Accept) const
+{
+	FNavGrid* Grid = WaterDepth > 0.f ? GetGrid(Terrain) : nullptr;
+	if (!Grid) return false;
+	const FPlanetFrame Frame = Terrain.GetPlanetFrame();
+	int32 Sea = INDEX_NONE;
+	if (SameSeaAs)
+	{
+		const int32 From = Grid->FindNearest(Frame.GetDirection(*SameSeaAs), 400, [&](int32 N) { return Grid->Label[N] >= 0; });
+		if (From == INDEX_NONE) return false;
+		Sea = Grid->Label[From];
+	}
+	const FVector Dir = Frame.GetDirection(Near);
+	// Which waters are open: found out once, before the search below uses the same scratch.
+	auto IsOpen = [&](int32 Label)
+	{
+		if (const bool* Known = Grid->OpenSea.Find(Label)) return *Known;
+		int32 Points = 0;
+		for (const int32 L : Grid->Label) if (L == Label && ++Points >= ShamanSurfaceNavPrivate::OpenSeaPoints) break;
+		return Grid->OpenSea.Add(Label, Points >= ShamanSurfaceNavPrivate::OpenSeaPoints);
+	};
+	const int32 Visit = FMath::Clamp(FMath::CeilToInt(8.f * FMath::Square((Within + 100.f) / 200.f)) + 30, 60, 60000);
+	const int32 Found = Grid->FindNearest(Dir, Visit, [&](int32 N)
+	{
+		if (Grid->Label[N] < 0 || (Sea != INDEX_NONE ? Grid->Label[N] != Sea : !IsOpen(Grid->Label[N]))) return false;
+		return FVector::Dist(Dir, FVector(Grid->Dirs[N])) * Frame.Radius <= Within && Accept(Frame.GetPointAt(FVector(Grid->Dirs[N]), Grid->Sea));
+	});
+	if (Found == INDEX_NONE) return false;
+	Out = Frame.GetPointAt(FVector(Grid->Dirs[Found]), Grid->Sea);
+	return true;
+}
+
+FShamanSurfacePath FPlanetGridPathfinder::FindWaterPath(const UShamanTerrainSubsystem& Terrain, const FVector& Start, const FVector& Goal) const
+{
+	using namespace ShamanSurfaceNavPrivate;
+	FShamanSurfacePath Path;
+	FNavGrid* Grid = WaterDepth > 0.f ? GetGrid(Terrain) : nullptr;
+	if (!Grid) return Path;
+	const FPlanetFrame Frame = Terrain.GetPlanetFrame();
+	const FVector StartDir = Frame.GetDirection(Start), GoalDir = Frame.GetDirection(Goal);
+	const FVector StartAt = Frame.GetPointAt(StartDir, Grid->Sea), GoalAt = Frame.GetPointAt(GoalDir, Grid->Sea);
+	if (IsWaterLineClear(Terrain, StartAt, GoalAt, WaterDepth)) { Path.bValid = true; Path.Points.Add(GoalAt); return Path; }
+	const int32 First = Grid->FindNearest(StartDir, 400, [&](int32 N) { return Grid->Label[N] >= 0; });
+	if (First == INDEX_NONE) return Path;
+	const int32 Last = Grid->FindNearest(GoalDir, 60000, [&](int32 N) { return Grid->Label[N] == Grid->Label[First]; });
+	if (Last == INDEX_NONE) return Path;
+	struct FOpen { float Estimate; int32 Node; };
+	auto Sooner = [](const FOpen& A, const FOpen& B) { return A.Estimate < B.Estimate; };
+	const uint32 Id = ++Grid->Search;
+	TArray<FOpen> Open;
+	Grid->Stamp[First] = Id;
+	Grid->Cost[First] = 0.f;
+	Grid->From[First] = INDEX_NONE;
+	Open.HeapPush({ Grid->Dist(First, Last), First }, Sooner);
+	bool bFound = false;
+	while (Open.Num() > 0)
+	{
+		FOpen Top;
+		Open.HeapPop(Top, Sooner, EAllowShrinking::No);
+		if (Top.Node == Last) { bFound = true; break; }
+		const float Here = Grid->Cost[Top.Node];
+		if (Top.Estimate > Here + Grid->Dist(Top.Node, Last) + 1.f) continue;
+		Grid->ForEachNeighbour(Top.Node, [&](int32 C, float Length)
+		{
+			const float New = Here + Length * (Grid->Height(C) > -2.5f * WaterDepth ? 1.6f : 1.f); // rather not along the shore
+			if (Grid->Stamp[C] == Id && Grid->Cost[C] <= New) return;
+			Grid->Stamp[C] = Id;
+			Grid->Cost[C] = New;
+			Grid->From[C] = Top.Node;
+			Open.HeapPush({ New + Grid->Dist(C, Last), C }, Sooner);
+		});
+	}
+	if (!bFound) return Path;
+	TArray<FVector> Raw;
+	for (int32 N = Last; N != INDEX_NONE; N = Grid->From[N]) Raw.Add(Frame.GetPointAt(FVector(Grid->Dirs[N]), Grid->Sea));
+	Algo::Reverse(Raw);
+	Raw.Insert(StartAt, 0);
+	Path.bPartial = !IsWaterLineClear(Terrain, Raw.Last(), GoalAt, WaterDepth);
+	if (!Path.bPartial) Raw.Add(GoalAt);
+	for (int32 i = 0; i < Raw.Num() - 1;)
+	{
+		int32 Next = i + 1, Jump = 1;
+		while (Next + Jump < Raw.Num() && IsWaterLineClear(Terrain, Raw[i], Raw[Next + Jump], WaterDepth)) { Next += Jump; Jump *= 2; }
+		for (Jump /= 2; Jump >= 1; Jump /= 2)
+			if (Next + Jump < Raw.Num() && IsWaterLineClear(Terrain, Raw[i], Raw[Next + Jump], WaterDepth)) Next += Jump;
+		Path.Points.Add(Raw[Next]);
+		i = Next;
+	}
+	Path.bValid = true;
+	return Path;
+}
+
+const FPlanetGridPathfinder& FShamanSurfaceNavigation::Water(float Depth)
+{
+	static TMap<int32, TSharedPtr<FPlanetGridPathfinder>> ByDepth; // one grid for each draught in use
+	TSharedPtr<FPlanetGridPathfinder>& P = ByDepth.FindOrAdd(FMath::Max(1, FMath::RoundToInt32(Depth)));
+	if (!P) P = MakeShared<FPlanetGridPathfinder>((float)FMath::Max(1, FMath::RoundToInt32(Depth)));
+	return *P;
 }

@@ -170,6 +170,14 @@ public:
 	UFUNCTION(BlueprintCallable) bool OrderUpgrade();
 	/** What lies at the door goes back to the tribe. */
 	UFUNCTION(BlueprintCallable) bool CancelUpgrade();
+	// A building with Row.BuildsVehicleId: the order for one goes the way of an upgrade (bundles at the door, then work), and at the
+	// end the vehicle lies on the water. One job at a time.
+	bool BuildsVehicles() const { return IsComplete() && !Row.BuildsVehicleId.IsNone(); }
+	bool CanOrderVehicle() const;
+	bool OrderVehicle();
+	bool IsVehicleOrdered() const { return bVehicleOrdered && IsUpgradeOrdered(); }
+	/** What the next one takes, at the level it has now. Null if it builds none. */
+	const struct FVehicleLevel* GetVehicleLevel() const;
 	/** Mana an ordered upgrade still lacks; it draws some only once every bundle is there. */
 	float GetUpgradeManaNeed() const;
 
@@ -320,6 +328,10 @@ protected:
 	void RefreshSkirt();
 	UPROPERTY(Transient) UStaticMeshComponent* Skirt = nullptr;
 	bool bUpgradeOrdered = false;
+	bool bVehicleOrdered = false;
+	bool bNoWaterLogged = false;
+	FBuildingUpgrade VehicleJob; // that order, as GetActiveUpgrade tells it
+	void SetVehicleJob();
 	float UpgradeManaPaid = 0.f;
 	/** Mesh scale at its current level: it grows taller, its footprint stays. */
 	FVector GetSizedScale() const;

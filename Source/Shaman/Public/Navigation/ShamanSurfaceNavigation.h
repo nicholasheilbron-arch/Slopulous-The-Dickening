@@ -50,7 +50,8 @@ public:
 class SHAMAN_API FPlanetGridPathfinder : public IShamanSurfacePathfinder
 {
 public:
-	FPlanetGridPathfinder();
+	/** Above 0: the grid is that of boats, over water at least this deep; use FindWater and FindWaterPath then. */
+	explicit FPlanetGridPathfinder(float InWaterDepth = 0.f);
 	virtual ~FPlanetGridPathfinder();
 	// Exporting the class makes the compiler write a copy, which the grids below do not allow.
 	FPlanetGridPathfinder(const FPlanetGridPathfinder&) = delete;
@@ -61,7 +62,12 @@ public:
 	virtual FName GetPathfinderName() const override { return TEXT("PlanetGrid"); }
 	virtual bool IsReachable(const UShamanTerrainSubsystem& Terrain, const FVector& Start, const FVector& Goal, float Within) const override;
 	virtual FShamanSurfacePath FindPath(const UShamanTerrainSubsystem& Terrain, const FVector& Start, const FVector& Goal) const override;
+	/** The nearest open water to Near that Accept takes, at sea level. SameSeaAs: only water connected to there. */
+	bool FindWater(const UShamanTerrainSubsystem& Terrain, const FVector& Near, float Within, FVector& Out, const FVector* SameSeaAs, TFunctionRef<bool(const FVector&)> Accept) const;
+	/** A way over the water, at sea level. Partial: the goal itself is too shallow or on land. */
+	FShamanSurfacePath FindWaterPath(const UShamanTerrainSubsystem& Terrain, const FVector& Start, const FVector& Goal) const;
 private:
+	float WaterDepth = 0.f;
 	struct FNavGrid;
 	FNavGrid* GetGrid(const UShamanTerrainSubsystem& Terrain) const;
 	mutable TArray<TUniquePtr<FNavGrid>> Grids; // one per world
@@ -73,5 +79,7 @@ struct SHAMAN_API FShamanSurfaceNavigation
 	static const IShamanSurfacePathfinder& Get();
 	/** The ground from A straight to B can be walked, well clear of steep edges and water. Buildings and trees are not looked at. */
 	static bool IsGroundClear(const UShamanTerrainSubsystem& Terrain, const FVector& A, const FVector& B);
+	/** The ways of boats that need water Depth deep. */
+	static const FPlanetGridPathfinder& Water(float Depth);
 	static void Set(TSharedPtr<IShamanSurfacePathfinder> Pathfinder);
 };

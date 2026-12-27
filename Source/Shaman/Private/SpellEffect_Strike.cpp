@@ -2,6 +2,7 @@
 #include "Spells/StrikeRules.h"
 #include "Spells/ShamanStrikeBolt.h"
 #include "Buildings/BuildingActor.h"
+#include "Vehicles/ShamanVehicle.h"
 #include "Characters/ShamanUnitBase.h"
 #include "Characters/HealthComponent.h"
 #include "Core/ShamanDebug.h"
@@ -84,6 +85,14 @@ FSpellEffectResult USpellEffect_Strike::Execute(const FSpellEffectContext& Ctx)
 		++Result.Candidates;
 		++Result.Affected;
 	}
+
+	AShamanVehicle::HurtNear(World, Where, Ctx.Radius, Ctx.Caster, [&](const AShamanVehicle& V, float Distance)
+	{
+		if (!FShamanTargetRules::CanAffect(Ctx.Caster, &V, Ctx.TargetFilter, Ctx.bFriendlyFire)) return 0.f;
+		++Result.Candidates;
+		++Result.Affected;
+		return (Distance <= DirectHitTolerance ? Ctx.Damage : FStrikeRules::AreaDamage(Ctx.Damage, Distance, Ctx.Radius, AreaDamageFraction)) * Ctx.BuildingDamageMultiplier;
+	});
 
 	if (ShamanDebug::IsEnabled()) DrawDebugSphere(World, Where, Ctx.Radius, 16, FColor::Cyan, false, 1.5f);
 	UE_LOG(LogShaman, Log, TEXT("%s struck (%.0f, %.0f): direct hit %s, %d units and buildings hit."), *EffectId.ToString(), Where.X, Where.Y,

@@ -1,4 +1,5 @@
 #include "Buildings/BuildingActor.h"
+#include "Vehicles/ShamanVehicle.h"
 #include "Buildings/ShamanConstructionSubsystem.h"
 #include "Buildings/ShamanTrainingSubsystem.h"
 #include "Game/ShamanGameData.h"
@@ -310,7 +311,7 @@ float ABuildingActor::AddWork(float Amount)
 		const float Done = Renovation.WorkDone;
 		const int32 Level = HouseLevel;
 		AddRenovationWork(Amount);
-		return HouseLevel > Level ? Amount : Renovation.WorkDone - Done;
+		return HouseLevel > Level || !bUpgradeOrdered ? Amount : Renovation.WorkDone - Done; // finished: all of it counted
 	}
 	if (!IsUnderConstruction() || Amount <= 0.f || !IsGroundReady()) return 0.f;
 	const float Cap = FConstructionRules::WorkCap(Row.Cost, Construction.Delivered, Row.BuildWork);
@@ -765,6 +766,7 @@ const FBuildingUpgrade* ABuildingActor::GetNextUpgrade() const
 
 const FBuildingUpgrade* ABuildingActor::GetActiveUpgrade() const
 {
+	if (bVehicleOrdered) return BuildsVehicles() ? &VehicleJob : nullptr;
 	const FBuildingUpgrade* Next = GetNextUpgrade();
 	return Next && (bUpgradeOrdered || (!Next->bOrdered && IsHouse())) ? Next : nullptr;
 }
@@ -787,10 +789,39 @@ bool ABuildingActor::OrderUpgrade()
 	return true;
 }
 
+const FVehicleLevel* ABuildingActor::GetVehicleLevel() const
+{
+	const FVehicleRow* Vehicle = BuildsVehicles() ? AShamanVehicle::FindRow(this, Row.BuildsVehicleId) : nullptr;
+	return Vehicle && Vehicle->Levels.Num() > 0 ? &Vehicle->Levels[FMath::Clamp(HouseLevel, 0, Vehicle->Levels.Num() - 1)] : nullptr;
+}
+
+bool ABuildingActor::CanOrderVehicle() const { return GetVehicleLevel() && !bUpgradeOrdered && IsAlive() && !IsPendingKillPending(); }
+
+void ABuildingActor::SetVehicleJob()
+{
+	VehicleJob = FBuildingUpgrade();
+	VehicleJob.bOrdered = true;
+	if (const FVehicleLevel* Vehicle = GetVehicleLevel()) { VehicleJob.Cost = Vehicle->Cost; VehicleJob.Work = Vehicle->Work; }
+}
+
+bool ABuildingActor::OrderVehicle()
+{
+	if (!CanOrderVehicle()) return false;
+	SetVehicleJob();
+	bUpgradeOrdered = bVehicleOrdered = true;
+	bNoWaterLogged = false;
+	Renovation = FConstructionState();
+	UpgradeManaPaid = 0.f;
+	LeftTheJob.Reset();
+	StartCallingBraves();
+	UE_LOG(LogShaman, Log, TEXT("[Boat] %s: a level %d %s ordered (%s)."), *GetName(), HouseLevel + 1, *Row.BuildsVehicleId.ToString(), *VehicleJob.Cost.ToString());
+	return true;
+}
+
 bool ABuildingActor::CancelUpgrade()
 {
 	if (!IsUpgradeOrdered()) return false;
-	bUpgradeOrdered = false;
+	bUpgradeOrdered = bVehicleOrdered = false;
 	Renovation = FConstructionState();
 	UpgradeManaPaid = 0.f;
 	LeftTheJob.Reset();
@@ -810,7 +841,29 @@ void ABuildingActor::TryFinishUpgrade()
 	const FBuildingUpgrade* Next = GetActiveUpgrade();
 	if (!Next || !IsReadyToRenovate() || Renovation.WorkDone < Next->Work || GetUpgradeManaNeed() > 0.f) return;
 	UShamanPileSubsystem* Piles = UShamanPileSubsystem::Get(this);
+	FVector Water = FVector::ZeroVector;
+	if (bVehicleOrdered)
+	{
+		const FVehicleRow* Vehicle = AShamanVehicle::FindRow(this, Row.BuildsVehicleId);
+		if (!Vehicle || !AShamanVehicle::FindLaunchSpot(this, *Vehicle, GetActorLocation(), Row.ShoreReach + 800.f, Water))
+		{
+			// Land where the water was, or too many boats there: it waits, all but finished.
+			if (!bNoWaterLogged) UE_LOG(LogShaman, Log, TEXT("[Boat] %s: no free water to launch it on."), *GetName());
+			bNoWaterLogged = true;
+			return;
+		}
+	}
 	if (!Piles || !Piles->TakeDoorstep(this, Next->Cost)) return;
+	if (bVehicleOrdered)
+	{
+		Renovation = FConstructionState();
+		bUpgradeOrdered = bVehicleOrdered = false;
+		LeftTheJob.Reset();
+		GetWorldTimerManager().ClearTimer(SiteTimer);
+		AShamanVehicle::Launch(GetWorld(), Row.BuildsVehicleId, TribeId, HouseLevel, Water, FShamanSpace::HorizontalDirection(this, GetActorLocation(), Water));
+		UE_LOG(LogShaman, Log, TEXT("[Boat] %s: finished and on the water."), *GetName());
+		return;
+	}
 	const float HealthBefore = GetMaxHealth();
 	++HouseLevel;
 	Health += GetMaxHealth() - HealthBefore; // what it had lost it still lacks
@@ -1185,6 +1238,8 @@ void ABuildingActor::SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx)
 		Ar << Renovation.Delivered.Wood << Renovation.Delivered.Food << Renovation.Delivered.Stone << Renovation.Delivered.Ore << Renovation.WorkDone;
 		if (Ctx.Version >= 13) Ar << Renovation.Delivered.Obsidian;
 		if (Ctx.Version >= 20) Ar << Renovation.Delivered.Incense << bUpgradeOrdered << UpgradeManaPaid;
+		if (Ctx.Version >= 23) Ar << bVehicleOrdered;
+		else if (Ar.IsLoading()) bVehicleOrdered = false;
 		// Residents are outside after a load (their tasks are not saved); UShamanPopulationSubsystem sends them back in.
 		TArray<UTribeMemberComponent*> Live = GetResidents();
 		int32 Num = Live.Num();
@@ -1207,6 +1262,7 @@ void ABuildingActor::SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx)
 		Construction.InFlight = FResourceCost(); // builders' tasks are not saved
 		LevelPending = 0.f;
 		HouseLevel = FMath::Clamp(HouseLevel, 0, Row.Upgrades.Num());
+		if (bVehicleOrdered) SetVehicleJob();
 		// Before version 20 every size came by itself: a house somebody lives in goes on as it did.
 		if (Ctx.Version < 20) bUpgradeOrdered = IsHouse() && LoadedResidents.Num() > 0 && GetNextUpgrade() && GetNextUpgrade()->bOrdered;
 		if (!NeedsBuilders()) GetWorldTimerManager().ClearTimer(SiteTimer);
@@ -1254,6 +1310,9 @@ FText ABuildingActor::GetInteractionText(const AActor* Interactor) const
 		return FText::Format(LOCTEXT("Circle", "{0}: rebirth in {1}s with {2} followers"), Row.DisplayName,
 			FText::AsNumber(FMath::RoundToInt(T)), FText::AsNumber(Tribes->GetFollowerCount(TribeId)));
 	}
+	if (IsVehicleOrdered())
+		return FText::Format(LOCTEXT("VehicleJob", "{0}: building a {1}, {2} of {3} at the door"), Row.DisplayName, FText::FromName(Row.BuildsVehicleId),
+			FText::FromString(GetRenovationState().Delivered.IsFree() ? TEXT("0") : GetRenovationState().Delivered.ToString()), FText::FromString(VehicleJob.Cost.ToString()));
 	if (IsUpgradeOrdered())
 		return FText::Format(LOCTEXT("Upgrading", "{0}: becoming level {1}, {2} of {3} at the door"), Row.DisplayName, FText::AsNumber(HouseLevel + 2),
 			FText::FromString(GetRenovationState().Delivered.IsFree() ? TEXT("0") : GetRenovationState().Delivered.ToString()), FText::FromString(GetActiveUpgrade()->Cost.ToString()));

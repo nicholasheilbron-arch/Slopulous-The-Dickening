@@ -45,6 +45,8 @@ Pointing at a monument shows how much lies there. Anyone may gather at any monum
 - Tests: `Shaman.Planet.Incense.*`.
 
 ## Next: E, balloons and boats
+Boats are done: `SHAMAN_Boats.md`.
+
 The PM's prices (Dec 27):
 
 | | Costs | |

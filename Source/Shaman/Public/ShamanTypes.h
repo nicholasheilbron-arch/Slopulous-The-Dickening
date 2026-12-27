@@ -65,5 +65,6 @@ enum class EFollowerOrder : uint8
 	GuardSpot,   // circle a spot on the ground (Ctrl+Alt double right-click; also a guarded flag that was removed)
 	Patrol,      // walk a loop of points (Ctrl+RMB flags, Ctrl+Alt+RMB ground points)
 	AttackTarget, // go to an enemy building (or Shaman) and destroy it, fighting whoever comes close (RMB on it, raids)
-	ManTower     // climb one of the tribe's guard towers and stay up there (RMB on it)
+	ManTower,    // climb one of the tribe's guard towers and stay up there (RMB on it)
+	BoardVehicle // go aboard a boat and stay there until told to go somewhere else (RMB on it)
 };

@@ -514,6 +514,7 @@ void AShamanVolcano::LandThrown(const FVector& Where, float InDamage, float InBu
 	const FVector At = SurfaceAt(this, Where); // the ground may have moved since it was thrown
 	TArray<ABuildingActor*> Buildings;
 	FindBuildings(At, T.RockRadius, Buildings);
+	HurtVehicles(At, T.RockRadius, InBuildingDamage);
 	for (ABuildingActor* B : Buildings)
 	{
 		if (bIgnites && !bSea) B->Ignite(Caster.Get()); // first: whoever is inside gets out even if this hit destroys it

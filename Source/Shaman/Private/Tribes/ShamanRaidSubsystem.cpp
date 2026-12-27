@@ -319,7 +319,7 @@ void UShamanRaidSubsystem::TryRetaliate(int32 TribeId, FRaid& R, const FRaidConf
 		R.Raiders.Add(U);
 	}
 	AShamanUnitBase* Shaman = Tribes->GetShaman(TribeId);
-	const bool bShaman = Config.bShamanFights && Shaman && Shaman->IsAlive() && !Shaman->IsPanicking() && !Shaman->GetTower();
+	const bool bShaman = Config.bShamanFights && Shaman && Shaman->IsAlive() && !Shaman->IsPanicking() && !Shaman->GetTower() && !Shaman->GetVehicle();
 	if (bShaman) R.Raiders.Add(Shaman);
 	R.Phase = ERaidPhase::Raiding;
 	R.Goal = ERaidGoal::Provoker;
@@ -749,7 +749,7 @@ AActor* UShamanRaidSubsystem::PickFollower(int32 TribeId, const FVector& From, c
 		if (!FShamanTargetRules::AreHostile(TribeId, Id)) continue;
 		for (AShamanUnitBase* U : Tribes->GetFollowers(Id))
 		{
-			if (!IsTargetValid(TribeId, U) || U->IsShaman() || U->IsInsideBuilding() || U->IsInvisible() || U->GetTower()) continue;
+			if (!IsTargetValid(TribeId, U) || U->IsShaman() || U->IsInsideBuilding() || U->IsInvisible() || U->GetTower() || U->GetVehicle()) continue;
 			FRaidCandidate& C = Candidates.AddDefaulted_GetRef();
 			const FVector Where = U->GetActorLocation();
 			for (const FVector& D : Defenders) if (FShamanSpace::HorizontalDistance(this, D, Where) <= Config.DefenderRadius) ++C.Defenders;

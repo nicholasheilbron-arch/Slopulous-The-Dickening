@@ -1,4 +1,6 @@
 #include "Game/ShamanPlanetGameMode.h"
+#include "Vehicles/ShamanVehicle.h"
+#include "Navigation/ShamanSurfaceNavigation.h"
 #include "Game/ShamanGameData.h"
 #include "Terrain/ShamanTerrainSubsystem.h"
 #include "Terrain/CubeSphereTerrainBackend.h"
@@ -418,6 +420,36 @@ void AShamanPlanetGameMode::ShamanShowLevels(int32 Tribe, bool bFilm)
 	PC->SetViewTarget(FilmEye.Get());
 	GetWorldTimerManager().SetTimer(FilmShutter, FTimerDelegate::CreateLambda([]() { FScreenshotRequest::RequestScreenshot(TEXT("Village_00.png"), false, false); }), 2.f, false);
 	GetWorldTimerManager().SetTimer(FilmTimer, FTimerDelegate::CreateWeakLambda(this, [this]() { UKismetSystemLibrary::QuitGame(this, nullptr, EQuitPreference::Quit, false); }), 4.f, false);
+}
+
+void AShamanPlanetGameMode::ShamanShowBoats(int32 Mine, int32 Theirs, bool bFilm)
+{
+	const UTribeSubsystem* Tribes = GetWorld()->GetSubsystem<UTribeSubsystem>();
+	const UShamanTerrainSubsystem* Ground = UShamanTerrainSubsystem::Get(this);
+	const ABuildingActor* Home = Tribes ? Tribes->GetReincarnationCircle(0) : nullptr;
+	const FVehicleRow* Row = AShamanVehicle::FindRow(this, TEXT("Boat"));
+	FVector Near, Far;
+	if (!Home || !Row || !Ground || !AShamanVehicle::FindLaunchSpot(this, *Row, Home->GetActorLocation(), 60000.f, Near)) return;
+	const FPlanetGridPathfinder& Ways = FShamanSurfaceNavigation::Water(Row->Draught);
+	if (!Ways.FindWater(*Ground, Near, 8000.f, Far, &Near, [&](const FVector& At) { return FShamanSpace::HorizontalDistance(this, At, Near) > 1800.f; })) return;
+	AShamanVehicle* Boats[2] = { AShamanVehicle::Launch(GetWorld(), TEXT("Boat"), 0, Mine - 1, Near, Far - Near), AShamanVehicle::Launch(GetWorld(), TEXT("Boat"), 1, Theirs - 1, Far, (Near - Far).GetSafeNormal() + FShamanSpace::GetUp(this, Far).Cross(Near - Far).GetSafeNormal()) };
+	for (int32 Side = 0; Side < 2; ++Side)
+	{
+		if (!Boats[Side]) return;
+		const FVector Deck = Boats[Side]->GetActorLocation();
+		for (int32 i = 0; i < Boats[Side]->GetCapacity(); ++i)
+			if (AShamanUnitBase* U = SpawnUnit(UnitClass, i < 2 ? FName(TEXT("FireWarrior")) : ActiveData->WarriorUnitId, Side, FTransform(FShamanSpace::UprightRotation(this, Deck, Far - Near), Deck + FShamanSpace::GetUp(this, Deck) * (200.f + 200.f * i))))
+				if (U->EnterVehicle(Boats[Side])) U->SetVehicleOrder(Boats[Side]);
+	}
+	AShamanPlayerController* PC = Cast<AShamanPlayerController>(GetWorld()->GetFirstPlayerController());
+	if (!PC) return;
+	PC->SetControlMode(EShamanControlMode::RTS);
+	if (AShamanRTSCamera* Camera = PC->GetRTSCamera()) Camera->FocusOn(bFilm ? Far : Near);
+	if (!bFilm) return;
+	ShamanEnemyPassive(false);
+	Boats[0]->Attack(Boats[1], EVehicleOrder::Board);
+	GetWorldTimerManager().SetTimer(FilmShutter, FTimerDelegate::CreateLambda([]() { FScreenshotRequest::RequestScreenshot(TEXT("Village_00.png"), true, false); }), 9.f, false);
+	GetWorldTimerManager().SetTimer(FilmTimer, FTimerDelegate::CreateWeakLambda(this, [this]() { UKismetSystemLibrary::QuitGame(this, nullptr, EQuitPreference::Quit, false); }), 11.f, false);
 }
 
 void AShamanPlanetGameMode::ShamanShowMonument(bool bFilm)

@@ -103,6 +103,7 @@ const TCHAR* FConstructionRules::PlacementName(EPlacementResult R)
 	case EPlacementResult::Blocked:          return TEXT("too close to another building");
 	case EPlacementResult::SpoiledGround:    return TEXT("swamp or burnt land: nothing can be built here yet");
 	case EPlacementResult::Monument:         return TEXT("too close to a monument");
+	case EPlacementResult::NoShore:          return TEXT("too far from water deep enough for boats");
 	case EPlacementResult::SacredGround:     return TEXT("sacred ground: only a circle can rise here, by prayer");
 	default:                                 return TEXT("?");
 	}

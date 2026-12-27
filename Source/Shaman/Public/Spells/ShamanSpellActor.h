@@ -92,6 +92,8 @@ protected:
 	/** Share of full health, times the row's building multiplier. Debris flies if it falls. */
 	void HurtBuilding(ABuildingActor* Building, float Share) const;
 	void HurtBuildingBy(ABuildingActor* Building, float Amount) const;
+	/** Boats within Range: Amount at the middle, less towards the edge, plus Share of their full health. */
+	void HurtVehicles(const FVector& Center, float Range, float Amount, float Share = 0.f) const;
 	AController* GetCasterController() const;
 	float GroundDistance(const FVector& Where) const;
 	/** Lava met water here: leaves a lump of obsidian, unless this spell already left one close by. */

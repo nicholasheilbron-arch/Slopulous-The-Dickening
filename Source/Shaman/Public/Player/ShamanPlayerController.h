@@ -153,6 +153,20 @@ public:
 	/** RMB on one of the player's guard towers: one unit climbs it (the Shaman if she is selected, else the nearest); the other
 	 *  Braves repair it if it is damaged, and everybody else guards it. Returns how many got an order. */
 	int32 CommandManTower(const TArray<AShamanUnitBase*>& Units, ABuildingActor* InTower);
+	// Boats. Those aboard steer it: a move over water sails there, any order on land sails to the shore nearest to it, and they get
+	// off there and do it.
+	/** V over a hut that builds boats: orders one. Braves among Units go to work on it. */
+	bool CommandVehicle(const TArray<AShamanUnitBase*>& Units, ABuildingActor* Building);
+	/** RMB on an own or empty boat: Units go aboard, she first, as many as fit. One of the tribe's own out at sea comes for them;
+	 *  from another boat they take an empty one. Returns how many got the order. */
+	int32 CommandBoard(const TArray<AShamanUnitBase*>& Units, class AShamanVehicle* Boat);
+	/** RMB on an enemy's boat: the boats that Units are in ram it, else board it, else follow it and throw. bBoard (Shift): board
+	 *  rather than ram. Returns how many boats go. */
+	int32 CommandAttackVehicle(const TArray<AShamanUnitBase*>& Units, class AShamanVehicle* Enemy, bool bBoard);
+	/** The boats that Units are in set sail for Where. Returns how many. */
+	int32 SailWith(const TArray<AShamanUnitBase*>& Units, const FVector& Where);
+	/** The boat under the mouse in RTS mode. */
+	class AShamanVehicle* GetHoveredVehicle() const;
 	/** Space: only the Shaman is selected. Again within a moment: the camera goes to her too. */
 	void SelectShaman();
 
@@ -215,6 +229,8 @@ protected:
 	void OnBuildPressed();
 	void OnCallOutPressed();
 	void OnUpgradePressed();
+	void OnVehiclePressed();
+	class AShamanVehicle* PickVehicle(const FVector2D& ScreenPos) const;
 	void UpdatePlacementPreview();
 	/** The player's guard flag under a screen position (screen-space pick on the pole: easy to hit). */
 	AShamanGuardFlag* PickGuardFlag(const FVector2D& ScreenPos) const;
@@ -258,6 +274,8 @@ protected:
 	FVector CastCursor = FVector::ZeroVector;
 	bool bCastCursor = false;
 	double LastSelectShamanTime = -10.0;
+	TWeakObjectPtr<AActor> ShamanBoatGoal; // likewise, to get on
+	bool bShamanGoesAshore = false;        // aboard: gets off at the shore and walks to ShamanMoveGoal
 	TWeakObjectPtr<ABuildingActor> ShamanTowerGoal; // she is on her way up there
 	bool bSelectPressed = false;
 	bool bDragging = false;

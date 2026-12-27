@@ -1,6 +1,8 @@
 #include "SpellProjectile.h"
 #include "Engine/OverlapResult.h"
 #include "RagdollReactionComponent.h"
+#include "Characters/ShamanUnitBase.h"
+#include "Vehicles/ShamanVehicle.h"
 #include "Components/SphereComponent.h"
 #include "GameFramework/ProjectileMovementComponent.h"
 #include "GameFramework/DamageType.h"
@@ -28,6 +30,12 @@ ASpellProjectile::ASpellProjectile()
 
 void ASpellProjectile::Init(const FSpellRow& InRow, float RangeUnits)
 {
+	if (const AShamanUnitBase* Thrower = Cast<AShamanUnitBase>(GetOwner()))
+		if (AShamanVehicle* Boat = Thrower->GetVehicle()) // off her own deck, over the heads of her crew
+		{
+			Collision->IgnoreActorWhenMoving(Boat, true);
+			for (AShamanUnitBase* U : Boat->GetAboard()) Collision->IgnoreActorWhenMoving(U, true);
+		}
 	Row = InRow;
 	if (AActor* Caster = GetOwner()) Collision->IgnoreActorWhenMoving(Caster, true); // never collide with the caster
 	const float Speed = FMath::Max(1.f, Row.ProjectileSpeed);
@@ -94,6 +102,10 @@ void ASpellProjectile::OnHit(UPrimitiveComponent*, AActor* Other, UPrimitiveComp
 		if (auto* Rag = A->FindComponentByClass<URagdollReactionComponent>())
 			Rag->ApplyHit(FMath::Max(Dmg, 1.f) * Row.Knockback, A->GetActorLocation() - Loc);
 	}
+	AShamanVehicle::HurtNear(this, Loc, Row.Radius, GetOwner(), [this](const AShamanVehicle& V, float Dist)
+	{
+		return FShamanTargetRules::CanAffect(GetOwner(), &V, Row.TargetFilter, Row.bFriendlyFire) ? Row.Damage * Row.BuildingDamageMultiplier * (1.f - 0.6f * Dist / FMath::Max(1.f, Row.Radius)) : 0.f;
+	});
 	if (ShamanDebug::IsEnabled())
 		DrawDebugSphere(GetWorld(), Loc, Row.Radius, 16, FColor::Orange, false, 1.5f);
 	ShamanVisuals::SpawnFX(this, Row.ImpactVFX, Loc);

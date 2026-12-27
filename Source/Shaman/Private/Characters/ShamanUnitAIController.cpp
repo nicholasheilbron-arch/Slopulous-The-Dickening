@@ -1,4 +1,5 @@
 #include "Characters/ShamanUnitAIController.h"
+#include "Vehicles/ShamanVehicle.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/OverlapResult.h"
 #include "Characters/ShamanUnitBase.h"
@@ -135,6 +136,32 @@ void AShamanUnitAIController::Think(AShamanUnitBase* U)
 		}
 	}
 
+	// Aboard: stays there while that is its order (or she whom it follows is aboard too); with any other order it gets off at the
+	// first shore where the vehicle lies still, and then does what it was told. Meanwhile it fights whom it can reach from the deck.
+	if (AShamanVehicle* Boat = U->GetVehicle())
+	{
+		const AShamanUnitBase* Leader = AllTribes ? AllTribes->GetShaman(U->GetTribeId()) : nullptr;
+		const EFollowerOrder Order = U->GetOrder();
+		const bool bStays = U->IsShaman() || (Order == EFollowerOrder::BoardVehicle && U->GetOrderTarget() == Boat)
+			|| ((Order == EFollowerOrder::FollowShaman || Order == EFollowerOrder::GuardShaman) && Boat->IsAboard(Leader) && !TaskExecutor.HasControl());
+		Target = nullptr;
+		LastMoveGoal = FVector(FLT_MAX);
+		TaskExecutor.PauseWatchdog(Now);
+		if (U->GetPreacher()) return; // listens
+		if (!bStays && !Boat->IsBusy())
+		{
+			const FVector Towards = U->GetOrderLocation();
+			if (Boat->Disembark(U, Order == EFollowerOrder::HoldPosition ? &Towards : nullptr)) return;
+		}
+		if (!bPassive && !U->IsPanicking())
+		{
+			if (AShamanUnitBase* Enemy = Boat->FindDeckEnemy(U)) { if (!U->UpdatePreaching(ThinkDt)) U->TryMeleeAttack(Enemy); }
+			else if (!U->UpdatePreaching(ThinkDt)) U->TryRangedAttack(nullptr);
+		}
+		if (U->TribeMember) U->TribeMember->SetActivity(EUnitSimState::Guarding);
+		return;
+	}
+
 	// Phase 3 Swarm: a panicking unit only runs (before anything else: it even stops listening to a preacher).
 	if (UpdatePanic(U, Now)) return;
 
@@ -203,7 +230,7 @@ void AShamanUnitAIController::Think(AShamanUnitBase* U)
 		EUnitSimState Activity = EUnitSimState::Idle;
 		if (Target.IsValid() || bPreaching) Activity = EUnitSimState::Combat;
 		else if (U->GetOrder() == EFollowerOrder::FollowShaman) Activity = EUnitSimState::Following;
-		else if (U->GetOrder() == EFollowerOrder::HoldPosition || U->GetOrder() == EFollowerOrder::GuardHome || U->GetOrder() == EFollowerOrder::ManTower || U->IsGuardOrder()) Activity = EUnitSimState::Guarding;
+		else if (U->GetOrder() == EFollowerOrder::HoldPosition || U->GetOrder() == EFollowerOrder::GuardHome || U->GetOrder() == EFollowerOrder::ManTower || U->GetOrder() == EFollowerOrder::BoardVehicle || U->IsGuardOrder()) Activity = EUnitSimState::Guarding;
 		else if (U->GetOrder() == EFollowerOrder::Patrol) Activity = EUnitSimState::Moving;
 		else if (U->GetOrder() == EFollowerOrder::AttackTarget)
 		{
@@ -449,7 +476,7 @@ void AShamanUnitAIController::UpdateTarget(AShamanUnitBase* U)
 	{
 		const bool bValid = FShamanTargetRules::CanTarget(U, T, ESpellTargetFilter::EnemiesOnly, false)
 			&& FShamanSpace::HorizontalDistance(this, T->GetActorLocation(), Anchor) <= Leash;
-		if (bValid) return;
+		if (bValid && !U->IsOutOfReachAboard(T)) return;
 		Target = nullptr;
 	}
 
@@ -463,7 +490,7 @@ void AShamanUnitAIController::UpdateTarget(AShamanUnitBase* U)
 	for (const FOverlapResult& H : Hits)
 	{
 		AActor* A = H.GetActor();
-		if (!A || !FShamanTargetRules::CanTarget(U, A, ESpellTargetFilter::EnemiesOnly, false) || U->IsAtPeaceWith(A)) continue;
+		if (!A || !FShamanTargetRules::CanTarget(U, A, ESpellTargetFilter::EnemiesOnly, false) || U->IsAtPeaceWith(A) || U->IsOutOfReachAboard(A)) continue;
 		if (const IShamanDamageReceiver* R = Cast<IShamanDamageReceiver>(A)) if (R->IsFlying() && !U->HasRangedAttack()) continue; // an Angel of Death
 		if (FShamanSpace::HorizontalDistance(this, A->GetActorLocation(), Anchor) > Leash) continue;
 		const float D = FVector::DistSquared(A->GetActorLocation(), U->GetActorLocation());
@@ -570,6 +597,8 @@ void AShamanUnitAIController::FollowOrders(AShamanUnitBase* U)
 			WaitForShaman(U); // Shaman is reincarnating: wait at the circle.
 			return;
 		}
+		if (AShamanVehicle* Hers = S->GetVehicle())
+			if (Hers->HasPlaceFor(U) && Hers->IsInBoardingReach(U) && U->EnterVehicle(Hers)) return; // comes along
 		const float FollowDist = Data->FollowDistance;
 		if (FShamanSpace::HorizontalDistance(this, Here, S->GetActorLocation()) > FollowDist)
 			MoveToward(FShamanSpace::OffsetAlongGround(this, S->GetActorLocation(), FVector2D(FormationOffset) * FollowDist * 0.7f), 100.f);
@@ -654,6 +683,16 @@ void AShamanUnitAIController::FollowOrders(AShamanUnitBase* U)
 		}
 		if (U->IsAtTower(Post)) { StopMovement(); LastMoveGoal = FVector(FLT_MAX); U->EnterTower(Post); return; } // on fire: waits here
 		MoveToward(Post->GetActorLocation() + FShamanSpace::HorizontalDirection(this, Post->GetActorLocation(), Here) * (Post->GetFootprintRadius() + 80.f), 40.f);
+		return;
+	}
+	case EFollowerOrder::BoardVehicle:
+	{
+		AShamanVehicle* Boat = Cast<AShamanVehicle>(U->GetOrderTarget());
+		if (!IsValid(Boat) || !Boat->HasPlaceFor(U)) { U->SetOrder(EFollowerOrder::HoldPosition, Here); return; } // gone, or full
+		if (Boat->IsInBoardingReach(U) && !Boat->IsBusy()) { StopMovement(); LastMoveGoal = FVector(FLT_MAX); U->EnterVehicle(Boat); return; }
+		FVector Shore = Boat->GetActorLocation();
+		if (!Boat->IsBusy()) Boat->FindLanding(Shore, &Here);
+		MoveToward(Shore, 60.f, 250.f);
 		return;
 	}
 	case EFollowerOrder::Wander:

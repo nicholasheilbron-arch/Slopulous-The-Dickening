@@ -1,4 +1,6 @@
 #include "Characters/ShamanCharacter.h"
+#include "Vehicles/ShamanVehicle.h"
+#include "EngineUtils.h"
 #include "Engine/OverlapResult.h"
 #include "Characters/HealthComponent.h"
 #include "Terrain/ShamanSpace.h"
@@ -313,10 +315,21 @@ void AShamanCharacter::UpdateFocus()
 		const float Score = Facing * 2.f + (1.f - FShamanSpace::HorizontalDistance(this, GetActorLocation(), A->GetActorLocation()) / (Range + 400.f));
 		if (Score > BestScore) { BestScore = Score; FocusedInteractable = A; }
 	}
+	if (FocusedInteractable.IsValid() || GetVehicle()) return;
+	// A boat lies farther out than she reaches otherwise.
+	float Nearest = MAX_flt;
+	for (TActorIterator<AShamanVehicle> It(GetWorld()); It; ++It)
+	{
+		if (!IsValid(*It) || !It->CanInteract(this)) continue;
+		if (FVector::DotProduct(FShamanSpace::HorizontalDirection(this, GetActorLocation(), It->GetActorLocation()), ViewDir) < 0.25f) continue;
+		const float D = It->DistanceToHull(GetActorLocation());
+		if (D < Nearest) { Nearest = D; FocusedInteractable = *It; }
+	}
 }
 
 FText AShamanCharacter::GetFocusText() const
 {
+	if (GetVehicle()) return NSLOCTEXT("Shaman", "LeaveBoat", "[E] Go ashore");
 	if (GetTower()) return NSLOCTEXT("Shaman", "LeaveTower", "[E] Climb down");
 	const IShamanInteractable* I = Cast<IShamanInteractable>(FocusedInteractable.Get());
 	return I ? I->GetInteractionText(this) : FText::GetEmpty();
@@ -353,6 +366,13 @@ void AShamanCharacter::BindShamanInput(UEnhancedInputComponent* Input)
 void AShamanCharacter::OnMoveInput(const FInputActionValue& Value)
 {
 	const FVector2D V = Value.Get<FVector2D>();
+	if (AShamanVehicle* Boat = GetVehicle()) // she steers it
+	{
+		const FVector Up = FShamanSpace::GetUp(this, GetActorLocation());
+		const FVector Fwd = bPlanetCamera ? PlanetViewForward : FRotationMatrix(FRotator(0.f, Controller ? Controller->GetControlRotation().Yaw : 0.f, 0.f)).GetUnitAxis(EAxis::X);
+		if (IsAlive()) Boat->Steer(Fwd * V.Y + FVector::CrossProduct(Up, Fwd) * V.X);
+		return;
+	}
 	MoveForward(V.Y);
 	MoveRight(V.X);
 }
@@ -452,7 +472,8 @@ bool AShamanCharacter::GetLinePreview(const FVector& Toward, FVector& OutStart, 
 
 void AShamanCharacter::InputJump()
 {
-	if (GetTower()) LeaveTower();
+	if (AShamanVehicle* Boat = GetVehicle()) Boat->Disembark(this);
+	else if (GetTower()) LeaveTower();
 	else Jump();
 }
 
@@ -482,6 +503,7 @@ void AShamanCharacter::InputMelee()
 
 void AShamanCharacter::InputInteract()
 {
+	if (AShamanVehicle* Boat = GetVehicle()) { Boat->Disembark(this); return; } // out at sea nothing happens
 	if (GetTower()) { LeaveTower(); return; }
 	if (IShamanInteractable* I = Cast<IShamanInteractable>(FocusedInteractable.Get())) I->Interact(this);
 }

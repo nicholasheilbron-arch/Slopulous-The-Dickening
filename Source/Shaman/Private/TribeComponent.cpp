@@ -200,7 +200,7 @@ TArray<UTribeMemberComponent*> UTribeComponent::GetAvailableWorkers() const
 			if (M->TribeId == TribeId && M->IsAvailableWorker())
 			{
 				const AShamanUnitBase* U = Cast<AShamanUnitBase>(M->GetOwner());
-				if (!U || U->GetOrder() != EFollowerOrder::ManTower) Out.Add(M); // a lookout stays up there; only the player calls it down
+				if (!U || (U->GetOrder() != EFollowerOrder::ManTower && U->GetOrder() != EFollowerOrder::BoardVehicle && !U->GetVehicle())) Out.Add(M); // a lookout stays up there; only the player calls it down
 			}
 	return Out;
 }

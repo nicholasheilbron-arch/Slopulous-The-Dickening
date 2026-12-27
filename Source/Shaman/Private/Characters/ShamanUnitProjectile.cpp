@@ -1,6 +1,7 @@
 #include "Characters/ShamanUnitProjectile.h"
 #include "Characters/ShamanUnitBase.h"
 #include "Characters/UnitRow.h"
+#include "Vehicles/ShamanVehicle.h"
 #include "Buildings/BuildingActor.h"
 #include "Terrain/ShamanSpace.h"
 #include "Core/ShamanTargetRules.h"
@@ -99,6 +100,7 @@ void AShamanUnitProjectile::Advance(float Seconds)
 		}
 		HitActor = A;
 		const FVector Push = Velocity.GetSafeNormal();
+		if (const AShamanUnitBase* Hit = Cast<AShamanUnitBase>(A)) if (AShamanVehicle* Boat = Hit->GetVehicle()) Boat->ApplyVehicleDamage(BuildingDamage, From); // the hull suffers too
 		UGameplayStatics::ApplyDamage(A, Damage, From->GetController(), From, UDamageType::StaticClass());
 		if (URagdollReactionComponent* Rag = A->FindComponentByClass<URagdollReactionComponent>())
 			Rag->ApplyHit(Damage * Knockback, Push);

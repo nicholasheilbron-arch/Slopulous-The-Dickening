@@ -90,6 +90,9 @@ public:
 	/** Testing: looks at the monument nearest to the player's circle, in RTS mode, with all the incense it holds.
 	 *  bFilm: takes a picture (Village_00.png) and quits. */
 	UFUNCTION(Exec) void ShamanShowMonument(bool bFilm = false);
+	/** Testing: at the shore nearest to the player's circle, a full boat of level Mine for the player and an enemy one of level Theirs
+	 *  out at sea (it only defends itself). The camera goes there. bFilm: they fight; takes a picture (Village_00.png) and quits. */
+	UFUNCTION(Exec) void ShamanShowBoats(int32 Mine = 3, int32 Theirs = 2, bool bFilm = false);
 	/** Films that raid as the player sees it in RTS mode, with the HUD: a screenshot every EverySeconds of game time, looking at
 	 *  what the raiders are after. The game ends after Shots of them. Tools/film_enemy_village.ps1 -Raid runs it. */
 	UFUNCTION(Exec) void ShamanFilmRaid(float EverySeconds, int32 Shots);

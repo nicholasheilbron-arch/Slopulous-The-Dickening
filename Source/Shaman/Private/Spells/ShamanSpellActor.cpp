@@ -1,4 +1,5 @@
 #include "Spells/ShamanSpellActor.h"
+#include "Vehicles/ShamanVehicle.h"
 #include "Spells/ShamanSpellFeel.h"
 #include "Spells/StrikeRules.h"
 #include "Characters/ShamanUnitBase.h"
@@ -159,6 +160,14 @@ void AShamanSpellActor::HurtBuildingBy(ABuildingActor* Building, float Amount) c
 	Building->ApplyBuildingDamage(Amount * Building->GetSpellDamageScale(), Caster.Get());
 	if (!IsValid(Building) || Building->IsPendingKillPending())
 		AShamanDebrisBurst::Spawn(GetWorld(), Where + FShamanSpace::GetUp(this, Where) * 100.f, 900.f, FLinearColor(0.35f, 0.25f, 0.15f));
+}
+
+void AShamanSpellActor::HurtVehicles(const FVector& Center, float Range, float Amount, float Share) const
+{
+	AShamanVehicle::HurtNear(this, Center, Range, Caster.Get(), [&](const AShamanVehicle& V, float Distance)
+	{
+		return Affects(&V) ? Amount * FStrikeRules::Falloff(Distance, Range) + V.GetMaxHealth() * Share * BuildingMultiplier : 0.f;
+	});
 }
 
 void AShamanSpellActor::MakeObsidian(const FVector& Where)
@@ -340,6 +349,7 @@ void AShamanFireSpell::Land(const FRock& Rock)
 	const float Reach = Fire.RockRadius;
 	TArray<ABuildingActor*> Buildings;
 	FindBuildings(Rock.Where, Reach, Buildings);
+	HurtVehicles(Rock.Where, Reach, Rock.BuildingDamage);
 	for (ABuildingActor* B : Buildings)
 	{
 		if (bIgnites) B->Ignite(Caster.Get()); // first: whoever is inside gets out even if this hit destroys it

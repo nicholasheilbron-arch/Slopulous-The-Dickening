@@ -3,8 +3,13 @@
 # Only some of them: set SHAMAN_TABLES=Spells,Units first.
 import os, unreal
 content = unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_content_dir())  # this project's own CSVs
-for n in os.environ.get("SHAMAN_TABLES", "Spells,Units,Buildings,Resources,Monuments").split(","):
+ROWS = {"Vehicles": "/Script/Shaman.VehicleRow"}
+for n in os.environ.get("SHAMAN_TABLES", "Spells,Units,Buildings,Resources,Monuments,Vehicles").split(","):
     p = "/Game/Data/%s" % n
+    if n in ROWS and not unreal.EditorAssetLibrary.does_asset_exist(p):  # a new table
+        f = unreal.DataTableFactory()
+        f.set_editor_property("struct", unreal.load_object(None, ROWS[n]))
+        unreal.AssetToolsHelpers.get_asset_tools().create_asset(n, "/Game/Data", unreal.DataTable, f)
     t = unreal.load_asset(p)
     ok = unreal.DataTableFunctionLibrary.fill_data_table_from_csv_file(t, "%sData/%s.csv" % (content, n))
     saved = ok and unreal.EditorAssetLibrary.save_asset(p, only_if_is_dirty=False)

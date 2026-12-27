@@ -1,4 +1,5 @@
 #include "Characters/ShamanUnitBase.h"
+#include "Vehicles/ShamanVehicle.h"
 #include "Engine/OverlapResult.h"
 #include "Characters/HealthComponent.h"
 #include "Characters/ShamanStatusComponent.h"
@@ -359,6 +360,7 @@ bool AShamanUnitBase::EnterTower(ABuildingActor* InTower)
 {
 	if (!IsValid(InTower) || !InTower->IsGuardTower() || InTower->IsBurning() || InTower->GetTribeId() != GetTribeId()
 		|| !IsAlive() || IsRagdolling() || IsInsideBuilding() || IsIllusion()) return false;
+	if (GetVehicle()) return false;
 	if (GetTower() && GetTower() != InTower) LeaveTower();
 	if (!InTower->HasTowerPlaceFor(this)) return false;
 	const TArray<AShamanUnitBase*> Up = InTower->GetTowerOccupants();
@@ -426,6 +428,78 @@ void AShamanUnitBase::LeaveTower()
 	AShamanSpellActor::GroundAt(this, Best, Best);
 	SetActorLocation(Best + FShamanSpace::GetUp(this, Best) * (GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 3.f), false, nullptr, ETeleportType::TeleportPhysics);
 	GetCharacterMovement()->SetMovementMode(MOVE_Falling);
+}
+
+// ---- Boats ----
+
+void AShamanUnitBase::SetVehicleOrder(AShamanVehicle* InVehicle)
+{
+	SetOrder(EFollowerOrder::BoardVehicle, InVehicle ? InVehicle->GetActorLocation() : GetActorLocation());
+	OrderTarget = InVehicle;
+}
+
+AShamanVehicle* AShamanUnitBase::GetVehicle() const { return bAboard ? Cast<AShamanVehicle>(Vehicle.Get()) : nullptr; }
+
+bool AShamanUnitBase::EnterVehicle(AShamanVehicle* InVehicle)
+{
+	if (!IsValid(InVehicle) || !IsAlive() || IsRagdolling() || IsInsideBuilding() || IsIllusion()) return false;
+	AShamanVehicle* Old = GetVehicle();
+	if (Old == InVehicle) return true;
+	if (!InVehicle->HasPlaceFor(this)) return false;
+	if (GetTower()) LeaveTower();
+	if (Old) Old->RemovePassenger(this);
+	Vehicle = InVehicle;
+	bAboard = true;
+	if (!InVehicle->AddPassenger(this)) { bAboard = false; if (Old) GetCharacterMovement()->SetMovementMode(MOVE_Falling); return false; }
+	if (AController* C = GetController()) C->StopMovement();
+	GetCharacterMovement()->StopMovementImmediately();
+	GetCharacterMovement()->DisableMovement();
+	HitReaction->SteadyBelow = FMath::Max(Row.SteadyBelow, InVehicle->GetRow().SteadyBelow); // a mere blow doesn't send anybody overboard
+	const FVector Deck = InVehicle->GetActorLocation();
+	SetActorLocation(Deck + FShamanSpace::GetUp(this, Deck) * 150.f, false, nullptr, ETeleportType::TeleportPhysics);
+	return true;
+}
+
+void AShamanUnitBase::LeaveVehicle(const FVector* Ashore)
+{
+	AShamanVehicle* V = GetVehicle();
+	bAboard = false;
+	HitReaction->SteadyBelow = Row.SteadyBelow;
+	if (!V) return;
+	V->RemovePassenger(this);
+	if (!IsAlive() || IsRagdolling()) return;
+	FVector Where = Ashore ? *Ashore : GetActorLocation(), Ground;
+	const FVector Up = FShamanSpace::GetUp(this, Where);
+	const float Half = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	if (Ashore) Where += Up * (Half + 3.f);
+	else if (AShamanSpellActor::GroundAt(this, Where, Ground)) // never inside ground that rose
+		Where += Up * FMath::Max(0.f, Half + 3.f - (float)FVector::DotProduct(Where - Ground, Up));
+	SetActorLocation(Where, false, nullptr, ETeleportType::TeleportPhysics);
+	GetCharacterMovement()->SetMovementMode(MOVE_Falling);
+}
+
+void AShamanUnitBase::RideAt(const FVector& Stand)
+{
+	const AShamanVehicle* V = GetVehicle();
+	if (!V) return;
+	const bool bThrown = !IsAlive() || IsRagdolling() || GetCharacterMovement()->MovementMode != MOVE_None;
+	const bool bElsewhere = FVector::Dist(GetActorLocation(), V->GetActorLocation()) > 1000.f; // Teleport, Armageddon
+	if (bThrown || bElsewhere)
+	{
+		bAboard = false; // the vehicle finds out
+		HitReaction->SteadyBelow = Row.SteadyBelow;
+		if (!bThrown) GetCharacterMovement()->SetMovementMode(MOVE_Falling);
+		return;
+	}
+	SetActorLocation(Stand + FShamanSpace::GetUp(this, Stand) * (GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 2.f), false, nullptr, ETeleportType::TeleportPhysics);
+	const bool bFighting = GetWorld()->GetTimeSeconds() - FMath::Max(LastMeleeTime, LastRangedTime) < 1.5;
+	SetActorRotation(FShamanSpace::UprightRotation(this, GetActorLocation(), bFighting ? GetActorForwardVector() : V->GetActorForwardVector()));
+}
+
+bool AShamanUnitBase::IsOutOfReachAboard(const AActor* Other) const
+{
+	const AShamanUnitBase* U = Cast<AShamanUnitBase>(Other);
+	return U && U->GetVehicle() && !HasRangedAttack() && !IsShaman() && !AShamanVehicle::AreHandToHand(this, U);
 }
 
 AActor* AShamanUnitBase::ResolveAttackTarget()
@@ -593,7 +667,8 @@ bool AShamanUnitBase::TryMeleeAttack(AActor* Target)
 	if (!Target || !FShamanTargetRules::CanTarget(this, Target, ESpellTargetFilter::EnemiesOnly, false)) return false;
 	if (const IShamanDamageReceiver* R = Cast<IShamanDamageReceiver>(Target)) if (R->IsFlying()) return false; // out of arm's reach
 	const FVector To = Target->GetActorLocation() - GetActorLocation();
-	if (FShamanSpace::HorizontalDistance(this, GetActorLocation(), Target->GetActorLocation()) > GetMeleeReach(Target)) return false;
+	if (FShamanSpace::HorizontalDistance(this, GetActorLocation(), Target->GetActorLocation()) > GetMeleeReach(Target)
+		&& !AShamanVehicle::AreHandToHand(this, Cast<AShamanUnitBase>(Target))) return false; // on a deck they get at each other
 
 	LastMeleeTime = GetWorld()->GetTimeSeconds();
 	SetActorRotation(FShamanSpace::UprightRotation(this, GetActorLocation(), To));
@@ -1198,6 +1273,8 @@ void AShamanUnitBase::SerializeSaveState(FArchive& Ar, FShamanSaveContext& Ctx)
 	if (Ar.IsLoading()) bLoadedDead = bDead;
 	if (Ctx.Version >= 11) { Ar << bOnTower; Ctx.SerializeActorRef(Ar, Tower); }
 	else bOnTower = false;
+	if (Ctx.Version >= 23) { Ar << bAboard; Ctx.SerializeActorRef(Ar, Vehicle); }
+	else bAboard = false;
 	if (Ctx.Version >= 21)
 	{
 		int32 Level = UnitLevel;
@@ -1220,4 +1297,10 @@ void AShamanUnitBase::PostLoadSaveState(const FShamanSaveContext& Ctx)
 		Health->Kill(nullptr); // the normal death path; the tribe subsystem applies the saved rebirth time
 	}
 	if (bOnTower && !EnterTower(GetTower())) bOnTower = false;
+	if (AShamanVehicle* Was = GetVehicle())
+	{
+		bAboard = false; // gets on anew
+		EnterVehicle(Was);
+	}
+	else bAboard = false;
 }

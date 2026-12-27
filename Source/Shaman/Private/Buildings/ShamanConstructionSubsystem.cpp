@@ -1,4 +1,5 @@
 #include "Buildings/ShamanConstructionSubsystem.h"
+#include "Vehicles/ShamanVehicle.h"
 #include "Buildings/BuildingActor.h"
 #include "MonumentActor.h"
 #include "Game/ShamanGameData.h"
@@ -138,6 +139,12 @@ FPlacementCheck UShamanConstructionSubsystem::CheckPlacement(int32 TribeId, FNam
 	if (Out.IsOk() && AShamanSacredGround::IsOnSacredGround(GetWorld(), Ground, Out.FootprintRadius)) Out.Result = EPlacementResult::SacredGround;
 	if (Out.IsOk() && AShamanSpellActor::BlocksBuildingAt(this, Ground, Out.FootprintRadius)) Out.Result = EPlacementResult::SpoiledGround;
 	if (Out.IsOk() && AMonumentActor::BlocksBuildingAt(this, Ground, Out.FootprintRadius)) Out.Result = EPlacementResult::Monument;
+	if (Out.IsOk() && !Row->BuildsVehicleId.IsNone())
+	{
+		const FVehicleRow* Vehicle = AShamanVehicle::FindRow(this, Row->BuildsVehicleId);
+		FVector Water;
+		if (!Vehicle || !AShamanVehicle::FindLaunchSpot(this, *Vehicle, Ground, Row->ShoreReach, Water)) Out.Result = EPlacementResult::NoShore;
+	}
 	return Out;
 }
 

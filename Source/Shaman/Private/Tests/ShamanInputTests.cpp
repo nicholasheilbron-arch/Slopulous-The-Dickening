@@ -102,6 +102,8 @@ bool FShamanInputLegacyMappingsTest::RunTest(const FString& Parameters)
 		{ T, C->RTSCallOut, EKeys::C, On },
 		// Building upgrades
 		{ T, C->RTSUpgrade, EKeys::U, On },
+		// Boats
+		{ T, C->RTSVehicle, EKeys::V, On },
 		// Selects the Shaman
 		{ T, C->RTSSelectShaman, EKeys::SpaceBar, On },
 	};
@@ -201,7 +203,7 @@ bool FShamanInputBindingsTest::RunTest(const FString& Parameters)
 	UEnhancedInputComponent* CI = NewObject<UEnhancedInputComponent>(PC);
 	PC->BindControllerInput(CI);
 	for (const UInputAction* A : { C->ToggleMode.Get(), C->ToggleDebug.Get(), C->RTSSelect.Get(), C->RTSCommand.Get(), C->RTSGuardShaman.Get(),
-		C->RTSPlaceFlag.Get(), C->RTSRemoveFlag.Get(), C->RTSBuild.Get(), C->RTSUpgrade.Get(), C->RTSCallOut.Get(), C->RTSOrbit.Get(), C->RTSZoomIn.Get(), C->RTSZoomOut.Get(),
+		C->RTSPlaceFlag.Get(), C->RTSRemoveFlag.Get(), C->RTSBuild.Get(), C->RTSUpgrade.Get(), C->RTSVehicle.Get(), C->RTSCallOut.Get(), C->RTSOrbit.Get(), C->RTSZoomIn.Get(), C->RTSZoomOut.Get(),
 		C->RTSFocusSelection.Get(), C->RTSFocusShaman.Get(), C->RTSSelectShaman.Get(), C->RTSClearSelection.Get() })
 		TestTrue(*FString::Printf(TEXT("%s on press"), *A->GetName()), HasBinding(CI, A, ETriggerEvent::Started));
 	TestTrue(TEXT("Select release"), HasBinding(CI, C->RTSSelect, ETriggerEvent::Completed));

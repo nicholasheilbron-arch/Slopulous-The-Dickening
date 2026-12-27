@@ -2,13 +2,13 @@
 # village every -Every game seconds. The game steps 1/20 s a frame, so a long game takes much less time than playing it.
 #   & "C:\Shaman UE5\Tools\film_enemy_village.ps1" -Every 120 -Shots 10 -Seed 1337
 # With -Raid: a raid on the player instead, as seen in RTS mode with the HUD (-Every 6 -Shots 10).
-# With -Levels: one picture of Warriors, Fire Warriors and Preachers of levels 1 to 3. With -Monument: one of the nearest monument and its incense.
+# With -Levels: one picture of Warriors, Fire Warriors and Preachers of levels 1 to 3. With -Monument: one of the nearest monument and its incense. With -Boats: one boat boarding another.
 # -Map BattlePlanet: that map (its Red Tribe).
 # Prints the frame time at every picture and the folder with the pictures.
 # Afterwards: git checkout -- Config/DefaultEngine.ini (it may have been rewritten).
-param([int]$Every = 120, [int]$Shots = 10, [int]$Seed = 1337, [int]$TimeoutMinutes = 9, [switch]$Raid, [switch]$Levels, [switch]$Monument, [string]$Map = "PlanetTest")
+param([int]$Every = 120, [int]$Shots = 10, [int]$Seed = 1337, [int]$TimeoutMinutes = 9, [switch]$Raid, [switch]$Levels, [switch]$Monument, [switch]$Boats, [string]$Map = "PlanetTest")
 $command = if ($Raid) { "ShamanFilmRaid" } else { "ShamanFilmVillage" }
-$what = if ($Levels) { "ShamanShowLevels 0 1" } elseif ($Monument) { "ShamanShowMonument 1" } else { "$command $Every $Shots" }
+$what = if ($Levels) { "ShamanShowLevels 0 1" } elseif ($Monument) { "ShamanShowMonument 1" } elseif ($Boats) { "ShamanShowBoats 3 2 1" } else { "$command $Every $Shots" }
 $root = Split-Path $PSScriptRoot
 $out = Join-Path $env:TEMP ("ShamanFilm\" + (Get-Date -Format "yyyyMMdd-HHmmss"))
 New-Item -ItemType Directory -Force $out | Out-Null

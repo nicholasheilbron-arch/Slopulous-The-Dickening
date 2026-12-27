@@ -113,6 +113,14 @@ void AShamanHUD::DrawBuildingIcon(const FBuildingRow& Row, const FVector2D& C, f
 		FillPoly({ { 0.f, -1.f }, { 0.5f, -0.62f }, { -0.5f, -0.62f } }, C, R, Roof);
 		return;
 	}
+	if (!Row.BuildsVehicleId.IsNone()) // a boat under sail
+	{
+		FillPoly({ { -0.95f, 0.3f }, { 0.95f, 0.3f }, { 0.6f, 0.85f }, { -0.6f, 0.85f } }, C, R, Roof);
+		FillPoly({ { -0.05f, -0.95f }, { 0.05f, -0.95f }, { 0.05f, 0.3f }, { -0.05f, 0.3f } }, C, R, Roof);
+		FillPoly({ { 0.12f, -0.85f }, { 0.75f, 0.15f }, { 0.12f, 0.15f } }, C, R, FLinearColor(0.95f, 0.92f, 0.8f));
+		FillPoly({ { -0.12f, -0.65f }, { -0.12f, 0.15f }, { -0.6f, 0.15f } }, C, R, FLinearColor(0.85f, 0.8f, 0.65f));
+		return;
+	}
 	FillPoly({ { -0.72f, -0.05f }, { 0.72f, -0.05f }, { 0.62f, 0.85f }, { -0.62f, 0.85f } }, C, R, Wall);
 	if (Row.bRoundFootprint) FillPoly({ { -0.95f, 0.05f }, { -0.45f, -0.55f }, { 0.f, -0.95f }, { 0.45f, -0.55f }, { 0.95f, 0.05f } }, C, R, Roof);
 	else FillPoly({ { -0.95f, 0.05f }, { -0.55f, -0.7f }, { 0.55f, -0.7f }, { 0.95f, 0.05f } }, C, R, Roof);

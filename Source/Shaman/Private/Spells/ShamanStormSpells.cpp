@@ -42,6 +42,7 @@ void AShamanTornado::Step(float Dt)
 		TArray<ABuildingActor*> Buildings;
 		FindBuildings(Here, Radius, Buildings);
 		for (ABuildingActor* B : Buildings) HurtBuilding(B, T.BuildingShare * BuildingTimer);
+		HurtVehicles(Here, Radius, 0.f, T.BuildingShare * BuildingTimer);
 		if (Buildings.Num() > 0) AShamanDebrisBurst::Spawn(GetWorld(), Here + FShamanSpace::GetUp(this, Here) * 150.f, 700.f, FLinearColor(0.4f, 0.3f, 0.2f));
 		BuildingTimer = 0.f;
 		ShamanSpellFeel::Shake(this, Here, Radius, 0.25f);

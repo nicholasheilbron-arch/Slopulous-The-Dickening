@@ -48,6 +48,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tables") UDataTable* BuildingTable = nullptr;  // FBuildingRow
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tables") UDataTable* ResourceTable = nullptr;  // FResourceRow
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tables") UDataTable* MonumentTable = nullptr;  // FMonumentRow
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Tables") UDataTable* VehicleTable = nullptr;   // FVehicleRow
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Combat") UHitReactionConfig* HitReaction = nullptr;
 	/** Slow healing for all units (Shamans, followers, Wildmen), paused for a while after damage. */

@@ -50,6 +50,11 @@ public:
 	/** Free water of the open sea, deep enough, within Within of Near. For one that flies: dry ground to stand on. */
 	static bool FindLaunchSpot(const UObject* Ctx, const FVehicleRow& Row, const FVector& Near, float Within, FVector& Out);
 
+	/** Where one of this kind that is at From can let people off who are going to Goal: its own place, and where they step onto land.
+	 *  Boats: the shore of the same sea nearest to Goal. One that flies: Short of Goal, on the near side if it can. Accept has the last word. */
+	static bool FindLandingFor(const UObject* Ctx, const FVehicleRow& Row, const FVector& Goal, const FVector& From, float Short,
+		TFunctionRef<bool(const FVector& Vessel, const FVector& Ashore)> Accept, FVector& OutVessel, FVector& OutAshore);
+
 	const FVehicleRow& GetRow() const { return Row; }
 	const FVehicleLevel& GetStats() const;
 	/** "Boat (level 2)". */

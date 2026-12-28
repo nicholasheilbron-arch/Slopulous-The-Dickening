@@ -34,7 +34,7 @@ To change anything, edit `Content/Data/Levels.csv`, then reload it (editor close
 
 ## Not in yet
 - **Going on to the next level:** after a win the banner shows as before; the next level is started by typing. Each level assumes that the Vaults before it were found.
-- **Enemy boats and balloons:** the enemy AI doesn't use boats, so level 10 is not a sea battle yet.
+- **Enemy boats and balloons:** Red builds boats and raids in them on levels 9 and 10 (`SHAMAN_Enemy_Vehicles.md`). Balloons for enemies wait for the levels after 10.
 - **Enemy spells:** its Shaman never casts spells on its own people, so the enemy of level 7 doesn't turn invisible.
 - **Braves can't worship Stone Heads yet;** right-clicking one with Braves gathers incense.
 - **The Land Bridge Vault of level 6** stands by the enemy on connected land, not on an island.

@@ -75,6 +75,12 @@ struct SHAMAN_API FRaidConfig
 	/** A raid that takes longer than this goes home. The time to walk there comes on top. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Raids|Timing", meta=(ClampMin="1")) float MaxRaidSeconds = 300.f;
 
+	/** Share of the raids that go by the tribe's boats and balloons, if it has some ready and there is a way on foot too. Where there is
+	 *  none they always do. A tribe has boats and balloons only where its level lets it build the huts (FTribeUnlocks). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Raids|Vehicles", meta=(ClampMin="0", ClampMax="1")) float VehicleShare = 0.5f;
+	/** They wait this long for everybody to get aboard, on top of the time to walk there. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Raids|Vehicles", meta=(ClampMin="0")) float BoardSeconds = 45.f;
+
 	/** The survivors run for home once this share of the raid is dead or converted. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Raids", meta=(ClampMin="0", ClampMax="1")) float RetreatLosses = 0.5f;
 	/** Enemies this close to a building count as its defenders. */

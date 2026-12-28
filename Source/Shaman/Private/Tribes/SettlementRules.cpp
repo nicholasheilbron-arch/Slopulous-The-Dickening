@@ -4,6 +4,7 @@ FSettlementAIConfig::FSettlementAIConfig()
 {
 	BuildOrder = { TEXT("Campfire"), TEXT("House"), TEXT("WarriorHut"), TEXT("Temple"), TEXT("FireWarriorHut") };
 	ArmyMix = { { TEXT("Warrior"), 2.f }, { TEXT("FireWarrior"), 2.f }, { TEXT("Preacher"), 1.f } };
+	VehicleHuts = { TEXT("BoatHut"), TEXT("BalloonHut") };
 }
 
 FName FSettlementRules::NextBuilding(const FSettlementAIConfig& Config, const TMap<FName, int32>& Have, int32 Followers,
@@ -31,6 +32,7 @@ FName FSettlementRules::NextBuilding(const FSettlementAIConfig& Config, const TM
 		if (Config.BuildingsPerTower > 0 && Towers < Growth.Throwers && !Config.TowerId.IsNone() && Total - Towers >= (Towers + 1) * Config.BuildingsPerTower && CanBuild(Config.TowerId)) return Config.TowerId;
 		const FName Hut = NextTrainingBuilding(Config, Have, Growth, CanBuild);
 		if (!Hut.IsNone()) return Hut;
+		for (const FName& Id : Growth.VehicleHuts) if (Have.FindRef(Id) == 0 && CanBuild(Id)) return Id;
 	}
 	if (bNeedSpots && bHousing && CanBuild(Config.HousingId)) return Config.HousingId;
 	return NAME_None;

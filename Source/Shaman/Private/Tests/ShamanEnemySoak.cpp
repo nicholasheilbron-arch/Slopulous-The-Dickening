@@ -14,13 +14,15 @@
 #include "Tribes/ShamanPopulationSubsystem.h"
 #include "Tribes/ShamanRaidSubsystem.h"
 #include "Tribes/ShamanSettlementAISubsystem.h"
-#include "ShamanPlanetTestWorld.h"
+#include "Vehicles/ShamanVehicle.h"
+#include "ShamanPlanetRaidWorld.h"
 #include "ShamanSoakTools.h"
 
 /**
  * Not a test: a tool that lets the enemy tribe play on real planets for a long time, as fast as the computer can, and writes
  * down what becomes of its village. Its name keeps it out of "Shaman." runs. Tools/run_enemy_soak.ps1 starts it:
- *   -SoakSeeds=1337,1,2   -SoakMinutes=25   (game minutes per seed)
+ *   -SoakSeeds=1337,1,2   -SoakMinutes=25   (game minutes per seed; -9 as a seed is level 9 of the game, its first enemy tribe)
+ *   -SoakForVehicles=8   (trained units before it builds boats and balloons; 999: never)
  * Every line begins with SOAK.
  */
 namespace ShamanEnemySoakPrivate
@@ -44,7 +46,12 @@ namespace ShamanEnemySoakPrivate
 		int32 WatchFrom = 0;
 		FParse::Value(FCommandLine::Get(), TEXT("-SoakWatch="), Watch);
 		FParse::Value(FCommandLine::Get(), TEXT("-SoakWatchFrom="), WatchFrom);
-		FGamePlanet G(Seed, true);
+		using FRaid = ShamanPlanetRaidsPrivate::FRaidPlanet;
+		const TUniquePtr<FRaid> Planet = Seed < 0 ? MakeUnique<FRaid>(AShamanPlanetGameMode::StaticClass(), -Seed) : MakeUnique<FRaid>(Seed); // units can die: a raid on people who can't never ends
+		FGamePlanet& G = *Planet;
+		int32 ForVehicles = -1;
+		if (FParse::Value(FCommandLine::Get(), TEXT("-SoakForVehicles="), ForVehicles) && ForVehicles >= 0)
+			for (int32 Id = 1; Id < G.W.Tribes->GetNumTribes(); ++Id) const_cast<FTribeDefinition*>(G.W.Tribes->GetDefinition(Id))->Settlement.TrainedForVehicles = ForVehicles;
 		G.StartPlaying();
 		const ABuildingActor* Circle = G.Circle(1);
 		if (!Circle) { UE_LOG(LogTemp, Display, TEXT("SOAK seed %d: no enemy tribe on this planet"), Seed); return; }
@@ -58,6 +65,24 @@ namespace ShamanEnemySoakPrivate
 
 		for (const int32 Id : { 0, 1 })
 			UE_LOG(LogTemp, Display, TEXT("SOAK seed %d: water %.0f m from the circle of tribe %d"), Seed, UShamanPopulationSubsystem::FindWaterDistance(G.W.World, G.Circle(Id)->GetActorLocation(), 20000.f) / 100.f, Id);
+
+		if (const FVehicleRow* Boat = AShamanVehicle::FindRow(G.W.World, TEXT("Boat")))
+			for (int32 Id = 0; Id < G.W.Tribes->GetNumTribes(); ++Id)
+			{
+				if (!G.Circle(Id)) continue;
+				const FVector From = G.Circle(Id)->GetActorLocation();
+				FVector Sea, Vessel, Ashore;
+				const bool bSea = AShamanVehicle::FindLaunchSpot(G.W.World, *Boat, From, 20000.f, Sea);
+				FString Ways;
+				for (int32 To = 0; bSea && To < G.W.Tribes->GetNumTribes(); ++To)
+				{
+					if (To == Id || !G.Circle(To)) continue;
+					const FVector There = G.Circle(To)->GetActorLocation();
+					const bool bWay = AShamanVehicle::FindLandingFor(G.W.World, *Boat, There, Sea, 0.f, [&](const FVector&, const FVector& Land) { return FShamanSurfaceNavigation::Get().IsReachable(*G.T, Land, There, 600.f); }, Vessel, Ashore);
+					Ways += FString::Printf(TEXT("; tribe %d: on foot %d, by boat %d (lands %.0f m from it)"), To, FShamanSurfaceNavigation::Get().IsReachable(*G.T, From, There, 600.f) ? 1 : 0, bWay ? 1 : 0, bWay ? FShamanSpace::HorizontalDistance(G.W.World, Ashore, There) / 100.f : 0.f);
+				}
+				UE_LOG(LogTemp, Display, TEXT("SOAK seed %d SHORE of tribe %d: %.0f m to a place for a boat%s"), Seed, Id, bSea ? FShamanSpace::HorizontalDistance(G.W.World, From, Sea) / 100.f : -1.f, *Ways);
+			}
 
 		TSet<TWeakObjectPtr<UTribeMemberComponent>> Watched;
 		int32 Now = 0;
@@ -115,6 +140,13 @@ namespace ShamanEnemySoakPrivate
 			UE_LOG(LogTemp, Display, TEXT("SOAK seed %d %02d:00: %s; %d buildings, %d housing spots; stock %s; %s; %s; %.1f ms a tick"), Seed, Second / 60, *Army(G, 1), Finished, Housing,
 				*Tribe->GetStockpile().ToString(), *AI->Describe(1), *Raids->Describe(1), Spent * 1000.0 / (60 * 20));
 			UE_LOG(LogTemp, Display, TEXT("SOAK seed %d %02d:00 LONGEST tick %.0f ms, %d of 1200 over 16 ms"), Seed, Second / 60, LongestTick, Hitches);
+			for (int32 Id = 1; Id < G.W.Tribes->GetNumTribes(); ++Id)
+			{
+				int32 Huts = 0, Vessels = 0, Crew = 0;
+				for (const ABuildingActor* B : G.W.Tribes->GetBuildings(Id)) Huts += IsValid(B) && B->IsComplete() && B->BuildsVehicles() ? 1 : 0;
+				for (TActorIterator<AShamanVehicle> It(G.W.World); It; ++It) if (IsValid(*It) && It->IsAlive() && It->GetTribeId() == Id) { ++Vessels; Crew += It->GetCrew().Num(); }
+				if (Huts + Vessels > 0) UE_LOG(LogTemp, Display, TEXT("SOAK seed %d %02d:00 FLEET of tribe %d: %d huts, %d vessels, %d aboard; %s"), Seed, Second / 60, Id, Huts, Vessels, Crew, *Raids->Describe(Id));
+			}
 			Spent = LongestTick = 0.0;
 			Hitches = 0;
 			// What lies near enough to be gathered and can't be walked to from the circle, or whether a building can't.

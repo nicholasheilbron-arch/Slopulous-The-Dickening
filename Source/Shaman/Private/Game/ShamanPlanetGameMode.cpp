@@ -398,7 +398,7 @@ void AShamanPlanetGameMode::FilmVillageShot(int32 Shot, int32 Shots)
 	FilmFrame = GFrameCounter;
 }
 
-void AShamanPlanetGameMode::ShamanRaidTest(int32 Fighters)
+void AShamanPlanetGameMode::ShamanRaidTest(int32 Fighters, const FString& By, int32 VehicleLevel)
 {
 	const UTribeSubsystem* Tribes = GetWorld()->GetSubsystem<UTribeSubsystem>();
 	const UShamanConstructionSubsystem* Construction = UShamanConstructionSubsystem::Get(this);
@@ -431,6 +431,17 @@ void AShamanPlanetGameMode::ShamanRaidTest(int32 Fighters)
 		if (AShamanUnitBase* U = SpawnUnit(UnitClass, ActiveData->WarriorUnitId, 1, T)) U->SetOrder(EFollowerOrder::GuardHome, U->GetActorLocation());
 	}
 	ShamanEnemyPassive(false);
+	if (const FVehicleRow* Kind = By.IsEmpty() ? nullptr : AShamanVehicle::FindRow(this, *By))
+	{
+		FVector At;
+		int32 Seats = 0;
+		for (int32 I = 0; I < 4 && Seats < Fighters && AShamanVehicle::FindLaunchSpot(this, *Kind, Theirs->GetActorLocation(), 9000.f, At); ++I)
+			if (const AShamanVehicle* V = AShamanVehicle::Launch(GetWorld(), *By, 1, VehicleLevel - 1, At, FShamanSpace::HorizontalDirection(this, Theirs->GetActorLocation(), At))) Seats += V->GetCapacity();
+		if (Seats == 0) UE_LOG(LogShaman, Warning, TEXT("ShamanRaidTest: no place for a %s near the enemy on this planet."), *By);
+		FRaidConfig Config = Enemy->Raids;
+		Config.VehicleShare = 1.f;
+		if (UShamanRaidSubsystem* Raids = UShamanRaidSubsystem::Get(this)) Raids->SetConfigOverride(1, Config);
+	}
 	// The raids have noticed the awake tribe by then.
 	GetWorldTimerManager().SetTimer(RaidTestTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
 	{
@@ -557,12 +568,12 @@ void AShamanPlanetGameMode::ShamanShowMonument(bool bFilm)
 	}), 5.f, false);
 }
 
-void AShamanPlanetGameMode::ShamanFilmRaid(float EverySeconds, int32 Shots)
+void AShamanPlanetGameMode::ShamanFilmRaid(float EverySeconds, int32 Shots, const FString& By, int32 VehicleLevel)
 {
 	AShamanPlayerController* PC = Cast<AShamanPlayerController>(GetWorld()->GetFirstPlayerController());
 	if (!PC || Shots <= 0) return;
 	PC->SetControlMode(EShamanControlMode::RTS);
-	ShamanRaidTest(8);
+	ShamanRaidTest(8, By, VehicleLevel);
 	FilmShot = 0;
 	GetWorldTimerManager().SetTimer(FilmTimer, FTimerDelegate::CreateWeakLambda(this, [this, Shots]() { FilmRaidShot(FilmShot++, Shots); }), FMath::Max(1.5f, EverySeconds), true, 5.f);
 }
@@ -575,6 +586,7 @@ void AShamanPlanetGameMode::FilmRaidShot(int32 Shot, int32 Shots)
 	AShamanRTSCamera* Camera = PC ? PC->GetRTSCamera() : nullptr;
 	const AActor* Target = Raids ? Raids->GetTarget(1) : nullptr;
 	if (!Target) Target = GetWorld()->GetSubsystem<UTribeSubsystem>()->GetReincarnationCircle(0);
+	for (TActorIterator<AShamanVehicle> It(GetWorld()); It; ++It) if (IsValid(*It) && It->GetTribeId() == 1 && It->GetCrew().Num() > 0) { Target = *It; break; }
 	if (Camera && Target) Camera->FocusOn(Target->GetActorLocation());
 	UE_LOG(LogShaman, Display, TEXT("FILM shot %d at %.0f s: %s"), Shot, GetWorld()->GetTimeSeconds(), Raids ? *Raids->Describe(1) : TEXT("-"));
 	GetWorldTimerManager().SetTimer(FilmShutter, FTimerDelegate::CreateLambda([Shot]() { FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("Village_%02d.png"), Shot), false, false); }), 0.8f, false);

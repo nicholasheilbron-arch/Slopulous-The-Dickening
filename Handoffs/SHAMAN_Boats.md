@@ -34,7 +34,7 @@ A hut builds boats of its own level. A boat keeps the level it was built with.
 Numbers are in `Content/Data/Vehicles.csv` and the BoatHut row of `Content/Data/Buildings.csv` (reload the tables after a change).
 
 ## Not in this milestone
-- **The enemy doesn't build or sail boats yet.** The PM wants it to, on the levels that allow it (`SHAMAN_Levels_Unlocks.md`). Its units fight from a boat only if a test command puts them on one.
+- The enemy builds and sails boats since `SHAMAN_Enemy_Vehicles.md`.
 - Boats have placeholder shapes, and no sounds or effects.
 
 ## Check in the editor (`PlanetTest`, RTS mode)

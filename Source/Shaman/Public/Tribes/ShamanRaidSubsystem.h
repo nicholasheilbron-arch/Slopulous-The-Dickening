@@ -14,7 +14,9 @@ enum class ERaidPhase : uint8
 {
 	Resting,   // waiting for the time and the strength
 	Mustering, // gathering at the edge of the settlement
-	Raiding    // under way: walking there, wrecking the target
+	Raiding,   // under way: walking there, wrecking the target
+	Crossing,  // in boats and balloons, until they are ashore
+	Returning  // back to those, and home in them
 };
 
 /**
@@ -27,6 +29,8 @@ enum class ERaidPhase : uint8
  * another target or go home when the ground changed and they can't get there any more.
  * A tribe with FRaidConfig::bOnlyWhenProvoked keeps the peace instead (IsAtPeace, which the unit and settlement AI ask too)
  * until it is attacked or an enemy comes near its buildings; then a party with its Shaman goes after whoever did it.
+ * With boats or balloons ready (AShamanVehicle, built by the settlement AI) some raids cross in them: they board instead of gathering,
+ * land where the target can be walked to, and go back the way they came. A balloon full of units that throw stays over the fight.
  * The raiders know where every building stands, and see who stands around it unless invisible or indoors.
  */
 UCLASS()
@@ -63,6 +67,12 @@ public:
 	/** TribeId keeps the peace and has nothing against OtherTribe now: its units leave them alone. */
 	bool IsAtPeace(int32 TribeId, int32 OtherTribe) const;
 
+	/** The tribe raids in boats and balloons when it has some. Not one that keeps the peace. */
+	bool UsesVehicles(int32 TribeId) const;
+	bool IsOnVoyage(const class AShamanVehicle* Vehicle) const;
+	/** Near a building of its own tribe. */
+	bool IsAtHome(const AShamanVehicle* Vehicle) const;
+
 	/** Tests: use Config for TribeId in this world instead of its definition. */
 	void SetConfigOverride(int32 TribeId, const FRaidConfig& Config) { Overrides.Add(TribeId, Config); }
 
@@ -78,6 +88,22 @@ private:
 		double Until = 0.0;
 		bool bAttacked = false;                // more than coming too close
 		TWeakObjectPtr<AShamanUnitBase> Culprit;
+	};
+	/** One boat or balloon of a raid. */
+	struct FVoyage
+	{
+		TWeakObjectPtr<AShamanVehicle> Vehicle;
+		TArray<TWeakObjectPtr<AShamanUnitBase>> Crew; // whose place is in it, aboard or not
+		FVector Landing = FVector::ZeroVector;        // the vessel's
+		FVector Ashore = FVector::ZeroVector;         // where they step onto land
+		FVector Home = FVector::ZeroVector;           // where it lay
+		bool bHovers = false;                         // stays in the air: its crew throws from there
+		bool bHomeward = false;
+		bool bFought = false;                         // with an enemy vessel on the way: once is enough
+		int32 Tries = 0;
+		double FightUntil = 0.0;
+		double NextTry = 0.0;
+		double Until = 0.0;                           // home by then, or they get off wherever they are
 	};
 	struct FRaid
 	{
@@ -98,6 +124,8 @@ private:
 		uint32 GroundRevision = 0;             // of the last look at whether they can still get there
 		double NextWayCheck = 0.0;
 		TMap<int32, FGrudge> Grudges;          // by tribe
+		TArray<FVoyage> Voyages;               // empty: on foot
+		double AshoreSince = -1.0;             // the first of them
 	};
 
 	const FRaidConfig* GetConfig(int32 TribeId) const;
@@ -118,8 +146,8 @@ private:
 	/** Another target from where the raiders are. False: there is none. */
 	bool Retarget(int32 TribeId, FRaid& R, const FRaidConfig& Config);
 	void SetTarget(FRaid& R, AActor* Target) const;
-	/** Seconds the slowest raider walks from From to the target. */
-	float WalkSeconds(const FRaid& R, const FVector& From) const;
+	/** Seconds the slowest raider walks from From to the target, or to To. */
+	float WalkSeconds(const FRaid& R, const FVector& From, const FVector* To = nullptr) const;
 	/** Where to gather: on the way to the target, outside the village. */
 	FVector FindMusterPoint(int32 TribeId, const FVector& Anchor, const AActor* Target) const;
 	/** Braves that could go: strolling or gathering with empty hands, then those who live in houses, nearest to Where first. bUrgent: builders too. OutAll: all Braves of the tribe. */
@@ -128,12 +156,14 @@ private:
 	/** Trained units that are home and free to go. OutArmy: all trained units of the tribe. */
 	void CollectFighters(int32 TribeId, TArray<AShamanUnitBase*>& OutFree, int32& OutArmy) const;
 	bool IsTargetValid(int32 TribeId, const AActor* Target) const;
-	/** Best target the raiders standing at From can reach, or null. */
-	AActor* PickTarget(int32 TribeId, ERaidGoal Goal, const FVector& From, const FRaidConfig& Config) const;
+	/** Can the raiders get to it? */
+	using FReach = TFunctionRef<bool(const AActor*)>;
+	/** Best target the raiders standing at From can reach (on foot, unless Reach says otherwise), or null. */
+	AActor* PickTarget(int32 TribeId, ERaidGoal Goal, const FVector& From, const FRaidConfig& Config, const FReach* Reach = nullptr) const;
 	/** A circle near the raid whose Shaman is dead, if the raiders can damage it: the chance not to miss. */
 	ABuildingActor* FindOpenCircle(int32 TribeId, const FRaid& R, const FRaidConfig& Config) const;
 	/** The follower of another tribe that is worst protected: for a tribe with no buildings left, or none in reach. */
-	AActor* PickFollower(int32 TribeId, const FVector& From, const FRaidConfig& Config, const TArray<FVector>& Defenders) const;
+	AActor* PickFollower(int32 TribeId, const FVector& From, const FRaidConfig& Config, const TArray<FVector>& Defenders, FReach Reach) const;
 	/** A guard tower with somebody up there who can hit those who attack Target, or null. */
 	ABuildingActor* FindCover(int32 TribeId, const AActor* Target) const;
 	bool CanReach(const FVector& From, const AActor* Target) const;
@@ -141,6 +171,32 @@ private:
 	FVector GetCentre(const FRaid& R) const;
 	/** The survivors go home; the rest begins. */
 	void EndRaid(int32 TribeId, FRaid& R, const FRaidConfig* Config, const TCHAR* Why);
+
+	// ---- By boat and balloon (ShamanRaidVoyages.cpp) ----
+	bool CanWalk(const FVector& From, const FVector& To, float Within) const;
+	/** Empty ones that lie ready near the village, where one can walk to from Anchor. */
+	void CollectVehicles(int32 TribeId, const FVector& Anchor, TArray<AShamanVehicle*>& Out) const;
+	/** Where Vehicle can let people off who go for Target, clear of where the Others land. */
+	bool PlanVoyage(const AShamanVehicle* Vehicle, const AActor* Target, const TArray<FVoyage>& Others, FVoyage& Out) const;
+	/** As many of the fleet as it takes for Seats; none that lands farther than that from Target. */
+	void PlanVoyages(const TArray<AShamanVehicle*>& Fleet, const AActor* Target, int32 Seats, float NoFartherThan, TArray<FVoyage>& Out) const;
+	static int32 CountSeats(const TArray<FVoyage>& Voyages);
+	float CrossingSeconds(const AShamanVehicle* Vehicle, const FVector& To) const;
+	/** Every raider gets a place and goes to it. */
+	static void AssignSeats(FRaid& R);
+	static void SendHome(FRaid& R, AShamanUnitBase* Unit);
+	/** Forgets lost vessels and raiders; boats taken on the way join. */
+	void PruneVoyages(int32 TribeId, FRaid& R) const;
+	/** Unit throws from the air and has no business on the ground. */
+	static bool IsHovering(const FRaid& R, const AShamanUnitBase* Unit);
+	void StepBoarding(int32 TribeId, FRaid& R, const FRaidConfig& Config);
+	void StepCrossing(int32 TribeId, FRaid& R, const FRaidConfig& Config);
+	/** An enemy boat near enough is boarded or rammed. True: busy with it. */
+	bool FightAtSea(int32 TribeId, FVoyage& Voyage);
+	void StepHovering(FRaid& R);
+	/** The raid is over: back aboard. False: nobody can, or there is nothing to go back in. */
+	bool StartReturn(int32 TribeId, FRaid& R, const FRaidConfig& Config);
+	void StepReturning(int32 TribeId, FRaid& R);
 
 	TMap<int32, FRaid> Raids;
 	TMap<int32, FRaidConfig> Overrides;

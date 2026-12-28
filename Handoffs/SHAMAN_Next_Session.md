@@ -1,12 +1,12 @@
 # SHAMAN: start here (next session)
 
-State on 2026-12-27. 336 tests; all pass, except that `Shaman.Planet.VolcanoLavaBombs` fails now and then by chance (see the milestone B handoff).
+State on 2026-12-27. 341 tests; all pass, except that `Shaman.Planet.VolcanoLavaBombs` fails now and then by chance (see the milestone B handoff).
 
 **Where to work:** `C:\Shaman UE5`, in a new feature branch cut from `ue5/port`. All earlier branches are merged into `ue5/port`, and `main` (what GitHub shows) is brought up to date from it. The project now starts on the map `PlanetTest`. Backups are in `_Archive` (ignored by Git): never edit or commit them.
 
 **New before this branch:** resource nodes on planets, building placement and construction, the side panel with its round map and spell tiles, the Reincarnation Circle's flash, hidden god-tier spells. The PM has seen pictures of the panel, the map and the flash; nobody has played any of it with a mouse yet.
 
-**This phase: buildings** (`SHAMAN_Ground_Bundles.md` has the plan and the PM's decisions). One milestone at a time, each waits for the PM's OK. A, resources in bundles on the ground: done. B, two more levels for every building (`SHAMAN_Building_Upgrades.md`): done. C, better units from better huts (`SHAMAN_Unit_Levels.md`): done. All on `feature/ground-bundles`, waiting for the PM's check. D, incense at monuments (`SHAMAN_Incense.md`): done, on the same branch. E1, boats (`SHAMAN_Boats.md`): done, on the same branch. Then levels and unlocking (`SHAMAN_Levels_Unlocks.md`): done, on the same branch. E2, balloons (`SHAMAN_Balloons.md`): done. Next: the enemy's use of boats and balloons (the PM wants it, per level). When levels 11 and up are made, name the Balloon Hut in `Levels.csv`.
+**This phase: buildings** (`SHAMAN_Ground_Bundles.md` has the plan and the PM's decisions). One milestone at a time, each waits for the PM's OK. A, resources in bundles on the ground: done. B, two more levels for every building (`SHAMAN_Building_Upgrades.md`): done. C, better units from better huts (`SHAMAN_Unit_Levels.md`): done. All on `feature/ground-bundles`, waiting for the PM's check. D, incense at monuments (`SHAMAN_Incense.md`): done, on the same branch. E1, boats (`SHAMAN_Boats.md`): done, on the same branch. Then levels and unlocking (`SHAMAN_Levels_Unlocks.md`): done, on the same branch. E2, balloons (`SHAMAN_Balloons.md`): done. When levels 11 and up are made, name the Balloon Hut in `Levels.csv`. E3, the enemy's boats and balloons (`SHAMAN_Enemy_Vehicles.md`): built, waits for the PM's OK.
 
 ## What the PM has decided
 - **Planets are the main mode.** Flat maps are ignored for now. Nothing ships flat-only.
@@ -27,6 +27,7 @@ Map `Content/Maps/PlanetTest`. You start with all spells but the four god-tier o
 | `ShamanLockManaRegen max` / `min` / a number / `off` | fixes mana per minute |
 | `ShamanEnemyPassive 0` / `1` | wakes / calms the enemy tribe |
 | `ShamanRaidTest 8` | a small village for you, 8 Warriors for the enemy, and a raid at once |
+| `ShamanRaidTest 8 Boat 2` (or `Balloon`) | the same, and they come in boats of level 2 |
 | `ShamanShowLevels` / `ShamanShowLevels 1` | Warriors, Fire Warriors and Preachers of levels 1 to 3 for you / the enemy |
 | `ShamanShowMonument` | the camera to your monument, with all the incense it holds |
 | `ShamanShowBoats` / `ShamanShowBoats 2 1` | a full boat of yours and an enemy one at sea, of these levels |
@@ -39,6 +40,7 @@ Log: `Saved/Logs/Shaman.log` (editor session). A useful bug report says what you
 
 ## Waiting for the PM's check
 Steps are in each handoff. Newest first:
+000000000000000. `SHAMAN_Enemy_Vehicles.md`: the enemy's boats and balloons
 0000000000000. `SHAMAN_Levels_Unlocks.md`: levels, locked huts and spells, enemies per level
 000000000000. `SHAMAN_Boats.md`: Boat Hut, boats of three levels, boarding and ramming
 00000000000. `SHAMAN_Incense.md`: monuments on planets, incense, and who fetches it

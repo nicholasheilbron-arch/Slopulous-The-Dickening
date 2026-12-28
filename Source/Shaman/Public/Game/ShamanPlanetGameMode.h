@@ -85,8 +85,8 @@ public:
 	 *  with the frame time since the last one in the log. The game ends after Shots of them. Tools/film_enemy_village.ps1 runs it. */
 	UFUNCTION(Exec) void ShamanFilmVillage(float EverySeconds, int32 Shots);
 	/** To try raids without waiting: a small village for the player, an army of Fighters for the enemy, which wakes up and raids
-	 *  at once. The rest between raids is as always. */
-	UFUNCTION(Exec) void ShamanRaidTest(int32 Fighters);
+	 *  at once. The rest between raids is as always. By: "Boat" or "Balloon", and it gets enough of those (of VehicleLevel) and goes in them. */
+	UFUNCTION(Exec) void ShamanRaidTest(int32 Fighters, const FString& By = TEXT(""), int32 VehicleLevel = 1);
 	/** Testing: Warriors, Fire Warriors and Preachers of levels 1, 2 and 3 for Tribe, in rows beside the player's circle.
 	 *  bFilm: takes a picture of them (Village_00.png) and quits. */
 	UFUNCTION(Exec) void ShamanShowLevels(int32 Tribe = 0, bool bFilm = false);
@@ -100,7 +100,7 @@ public:
 	UFUNCTION(Exec) void ShamanShowBoats(int32 Mine = 3, int32 Theirs = 2, bool bFilm = false);
 	/** Films that raid as the player sees it in RTS mode, with the HUD: a screenshot every EverySeconds of game time, looking at
 	 *  what the raiders are after. The game ends after Shots of them. Tools/film_enemy_village.ps1 -Raid runs it. */
-	UFUNCTION(Exec) void ShamanFilmRaid(float EverySeconds, int32 Shots);
+	UFUNCTION(Exec) void ShamanFilmRaid(float EverySeconds, int32 Shots, const FString& By = TEXT(""), int32 VehicleLevel = 1);
 	/** Starts a level of the game from the beginning; 0 = back to the sandbox. */
 	UFUNCTION(Exec) void ShamanLevel(int32 Number);
 	/** Every working spell, fully charged; super spells as temporary charges. */

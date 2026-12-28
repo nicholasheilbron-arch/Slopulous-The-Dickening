@@ -13,6 +13,7 @@
 #include "Navigation/ShamanSurfaceNavigation.h"
 #include "Terrain/ShamanSpace.h"
 #include "Terrain/ShamanTerrainSubsystem.h"
+#include "Vehicles/ShamanVehicle.h"
 #include "World/ResourceNode.h"
 #include "World/ShamanGround.h"
 #include "World/ShamanSacredGround.h"
@@ -491,6 +492,37 @@ bool UShamanSettlementAISubsystem::FindSpot(int32 TribeId, FName BuildingId, con
 			{ return !Towers.ContainsByPredicate([&](const FVector& T) { return FShamanSpace::HorizontalDistance(this, T, P) < Config.TowerSpacing; }); })) return true;
 		return false;
 	}
+	const FVehicleRow* Vehicle = AShamanVehicle::FindRow(this, Row->BuildsVehicleId);
+	if (Vehicle && Vehicle->FlyHeight <= 0.f)
+	{
+		// Along the coast round its build zones, the nearest first; only by a sea that leads to another tribe.
+		TArray<FVector> Zones, Shore;
+		TArray<float> Radii;
+		UShamanConstructionSubsystem::Get(this)->GetBuildZones(TribeId, Zones, Radii);
+		for (int32 Z = 0; Z < Zones.Num(); ++Z)
+			for (int32 K = 0; K < 8; ++K)
+			{
+				FVector At;
+				const FVector Edge = FShamanSpace::OffsetAlongGround(this, Zones[Z], FVector2D(Radii[Z] * 0.8f, 0.f).GetRotated(K * 45.f));
+				if (!AShamanVehicle::FindLaunchSpot(this, *Vehicle, Edge, Row->ShoreReach + 600.f, At)) continue;
+				if (!Shore.ContainsByPredicate([&](const FVector& P) { return FShamanSpace::HorizontalDistance(this, P, At) < 700.f; })) Shore.Add(At);
+			}
+		if (Shore.Num() == 0) return false;
+		Shore.Sort([&](const FVector& A, const FVector& B) { return FVector::DistSquared(A, Anchor) < FVector::DistSquared(B, Anchor); });
+		const FVector Sea = Shore[0];
+		FVector Vessel, Ashore;
+		bool bLeads = false;
+		for (int32 Id = 0; Id < Tribes->GetNumTribes() && !bLeads; ++Id)
+		{
+			FVector Other;
+			if (Id == TribeId || Tribes->IsTribeEliminated(Id) || !Tribes->GetSettlementAnchor(Id, Other)) continue;
+			bLeads = AShamanVehicle::FindLandingFor(this, *Vehicle, Other, Sea, 0.f, [&](const FVector&, const FVector& Land)
+				{ const UShamanTerrainSubsystem* T = UShamanTerrainSubsystem::Get(this); return FShamanSurfaceNavigation::Get().IsReachable(*T, Land, Other, 600.f); }, Vessel, Ashore);
+		}
+		for (int32 I = 0; bLeads && I < FMath::Min(Shore.Num(), 8); ++I)
+			if (FindSpotAround(TribeId, BuildingId, Shore[I], 300.f, Row->ShoreReach + Row->GetFootprintRadius(), S, Config, OutSpot, OutYaw, [](const FVector&) { return true; })) return true;
+		return false;
+	}
 	// Far from water few are born: once the build order's houses stand, new ones move towards it, as far as the build zone goes.
 	// Where water is so far that hardly anybody would be born, the first houses do too.
 	int32 Houses = 0;
@@ -827,6 +859,11 @@ void UShamanSettlementAISubsystem::Decide(int32 TribeId, FSettlement& S, const F
 
 	ManTowers(TribeId, Plan);
 
+	const UShamanRaidSubsystem* Raids = UShamanRaidSubsystem::Get(this);
+	const bool bVehicles = Raids && Raids->UsesVehicles(TribeId);
+	int32 Trained = 0;
+	for (const AShamanUnitBase* U : Tribes->GetFollowers(TribeId)) Trained += U && U->IsAlive() && U->GetRow().Role != EUnitRole::Brave ? 1 : 0;
+
 	// 4. The next building, placed once the stockpile holds all of it (so its builders never stand around).
 	if (!Site)
 	{
@@ -837,6 +874,9 @@ void UShamanSettlementAISubsystem::Decide(int32 TribeId, FSettlement& S, const F
 		Growth.bWantsOutpost = Beyond != nullptr;
 		for (const AShamanUnitBase* U : Tribes->GetFollowers(TribeId)) 
 			if (U && U->IsAlive() && U->GetRow().Role != EUnitRole::Brave) { ++Growth.Trained; Growth.Throwers += U->HasRangedAttack() ? 1 : 0; }
+		int32 Yards = 0; // the next one waits for a bigger army: all at once would starve a small village
+		for (const ABuildingActor* B : Tribes->GetBuildings(TribeId)) Yards += B && !B->IsPendingKillPending() && B->BuildsVehicles() ? 1 : 0;
+		if (bVehicles && Growth.Trained >= Config.TrainedForVehicles * (Yards + 1)) Growth.VehicleHuts = Config.VehicleHuts;
 		for (const FName& Id : Config.BuildOrder)
 			if (const FBuildingRow* R = UShamanConstructionSubsystem::FindBuildingRow(this, Id)) if (!R->TrainsUnitId.IsNone() && Tribes->GetMaxBuildingLevel(TribeId, Id) > 0) Growth.Trainers.Add(R->TrainsUnitId, Id);
 		TArray<FName> Cramped;
@@ -871,7 +911,7 @@ void UShamanSettlementAISubsystem::Decide(int32 TribeId, FSettlement& S, const F
 			}
 			else
 			{
-				S.NoRoom.Add(Next, Clock + Config.RetrySeconds);
+				S.NoRoom.Add(Next, Clock + Config.RetrySeconds * (Row->BuildsVehicleId.IsNone() ? 1.f : 5.f)); // the sea won't come nearer
 				UE_LOG(LogShaman, Log, TEXT("[Settlement] tribe %d found no room for a %s."), TribeId, *Next.ToString());
 			}
 		}
@@ -879,10 +919,28 @@ void UShamanSettlementAISubsystem::Decide(int32 TribeId, FSettlement& S, const F
 
 	// 4b. Levels to order. Houses get theirs from their residents, as they do the first ones; a tower or a training
 	// building is one more job for builders, one at a time, saved for after the next building. The lowest level goes first.
+	// Something to do at a finished building (a level, a boat): ordered once it can be paid, then staffed. True: it goes on.
+	auto RunJob = [&](ABuildingActor* B, const FResourceCost& Cost, bool bMayOrder, TFunctionRef<bool()> Order)
+	{
+		const FResourceCost AtDoor = B->IsUpgradeOrdered() ? B->GetRenovationState().Delivered : FResourceCost();
+		FResourceCost Left;
+		for (EResourceType T : GShamanResources) FConstructionRules::AddOne(Left, T, FMath::Max(0, Cost.Get(T) - AtDoor.Get(T)));
+		const bool bGoes = B->IsUpgradeOrdered() || (bMayOrder && CanPayOnTop(Left) && Order());
+		AddDemand(Left);
+		EResourceType Fetch;
+		if (bGoes && B->GetNextBuilderStep(Stock, Fetch) == EBuilderStep::Stalled)
+		{
+			// As at a site: the builder goes and gathers what is missing, unless a bundle is still on its way.
+			if (B->GetRenovationState().InFlight.IsFree())
+				for (FWorker& W : Workers)
+					if (W.bBuilding && W.Target == B && Release(S, W.Member, TEXT("SiteShort"))) { W.bBuilding = false; W.bFree = true; }
+		}
+		else if (bGoes && !B->NeedsRepair()) StaffBuilding(S, B, 1, Workers);
+		return bGoes;
+	};
+	bool bJob = false; // one at a time
 	if (Config.bUpgradeBuildings && Config.bKeepGrowing)
 	{
-		int32 Trained = 0;
-		for (const AShamanUnitBase* U : Tribes->GetFollowers(TribeId)) Trained += U && U->IsAlive() && U->GetRow().Role != EUnitRole::Brave ? 1 : 0;
 		int32 HutLevels = 0; // gained by all its training buildings
 		for (const ABuildingActor* B : Tribes->GetBuildings(TribeId)) HutLevels += B && !B->IsPendingKillPending() && B->IsTrainingBuilding() ? B->GetHouseLevel() : 0;
 		ABuildingActor* Better = nullptr; // under way, else one that could be
@@ -890,8 +948,9 @@ void UShamanSettlementAISubsystem::Decide(int32 TribeId, FSettlement& S, const F
 		{
 			if (!B || B->IsPendingKillPending() || B->IsBurning()) continue;
 			if (B->IsHouse() && B->CanOrderUpgrade() && B->GetResidents().Num() > 0) B->OrderUpgrade();
-			if ((!B->IsGuardTower() && !B->IsTrainingBuilding()) || IsAvoided(S, B) || (Better && Better->IsUpgradeOrdered())) continue;
+			if (B->IsVehicleOrdered() || (!B->IsGuardTower() && !B->IsTrainingBuilding() && !(bVehicles && B->BuildsVehicles())) || IsAvoided(S, B) || (Better && Better->IsUpgradeOrdered())) continue;
 			if (B->IsTrainingBuilding() && !B->IsUpgradeOrdered() && Trained < Config.TrainedPerHutLevel * (HutLevels + 1)) continue;
+			if (B->BuildsVehicles() && !B->IsUpgradeOrdered() && Trained < Config.TrainedForVehicles + Config.TrainedPerHutLevel * 2 * (B->GetHouseLevel() + 1)) continue;
 			if (B->IsUpgradeOrdered() || ((!Better || B->GetHouseLevel() < Better->GetHouseLevel()) && B->CanOrderUpgrade() && CanObtain(B->GetNextUpgrade()->Cost))) Better = B;
 		}
 		if (Better)
@@ -899,21 +958,36 @@ void UShamanSettlementAISubsystem::Decide(int32 TribeId, FSettlement& S, const F
 			// Whoever is in line there comes out first: nobody goes in once it is ordered.
 			const bool bTraining = Better->IsTrainingBuilding() && (Better->GetTrainingQueueLength() > 0
 				|| Workers.ContainsByPredicate([Better](const FWorker& W) { return W.bTraining && W.Target == Better; }));
-			const FResourceCost AtDoor = Better->IsUpgradeOrdered() ? Better->GetRenovationState().Delivered : FResourceCost();
-			FResourceCost Left;
-			for (EResourceType T : GShamanResources) FConstructionRules::AddOne(Left, T, FMath::Max(0, Better->GetNextUpgrade()->Cost.Get(T) - AtDoor.Get(T)));
-			const bool bGoes = Better->IsUpgradeOrdered() || (!Site && !bTraining && CanPayOnTop(Left) && Better->OrderUpgrade());
-			AddDemand(Left);
-			EResourceType Fetch;
-			if (bGoes && Better->GetNextBuilderStep(Stock, Fetch) == EBuilderStep::Stalled)
-			{
-				// As at a site: the builder goes and gathers what is missing, unless a bundle is still on its way.
-				if (Better->GetRenovationState().InFlight.IsFree())
-					for (FWorker& W : Workers)
-						if (W.bBuilding && W.Target == Better && Release(S, W.Member, TEXT("SiteShort"))) { W.bBuilding = false; W.bFree = true; }
-			}
-			else if (bGoes && !Better->NeedsRepair()) StaffBuilding(S, Better, 1, Workers);
+			const bool bGoes = bJob = RunJob(Better, Better->GetNextUpgrade()->Cost, !Site && !bTraining, [Better]() { return Better->OrderUpgrade(); });
 			Plan.Add(FString::Printf(TEXT("%s %s"), bGoes ? TEXT("upgrading") : TEXT("saving to upgrade"), *Better->BuildingId.ToString()));
+		}
+	}
+
+	// 4c. Boats and balloons for its raids. One that lies on a foreign shore is as good as lost, but there is an end to it.
+	if (bVehicles && Trained >= Config.TrainedForVehicles)
+	{
+		ABuildingActor* Yard = nullptr;
+		for (ABuildingActor* B : Tribes->GetBuildings(TribeId))
+		{
+			if (!B || B->IsPendingKillPending() || !B->BuildsVehicles() || B->IsBurning() || IsAvoided(S, B)) continue;
+			if (B->IsVehicleOrdered()) { Yard = B; break; }
+			if (Yard || bJob || !B->CanOrderVehicle() || !CanObtain(B->GetVehicleLevel()->Cost)) continue;
+			int32 Ready = 0, ReadyAsGood = 0, All = 0;
+			for (TActorIterator<AShamanVehicle> It(GetWorld()); It; ++It)
+			{
+				if (!IsValid(*It) || !It->IsAlive() || It->GetTribeId() != TribeId || It->VehicleId != B->GetRow().BuildsVehicleId) continue;
+				++All;
+				if (!Raids->IsOnVoyage(*It) && !Raids->IsAtHome(*It)) continue;
+				++Ready;
+				ReadyAsGood += It->Level >= B->GetHouseLevel() ? 1 : 0;
+			}
+			const int32 Wanted = Config.VehiclesPerHut;
+			if (Wanted > 0 && All < 2 * Wanted + 1 && (Ready < Wanted || (Ready == Wanted && ReadyAsGood == 0))) Yard = B; // the hut got better: one of the new kind on top
+		}
+		if (Yard)
+		{
+			const bool bGoes = RunJob(Yard, Yard->GetVehicleLevel()->Cost, !Site && !bJob, [Yard]() { return Yard->OrderVehicle(); });
+			Plan.Add(FString::Printf(TEXT("%s a %s"), bGoes ? TEXT("building") : TEXT("saving for"), *Yard->GetRow().BuildsVehicleId.ToString()));
 		}
 	}
 

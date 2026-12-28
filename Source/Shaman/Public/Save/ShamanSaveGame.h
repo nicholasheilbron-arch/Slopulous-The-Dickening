@@ -53,6 +53,21 @@ struct SHAMAN_API FShamanSavedGrudge
 	UPROPERTY() int32 CulpritRecord = INDEX_NONE;
 };
 
+/** A boat or balloon of a raid (version 26). */
+USTRUCT()
+struct SHAMAN_API FShamanSavedVoyage
+{
+	GENERATED_BODY()
+	UPROPERTY() int32 VehicleRecord = INDEX_NONE;
+	UPROPERTY() TArray<int32> CrewRecords;
+	UPROPERTY() FVector Landing = FVector::ZeroVector;
+	UPROPERTY() FVector Ashore = FVector::ZeroVector;
+	UPROPERTY() FVector Home = FVector::ZeroVector;
+	UPROPERTY() bool bHovers = false;
+	UPROPERTY() bool bHomeward = false;
+	UPROPERTY() float Remaining = 0.f;
+};
+
 /** A tribe's raid, or its rest between raids (Phase 4.2, version 8). Units and the target are record ids. */
 USTRUCT()
 struct SHAMAN_API FShamanSavedRaid
@@ -74,6 +89,9 @@ struct SHAMAN_API FShamanSavedRaid
 	UPROPERTY() float RallyRemaining = -1.f;
 	/** Version 18: who provoked the tribe. */
 	UPROPERTY() TArray<FShamanSavedGrudge> Grudges;
+	/** Version 26: raids by boat and balloon, and the rest that waits for them to come home. */
+	UPROPERTY() TArray<FShamanSavedVoyage> Voyages;
+	UPROPERTY() float RestRemaining = 0.f;
 };
 
 /**

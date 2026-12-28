@@ -105,6 +105,39 @@ bool AShamanVehicle::FindLaunchSpot(const UObject* Ctx, const FVehicleRow& R, co
 	});
 }
 
+bool AShamanVehicle::FindLandingFor(const UObject* Ctx, const FVehicleRow& R, const FVector& Goal, const FVector& From, float Short,
+	TFunctionRef<bool(const FVector&, const FVector&)> Accept, FVector& OutVessel, FVector& OutAshore)
+{
+	const UShamanTerrainSubsystem* T = UShamanTerrainSubsystem::Get(Ctx);
+	if (!T || !T->IsPlanetActive()) return false;
+	if (R.FlyHeight > 0.f)
+	{
+		const FVector2D Side = FShamanSpace::GroundOffset(Ctx, Goal, From).GetSafeNormal();
+		for (const float Turn : { 0.f, 40.f, -40.f, 80.f, -80.f, 130.f, -130.f, 180.f })
+			if (FindGround(Ctx, FShamanSpace::OffsetAlongGround(Ctx, Goal, Side.GetRotated(Turn) * Short), 700.f, nullptr, OutVessel) && Accept(OutVessel, OutVessel))
+			{
+				OutAshore = OutVessel;
+				return true;
+			}
+		return false;
+	}
+	// The points of the sea come nearest first. Enough of them without a landing: there is none worth the way.
+	int32 Tried = 0;
+	return FShamanSurfaceNavigation::Water(R.Draught).FindWater(*T, Goal, SearchForShore, OutVessel, &From, [&](const FVector& At)
+	{
+		if (++Tried > 500) return false;
+		for (float Out = 150.f; Out <= R.LandingReach * 0.8f; Out += 130.f)
+			for (int32 i = 0; i < 12; ++i)
+			{
+				const FVector Spot = FShamanSpace::OffsetAlongGround(Ctx, At, FVector2D(Out, 0.f).GetRotated(i * 30.f));
+				if (!IsLandingSpot(Ctx, *T, Spot) || !Accept(At, Spot)) continue;
+				FShamanSpace::ProjectToGround(Ctx, Spot, OutAshore);
+				return true;
+			}
+		return false;
+	});
+}
+
 void AShamanVehicle::BeginPlay()
 {
 	Super::BeginPlay();
@@ -727,6 +760,8 @@ void AShamanVehicle::KeepApart(float Dt)
 		if (O == this || !IsValid(O) || !O->IsAlive() || O == Target.Get() || O->Target.Get() == this || O == Grapple.Get()) continue;
 		if (Flies() != O->Flies() || (Flies() && (!IsAirborne() || !O->IsAirborne()))) continue; // over or under it
 		const float Apart = FShamanSpace::HorizontalDistance(this, GetActorLocation(), O->GetActorLocation()), Room = (GetLength() + O->GetLength()) * (Flies() ? 0.8f : 0.4f);
+		// Coming down, it holds its place: landing places lie closer together than that, and two would keep each other up for ever.
+		if (Flies() && Order == EVehicleOrder::Sail && bLands && FShamanSpace::HorizontalDistance(this, GetActorLocation(), Goal) < Room) continue;
 		if (Apart < Room) Shift(-FShamanSpace::HorizontalDirection(this, GetActorLocation(), O->GetActorLocation()) * (Apart > 1.f ? 120.f : 0.f) * Dt);
 	}
 }

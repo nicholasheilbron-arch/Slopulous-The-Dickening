@@ -127,6 +127,8 @@ static void CheckLevels(FAutomationTestBase& Test, const UShamanGameData& Source
 			const FTribeDefinition& E = Data->Tribes[T];
 			Test.TestTrue(Where + TEXT(": an enemy with a name, that isn't you and has limits"), !E.DisplayName.IsEmpty() && !E.bPlayerControlled && E.Unlocks.bLimited && E.StartingSpells.Num() > 0);
 			CheckTribe(E, Where + TEXT(", ") + E.DisplayName.ToString());
+			const int32 Boats = E.Unlocks.GetMaxLevel(TEXT("BoatHut"), Data->AlwaysUnlockedBuildings);
+			Test.TestTrue(Where + TEXT(": enemies have boats from level 9 on, and room in their plan to build them"), L < 9 ? Boats == 0 : (Boats == 0 || E.Settlement.bKeepGrowing || E.Settlement.BuildOrder.Contains(TEXT("BoatHut"))));
 		}
 	}
 	// The level about Preachers: three houses and a temple, and no more.
@@ -134,6 +136,8 @@ static void CheckLevels(FAutomationTestBase& Test, const UShamanGameData& Source
 	FShamanLevels::Apply(*Data, 3);
 	Test.TestTrue(TEXT("Level 3: a fixed plan is read in full"), Data->Tribes[1].Settlement.BuildOrder.Num() == 5 && !Data->Tribes[1].Settlement.bKeepGrowing
 		&& Data->Tribes[1].Raids.MaxRaiders == 5 && Data->Tribes[1].Settlement.ArmyMix.Num() == 3);
+	FShamanLevels::Apply(*Data, 9);
+	Test.TestTrue(TEXT("Level 9: Red goes for boats early, the rest of its plan is as always"), Data->Tribes[1].Settlement.TrainedForVehicles == 4 && Data->Tribes[1].Settlement.bKeepGrowing && Data->Tribes[1].Settlement.BuildOrder.Num() == FSettlementAIConfig().BuildOrder.Num());
 	const FShamanLevelRow* Fifth = FShamanLevels::Find(Source, 5);
 	Test.TestTrue(TEXT("Level 5: a Stone Head"), Fifth && Fifth->Monuments.Num() == 1 && Fifth->Monuments[0].Kind == TEXT("StoneHead") && Fifth->Monuments[0].Place == EMonumentPlace::Between && Fifth->Monuments[0].Charges == 3);
 	Test.TestFalse(TEXT("No level 0"), FShamanLevels::Apply(*Data, 0));

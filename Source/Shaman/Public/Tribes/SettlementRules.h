@@ -93,6 +93,13 @@ struct SHAMAN_API FSettlementAIConfig
 	/** How far from the settlement centre it looks for resources to build towards. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlement|Growth", meta=(ClampMin="0")) float ExploreRadius = 12000.f;
 
+	/** Huts that build boats and balloons, one of each, for its raids (FRaidConfig::VehicleShare). Only where FTribeUnlocks lets the tribe
+	 *  build them, once it has this many trained units, and as many again for each further one; a hut in BuildOrder is built in its turn. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlement|Vehicles") TArray<FName> VehicleHuts;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlement|Vehicles", meta=(ClampMin="0")) int32 TrainedForVehicles = 10; // at 4 it had a fifth fewer people after 20 minutes, at 10 hardly any
+	/** Boats (or balloons) it keeps ready for each kind of hut. Lost ones are built again. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlement|Vehicles", meta=(ClampMin="0")) int32 VehiclesPerHut = 2;
+
 	/** Clear ground kept round every building, so that people get through the village (at least the BuildingSpacing everyone keeps). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Settlement", meta=(ClampMin="0")) float StreetWidth = 250.f;
 
@@ -125,6 +132,8 @@ struct SHAMAN_API FSettlementGrowth
 	bool bWantsOutpost = false;
 	/** Training buildings of the build order: the unit each trains -> its id. */
 	TMap<FName, FName> Trainers;
+	/** Huts for boats and balloons it has use for. */
+	TArray<FName> VehicleHuts;
 };
 
 /** The decisions, free of actors (Shaman.Settlement.Rules). */

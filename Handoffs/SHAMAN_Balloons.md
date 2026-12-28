@@ -1,6 +1,6 @@
 # SHAMAN: balloons (buildings, milestone E2)
 
-Branch `feature/ground-bundles`, on top of boats (`SHAMAN_Boats.md`) and levels (`SHAMAN_Levels_Unlocks.md`). Next, after the PM's OK: the enemy's use of boats and balloons, per level.
+Branch `feature/ground-bundles`, on top of boats (`SHAMAN_Boats.md`) and levels (`SHAMAN_Levels_Unlocks.md`). Next: the enemy's boats and balloons (`SHAMAN_Enemy_Vehicles.md`).
 
 ## How it works
 1. **Build a Balloon Hut** (11 wood), anywhere a building may stand; it needs no shore.
@@ -38,7 +38,7 @@ No level names the Balloon Hut yet, so it is locked on levels 1 to 10. The PM's 
 Numbers are in `Content/Data/Vehicles.csv` and the BalloonHut row of `Content/Data/Buildings.csv` (reload the tables after a change).
 
 ## Not in this milestone
-- The enemy doesn't build or fly balloons.
+- The enemy builds and flies balloons since `SHAMAN_Enemy_Vehicles.md`, but no level allows it any yet.
 - Those aboard throw at units, not at buildings.
 - Placeholder shapes, no sounds or effects.
 

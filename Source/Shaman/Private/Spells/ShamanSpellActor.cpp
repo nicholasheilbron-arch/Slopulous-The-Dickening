@@ -116,7 +116,7 @@ void AShamanSpellActor::FindUnits(const FVector& Center, float Range, TArray<ASh
 	for (UTribeMemberComponent* M : Near)
 	{
 		AShamanUnitBase* U = Cast<AShamanUnitBase>(M ? M->GetOwner() : nullptr);
-		if (U && U->IsAlive() && !U->IsInsideBuilding() && Affects(U)
+		if (U && U->IsAlive() && !U->IsInsideBuilding() && Affects(U) && (ReachesSky() || !U->IsAirborne())
 			&& FShamanSpace::HorizontalDistance(this, Center, U->GetActorLocation()) <= Range) Out.Add(U);
 	}
 }
@@ -167,7 +167,7 @@ void AShamanSpellActor::HurtVehicles(const FVector& Center, float Range, float A
 	AShamanVehicle::HurtNear(this, Center, Range, Caster.Get(), [&](const AShamanVehicle& V, float Distance)
 	{
 		return Affects(&V) ? Amount * FStrikeRules::Falloff(Distance, Range) + V.GetMaxHealth() * Share * BuildingMultiplier : 0.f;
-	});
+	}, ReachesSky());
 }
 
 void AShamanSpellActor::MakeObsidian(const FVector& Where)

@@ -104,6 +104,8 @@ public:
 	class AShamanVehicle* GetVehicle() const;
 	/** The vehicle moved: this unit stands at Stand now. */
 	void RideAt(const FVector& Stand);
+	/** Aboard something that flies, too high for what happens on the ground. */
+	bool IsAirborne() const;
 	/** On a deck this unit can't reach by hand: only what is thrown gets there. */
 	bool IsOutOfReachAboard(const AActor* Other) const;
 
@@ -269,6 +271,9 @@ protected:
 	/** Keeps the unit on the roof, and notices when it no longer is there. */
 	void UpdateTower();
 	bool bAboard = false;
+	/** Fell out of a balloon: share of full health it loses when it hits the ground. */
+	float FallShare = 0.f;
+	void AdvanceFall();
 	TWeakObjectPtr<AActor> Vehicle; // likewise
 	bool bOnTower = false;
 	TWeakObjectPtr<AActor> Tower; // an AActor pointer: the save system's reference type

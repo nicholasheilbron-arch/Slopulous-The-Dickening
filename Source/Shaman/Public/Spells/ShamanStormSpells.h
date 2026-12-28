@@ -14,6 +14,7 @@ class SHAMAN_API AShamanTornado : public AShamanSpellActor
 public:
 	virtual FVector GetSpawnLocation(const FSpellEffectContext& Ctx) const override { return SurfaceAt(Ctx.Caster, Ctx.Target); }
 	virtual bool LiesOnGround() const override { return false; }
+	virtual bool ReachesSky() const override { return true; }
 	int32 GetThrows() const { return Throws; }
 protected:
 	virtual void Step(float Dt) override;

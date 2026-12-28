@@ -354,7 +354,7 @@ void AShamanCharacter::UpdateFocus()
 
 FText AShamanCharacter::GetFocusText() const
 {
-	if (GetVehicle()) return NSLOCTEXT("Shaman", "LeaveBoat", "[E] Go ashore");
+	if (const AShamanVehicle* V = GetVehicle()) return !V->Flies() ? NSLOCTEXT("Shaman", "LeaveBoat", "[E] Go ashore") : V->IsAirborne() ? NSLOCTEXT("Shaman", "LandBalloon", "[E] Land") : NSLOCTEXT("Shaman", "LeaveBalloon", "[E] Get off");
 	if (GetTower()) return NSLOCTEXT("Shaman", "LeaveTower", "[E] Climb down");
 	const IShamanInteractable* I = Cast<IShamanInteractable>(FocusedInteractable.Get());
 	return I ? I->GetInteractionText(this) : FText::GetEmpty();

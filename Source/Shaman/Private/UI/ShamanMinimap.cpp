@@ -196,6 +196,12 @@ void AShamanHUD::DrawMap(const AShamanCharacter* S, const AShamanPlayerControlle
 	for (TActorIterator<AShamanVehicle> It(GetWorld()); It; ++It) // a hull seen from the side
 		if (IsValid(*It) && It->IsAlive() && SpotOf(*It, At))
 		{
+			if (It->Flies()) // round from above
+			{
+				DrawDisc(At, 3.8f * UI, FLinearColor(0.f, 0.f, 0.f, 0.85f));
+				DrawDisc(At, 2.9f * UI, It->GetAboard().Num() > 0 ? ShamanVisuals::GetTeamColor(this, It->GetTribeId(), Mine) : FLinearColor(0.75f, 0.72f, 0.65f));
+				continue;
+			}
 			DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.85f), At.X - 5.f * UI, At.Y - 2.4f * UI, 10.f * UI, 4.8f * UI);
 			DrawRect(It->GetAboard().Num() > 0 ? ShamanVisuals::GetTeamColor(this, It->GetTribeId(), Mine) : FLinearColor(0.75f, 0.72f, 0.65f), At.X - 4.f * UI, At.Y - 1.4f * UI, 8.f * UI, 2.8f * UI);
 		}

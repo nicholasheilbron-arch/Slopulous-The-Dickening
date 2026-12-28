@@ -82,6 +82,8 @@ protected:
 	const FSpellTuning& Tuning() const;
 	/** Spell rules for this cast: the row's target filter and friendly fire, seen from the caster's tribe. Never the caster. */
 	bool Affects(const AActor* Target) const;
+	/** It reaches whoever flies over it (a tornado). Other spells of this kind stay on the ground. */
+	virtual bool ReachesSky() const { return false; }
 	/** Living units outdoors within Range along the ground that the spell affects. */
 	void FindUnits(const FVector& Center, float Range, TArray<AShamanUnitBase*>& Out) const;
 	/** Buildings the spell affects with a wall within Range. */

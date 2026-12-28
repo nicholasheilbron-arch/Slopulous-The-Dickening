@@ -144,7 +144,7 @@ FPlacementCheck UShamanConstructionSubsystem::CheckPlacement(int32 TribeId, FNam
 	{
 		const FVehicleRow* Vehicle = AShamanVehicle::FindRow(this, Row->BuildsVehicleId);
 		FVector Water;
-		if (!Vehicle || !AShamanVehicle::FindLaunchSpot(this, *Vehicle, Ground, Row->ShoreReach, Water)) Out.Result = EPlacementResult::NoShore;
+		if (!Vehicle || (Vehicle->FlyHeight <= 0.f && !AShamanVehicle::FindLaunchSpot(this, *Vehicle, Ground, Row->ShoreReach, Water))) Out.Result = EPlacementResult::NoShore;
 	}
 	return Out;
 }

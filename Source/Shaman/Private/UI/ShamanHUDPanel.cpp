@@ -16,6 +16,7 @@
 #include "TribeComponent.h"
 #include "Tribes/ShamanPopulationSubsystem.h"
 #include "Tribes/TribeSubsystem.h"
+#include "Vehicles/ShamanVehicle.h"
 
 namespace
 {
@@ -112,6 +113,16 @@ void AShamanHUD::DrawBuildingIcon(const FBuildingRow& Row, const FVector2D& C, f
 		FillPoly({ { -0.3f, -0.4f }, { 0.3f, -0.4f }, { 0.42f, 0.9f }, { -0.42f, 0.9f } }, C, R, Wall);
 		FillPoly({ { -0.55f, -0.55f }, { 0.55f, -0.55f }, { 0.55f, -0.35f }, { -0.55f, -0.35f } }, C, R, Roof);
 		FillPoly({ { 0.f, -1.f }, { 0.5f, -0.62f }, { -0.5f, -0.62f } }, C, R, Roof);
+		return;
+	}
+	const FVehicleRow* Builds = AShamanVehicle::FindRow(this, Row.BuildsVehicleId);
+	if (Builds && Builds->FlyHeight > 0.f) // a balloon
+	{
+		DrawDisc(C + FVector2D(0.f, -0.32f * R), 0.62f * R, FLinearColor(0.95f, 0.92f, 0.8f));
+		FillPoly({ { -0.16f, -0.92f }, { 0.16f, -0.92f }, { 0.22f, -0.32f }, { 0.16f, 0.28f }, { -0.16f, 0.28f }, { -0.22f, -0.32f } }, C, R, FLinearColor(0.75f, 0.3f, 0.2f));
+		FillPoly({ { -0.36f, 0.2f }, { -0.28f, 0.2f }, { -0.18f, 0.62f }, { -0.24f, 0.62f } }, C, R, Roof);
+		FillPoly({ { 0.28f, 0.2f }, { 0.36f, 0.2f }, { 0.24f, 0.62f }, { 0.18f, 0.62f } }, C, R, Roof);
+		FillPoly({ { -0.28f, 0.6f }, { 0.28f, 0.6f }, { 0.22f, 0.95f }, { -0.22f, 0.95f } }, C, R, Roof);
 		return;
 	}
 	if (!Row.BuildsVehicleId.IsNone()) // a boat under sail

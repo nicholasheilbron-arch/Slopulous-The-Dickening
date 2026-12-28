@@ -164,6 +164,8 @@ public:
 	/** RMB on an own or empty boat: Units go aboard, she first, as many as fit. One of the tribe's own out at sea comes for them;
 	 *  from another boat they take an empty one. Returns how many got the order. */
 	int32 CommandBoard(const TArray<AShamanUnitBase*>& Units, class AShamanVehicle* Boat);
+	/** The balloons of Units fly there and stay in the air, with everybody aboard. How many go. */
+	int32 CommandHover(const TArray<AShamanUnitBase*>& Units, const FVector& Where);
 	/** RMB on an enemy's boat: the boats that Units are in ram it, else board it, else follow it and throw. bBoard (Shift): board
 	 *  rather than ram. Returns how many boats go. */
 	int32 CommandAttackVehicle(const TArray<AShamanUnitBase*>& Units, class AShamanVehicle* Enemy, bool bBoard);

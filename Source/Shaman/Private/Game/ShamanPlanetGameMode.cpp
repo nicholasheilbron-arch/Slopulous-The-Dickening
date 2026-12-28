@@ -500,6 +500,33 @@ void AShamanPlanetGameMode::ShamanShowBoats(int32 Mine, int32 Theirs, bool bFilm
 	GetWorldTimerManager().SetTimer(FilmTimer, FTimerDelegate::CreateWeakLambda(this, [this]() { UKismetSystemLibrary::QuitGame(this, nullptr, EQuitPreference::Quit, false); }), 11.f, false);
 }
 
+void AShamanPlanetGameMode::ShamanShowBalloons(bool bFilm)
+{
+	const UTribeSubsystem* Tribes = GetWorld()->GetSubsystem<UTribeSubsystem>();
+	const ABuildingActor* Home = Tribes ? Tribes->GetReincarnationCircle(0) : nullptr;
+	const FVehicleRow* Row = AShamanVehicle::FindRow(this, TEXT("Balloon"));
+	AShamanPlayerController* PC = Cast<AShamanPlayerController>(GetWorld()->GetFirstPlayerController());
+	if (!Home || !Row || !PC) return;
+	FVector Middle = Home->GetActorLocation();
+	for (int32 Level = 0; Level < 3; ++Level)
+	{
+		FVector At;
+		if (!AShamanVehicle::FindLaunchSpot(this, *Row, FShamanSpace::OffsetAlongGround(this, Home->GetActorLocation(), FVector2D(1300.f, (Level - 1) * 1100.f)), 6000.f, At)) continue;
+		AShamanVehicle* Balloon = AShamanVehicle::Launch(GetWorld(), TEXT("Balloon"), 0, Level, At, Home->GetActorRightVector());
+		if (!Balloon) continue;
+		if (Level == 1) Middle = At;
+		for (int32 i = 0; i < Balloon->GetCapacity(); ++i)
+			if (AShamanUnitBase* U = SpawnUnit(UnitClass, i < 1 ? FName(TEXT("FireWarrior")) : ActiveData->WarriorUnitId, 0, FTransform(FShamanSpace::UprightRotation(this, At, Home->GetActorForwardVector()), At + FShamanSpace::GetUp(this, At) * (200.f + 200.f * i))))
+				if (U->EnterVehicle(Balloon)) U->SetVehicleOrder(Balloon);
+		if (Level < 2) Balloon->SailTo(At, true);
+	}
+	PC->SetControlMode(EShamanControlMode::RTS);
+	if (AShamanRTSCamera* Camera = PC->GetRTSCamera()) Camera->FocusOn(Middle);
+	if (!bFilm) return;
+	GetWorldTimerManager().SetTimer(FilmShutter, FTimerDelegate::CreateLambda([]() { FScreenshotRequest::RequestScreenshot(TEXT("Village_00.png"), true, false); }), 7.f, false);
+	GetWorldTimerManager().SetTimer(FilmTimer, FTimerDelegate::CreateWeakLambda(this, [this]() { UKismetSystemLibrary::QuitGame(this, nullptr, EQuitPreference::Quit, false); }), 9.f, false);
+}
+
 void AShamanPlanetGameMode::ShamanShowMonument(bool bFilm)
 {
 	AShamanPlayerController* PC = Cast<AShamanPlayerController>(GetWorld()->GetFirstPlayerController());

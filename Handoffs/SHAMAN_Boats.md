@@ -1,6 +1,6 @@
 # SHAMAN: boats (buildings, milestone E1)
 
-Branch `feature/ground-bundles`, on top of incense (`SHAMAN_Incense.md`). Balloons are the next milestone (E2).
+Branch `feature/ground-bundles`, on top of incense (`SHAMAN_Incense.md`). Balloons (E2) build on it: `SHAMAN_Balloons.md`.
 
 ## How it works
 1. **Build a Boat Hut** (5 wood). Water deep enough for boats must lie within 12 m of it, or the footprint is red.
@@ -53,7 +53,7 @@ On seed 1337 the water nearest to the start is a lake. The first bigger sea is a
 - Tornado, fire rocks and volcano bombs against boats: the code is in, no test covers them.
 
 ## For programmers
-- `AShamanVehicle` (`Vehicles/`) is one actor for every kind and tribe; kinds are rows (`FVehicleRow`), so a balloon is to be a row plus what flying needs.
+- `AShamanVehicle` (`Vehicles/`) is one actor for every kind and tribe; kinds are rows (`FVehicleRow`), so a balloon is a row plus what flying needs (`SHAMAN_Balloons.md`).
 - Ways over water: `FShamanSurfaceNavigation::Water(Draught)`, the same A* grid as on land, one grid per draught.
 - Aboard: `AShamanUnitBase::EnterVehicle` / `LeaveVehicle`, order `EFollowerOrder::BoardVehicle`. A passenger with any other order gets off as soon as the boat lies still at a shore.
 - The hut's order goes the way of an upgrade (`ABuildingActor::OrderVehicle`, `GetActiveUpgrade`).

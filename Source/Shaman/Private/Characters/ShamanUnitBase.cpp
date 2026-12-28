@@ -450,6 +450,7 @@ bool AShamanUnitBase::EnterVehicle(AShamanVehicle* InVehicle)
 	if (Old) Old->RemovePassenger(this);
 	Vehicle = InVehicle;
 	bAboard = true;
+	FallShare = 0.f;
 	if (!InVehicle->AddPassenger(this)) { bAboard = false; if (Old) GetCharacterMovement()->SetMovementMode(MOVE_Falling); return false; }
 	if (AController* C = GetController()) C->StopMovement();
 	GetCharacterMovement()->StopMovementImmediately();
@@ -467,6 +468,7 @@ void AShamanUnitBase::LeaveVehicle(const FVector* Ashore)
 	HitReaction->SteadyBelow = Row.SteadyBelow;
 	if (!V) return;
 	V->RemovePassenger(this);
+	if (!Ashore) FallShare = V->GetFallShare();
 	if (!IsAlive() || IsRagdolling()) return;
 	FVector Where = Ashore ? *Ashore : GetActorLocation(), Ground;
 	const FVector Up = FShamanSpace::GetUp(this, Where);
@@ -487,6 +489,7 @@ void AShamanUnitBase::RideAt(const FVector& Stand)
 	if (bThrown || bElsewhere)
 	{
 		bAboard = false; // the vehicle finds out
+		if (bThrown) FallShare = V->GetFallShare();
 		HitReaction->SteadyBelow = Row.SteadyBelow;
 		if (!bThrown) GetCharacterMovement()->SetMovementMode(MOVE_Falling);
 		return;
@@ -496,10 +499,31 @@ void AShamanUnitBase::RideAt(const FVector& Stand)
 	SetActorRotation(FShamanSpace::UprightRotation(this, GetActorLocation(), bFighting ? GetActorForwardVector() : V->GetActorForwardVector()));
 }
 
+bool AShamanUnitBase::IsAirborne() const
+{
+	const AShamanVehicle* V = GetVehicle();
+	return V && V->IsAirborne();
+}
+
+void AShamanUnitBase::AdvanceFall()
+{
+	if (FallShare <= 0.f || bAboard) return;
+	const UShamanTerrainSubsystem* T = UShamanTerrainSubsystem::Get(this);
+	if (!T || !T->IsPlanetActive()) { FallShare = 0.f; return; }
+	const FVector Body = GetBodyLocation();
+	const float Feet = T->GetPlanetFrame().GetAltitude(Body) - (IsRagdolling() ? 30.f : GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+	if (Feet - FMath::Max(T->GetTerrainHeight(Body), T->GetPlanetSettings().SeaLevelOffset) > 60.f) return;
+	const float Lost = Health->MaxHealth * FallShare;
+	FallShare = 0.f;
+	if (T->IsDrowningDepth(T->GetSurfaceLocation(T->GetPlanetFrame().GetDirection(Body)))) return; // the sea is soft, and deadly enough
+	UE_LOG(LogShaman, Log, TEXT("[Balloon] %s falls: %.0f damage."), *GetName(), Lost);
+	Health->ApplyDamage(Lost, nullptr, nullptr);
+}
+
 bool AShamanUnitBase::IsOutOfReachAboard(const AActor* Other) const
 {
 	const AShamanUnitBase* U = Cast<AShamanUnitBase>(Other);
-	return U && U->GetVehicle() && !HasRangedAttack() && !IsShaman() && !AShamanVehicle::AreHandToHand(this, U);
+	return U && U->GetVehicle() && (!U->GetVehicle()->Flies() || U->IsAirborne()) && !HasRangedAttack() && !IsShaman() && !AShamanVehicle::AreHandToHand(this, U);
 }
 
 AActor* AShamanUnitBase::ResolveAttackTarget()
@@ -627,7 +651,7 @@ bool AShamanUnitBase::IsBuildingInReach(const ABuildingActor* Building) const
 
 bool AShamanUnitBase::TryAttackBuilding(ABuildingActor* Building)
 {
-	if (!CanDamageBuilding(Building) || IsInsideBuilding() || !IsBuildingInReach(Building)) return false;
+	if (!CanDamageBuilding(Building) || IsInsideBuilding() || !IsBuildingInReach(Building) || (IsAirborne() && !HasRangedAttack())) return false;
 	const FVector To = Building->GetActorLocation() - GetActorLocation();
 	if (HasRangedAttack())
 	{
@@ -669,6 +693,7 @@ bool AShamanUnitBase::TryMeleeAttack(AActor* Target)
 	const FVector To = Target->GetActorLocation() - GetActorLocation();
 	if (FShamanSpace::HorizontalDistance(this, GetActorLocation(), Target->GetActorLocation()) > GetMeleeReach(Target)
 		&& !AShamanVehicle::AreHandToHand(this, Cast<AShamanUnitBase>(Target))) return false; // on a deck they get at each other
+	if (const AShamanUnitBase* Other = Cast<AShamanUnitBase>(Target); (IsAirborne() || (Other && Other->IsAirborne())) && !AShamanVehicle::AreHandToHand(this, Other)) return false; // one of them is up in the air
 
 	LastMeleeTime = GetWorld()->GetTimeSeconds();
 	SetActorRotation(FShamanSpace::UprightRotation(this, GetActorLocation(), To));
@@ -698,13 +723,16 @@ AActor* AShamanUnitBase::FindRangedTarget() const
 {
 	TArray<FOverlapResult> Hits;
 	GetWorld()->OverlapMultiByObjectType(Hits, GetActorLocation(), FQuat::Identity, FCollisionObjectQueryParams(ECC_Pawn),
-		FCollisionShape::MakeSphere(GetRangedReach() + (GetTower() ? 1000.f : 0.f))); // up a tower the ground is farther off; the check below is along the ground
+		FCollisionShape::MakeSphere(GetRangedReach() + 1000.f)); // up a tower the ground is farther off, and a balloon is above; the check below is along the ground
+	const bool bHigh = GetTower() || IsAirborne();
 	AActor* Best = nullptr;
 	float BestD = TNumericLimits<float>::Max();
 	for (const FOverlapResult& H : Hits)
 	{
 		AActor* A = H.GetActor();
 		if (!A || A == this || !FShamanTargetRules::CanTarget(this, A, ESpellTargetFilter::EnemiesOnly, false) || IsAtPeaceWith(A)) continue;
+		const AShamanUnitBase* Other = Cast<AShamanUnitBase>(A);
+		if (!bHigh && !(Other && Other->IsAirborne()) && FVector::Dist(GetActorLocation(), A->GetActorLocation()) > GetRangedReach() + 100.f) continue; // up or down a cliff
 		const float D = FShamanSpace::HorizontalDistance(this, GetActorLocation(), A->GetActorLocation());
 		if (D <= GetRangedReach() && D < BestD) { BestD = D; Best = A; }
 	}
@@ -1128,6 +1156,7 @@ void AShamanUnitBase::Tick(float DeltaSeconds)
 	Health->AdvanceRegen(DeltaSeconds, Regen);
 	if (IsInsideBuilding()) return; // hidden in a building: no water, no hazards
 	AdvanceBurning(DeltaSeconds);
+	AdvanceFall();
 	if (!IsAlive()) return;
 	UpdateWater(DeltaSeconds);
 }

@@ -711,7 +711,7 @@ void AShamanHUD::DrawConstructionOverlay(const AShamanPlayerController* PC, floa
 	{
 		const FVehicleLevel* Next = Over->GetVehicleLevel();
 		if (Next && Over->CanOrderVehicle())
-			DrawLine(FString::Printf(TEXT("V: build a level %d boat for %s, carries %d"), Over->GetHouseLevel() + 1, *Next->Cost.ToString(), Next->Capacity), MouseX, MouseY + 44.f * UI, FLinearColor(0.6f, 0.9f, 1.f), 0.75f * UI, true);
+			DrawLine(FString::Printf(TEXT("V: build a level %d %s for %s, carries %d"), Over->GetHouseLevel() + 1, *Over->GetRow().BuildsVehicleId.ToString().ToLower(), *Next->Cost.ToString(), Next->Capacity), MouseX, MouseY + 44.f * UI, FLinearColor(0.6f, 0.9f, 1.f), 0.75f * UI, true);
 		else if (Next) DrawLine(TEXT("Del: call it off"), MouseX, MouseY + 26.f * UI, FLinearColor(1.f, 0.9f, 0.55f), 0.75f * UI, true);
 	}
 	// Boats: how they are and who is aboard; under the mouse also what a click does.
@@ -724,7 +724,7 @@ void AShamanHUD::DrawConstructionOverlay(const AShamanPlayerController* PC, floa
 		DrawOver(*It, It->GetHealth() / It->GetMaxHealth(), bEnemy ? FLinearColor(0.9f, 0.25f, 0.2f) : Aboard > 0 ? FLinearColor(0.35f, 0.7f, 1.f) : FLinearColor(0.7f, 0.7f, 0.65f),
 			FString::Printf(TEXT("%s  %d / %d%s"), *It->GetDisplayName().ToString(), Aboard, It->GetCapacity(), It->GetGrapple() ? TEXT("  BOARDED") : TEXT("")));
 		if (*It == OverBoat && PlayerOwner->GetMousePosition(MouseX, MouseY))
-			DrawLine(bEnemy ? TEXT("Right-click with your boat's crew to attack (Shift: board it)") : TEXT("Right-click to go aboard"), MouseX, MouseY + 26.f * UI, FLinearColor(0.6f, 0.9f, 1.f), 0.75f * UI, true);
+			DrawLine(bEnemy ? (It->Flies() ? TEXT("Right-click with the crew of a boat or balloon to follow it") : TEXT("Right-click with your boat's crew to attack (Shift: board it)")) : TEXT("Right-click to go aboard"), MouseX, MouseY + 26.f * UI, FLinearColor(0.6f, 0.9f, 1.f), 0.75f * UI, true);
 	}
 
 	const AMonumentActor* Monument = PC && !Over ? PC->GetHoveredMonument() : nullptr;
@@ -780,7 +780,7 @@ void AShamanHUD::DrawConstructionOverlay(const AShamanPlayerController* PC, floa
 				: ManaLeft > 0.f ? FString::Printf(TEXT("%d%%, %.0f mana to go"), FMath::RoundToInt(B->GetRenovationProgress01() * 100.f), ManaLeft)
 				: FString::Printf(TEXT("%d%%"), FMath::RoundToInt(B->GetRenovationProgress01() * 100.f));
 			DrawBar(S.X - W * 0.5f, S.Y, W, H, B->GetRenovationProgress01(), FLinearColor(0.95f, 0.75f, 0.3f),
-				B->IsVehicleOrdered() ? FString::Printf(TEXT("%s, a boat: %s  (%d)"), *B->GetRow().DisplayName.ToString(), *How, B->GetBuilderCount())
+				B->IsVehicleOrdered() ? FString::Printf(TEXT("%s, a %s: %s  (%d)"), *B->GetRow().DisplayName.ToString(), *B->GetRow().BuildsVehicleId.ToString().ToLower(), *How, B->GetBuilderCount())
 				: FString::Printf(TEXT("%s to level %d: %s  (%d)"), *B->GetRow().DisplayName.ToString(), B->GetHouseLevel() + 2, *How, B->GetBuilderCount()));
 		}
 		else if (bLivedIn)

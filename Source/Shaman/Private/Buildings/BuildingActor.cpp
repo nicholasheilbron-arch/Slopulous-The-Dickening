@@ -853,8 +853,8 @@ void ABuildingActor::TryFinishUpgrade()
 		const FVehicleRow* Vehicle = AShamanVehicle::FindRow(this, Row.BuildsVehicleId);
 		if (!Vehicle || !AShamanVehicle::FindLaunchSpot(this, *Vehicle, GetActorLocation(), Row.ShoreReach + 800.f, Water))
 		{
-			// Land where the water was, or too many boats there: it waits, all but finished.
-			if (!bNoWaterLogged) UE_LOG(LogShaman, Log, TEXT("[Boat] %s: no free water to launch it on."), *GetName());
+			// Land where the water was, no free ground for a balloon, or too many there: it waits, all but finished.
+			if (!bNoWaterLogged) UE_LOG(LogShaman, Log, TEXT("[Boat] %s: no free place to put it."), *GetName());
 			bNoWaterLogged = true;
 			return;
 		}
@@ -867,7 +867,7 @@ void ABuildingActor::TryFinishUpgrade()
 		LeftTheJob.Reset();
 		GetWorldTimerManager().ClearTimer(SiteTimer);
 		AShamanVehicle::Launch(GetWorld(), Row.BuildsVehicleId, TribeId, HouseLevel, Water, FShamanSpace::HorizontalDirection(this, GetActorLocation(), Water));
-		UE_LOG(LogShaman, Log, TEXT("[Boat] %s: finished and on the water."), *GetName());
+		UE_LOG(LogShaman, Log, TEXT("[Boat] %s: finished."), *GetName());
 		return;
 	}
 	const float HealthBefore = GetMaxHealth();

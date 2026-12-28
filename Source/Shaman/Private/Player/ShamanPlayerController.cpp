@@ -805,7 +805,11 @@ void AShamanPlayerController::OnCommandPressed()
 	}
 	// Whatever else is meant on land: those aboard sail there first.
 	FVector Under;
-	if (GetGroundUnderScreen(Mouse, Under)) SailWith(Units, Under);
+	if (GetGroundUnderScreen(Mouse, Under))
+	{
+		if ((IsInputKeyDown(EKeys::LeftShift) || IsInputKeyDown(EKeys::RightShift)) && CommandHover(Units, Under) > 0) return;
+		SailWith(Units, Under);
+	}
 
 	// Right-click on the player's Shaman: the selected Braves guard her.
 	TArray<FShamanScreenCandidate> Candidates;
@@ -1061,7 +1065,8 @@ void AShamanPlayerController::UpdateShamanMove()
 		bShamanGoesAshore = false;
 		const FVector Goal = ShamanMoveGoal;
 		const TWeakObjectPtr<AMonumentActor> Worship = ShamanWorshipGoal;
-		if (Boat->Disembark(S, &Goal)) { StartShamanMove(Goal); ShamanWorshipGoal = Worship; }
+		const auto Next = ShamanBoatGoal;
+		if (Boat->Disembark(S, &Goal)) { StartShamanMove(Goal); ShamanWorshipGoal = Worship; ShamanBoatGoal = Next; }
 		return;
 	}
 	if (ShamanPath.Num() == 0) return;
@@ -1689,6 +1694,22 @@ int32 AShamanPlayerController::SailWith(const TArray<AShamanUnitBase*>& Units, c
 	return Sailing;
 }
 
+int32 AShamanPlayerController::CommandHover(const TArray<AShamanUnitBase*>& Units, const FVector& Where)
+{
+	RefreshPlayerTribe();
+	TArray<AShamanVehicle*> Going;
+	for (AShamanUnitBase* U : Units)
+	{
+		AShamanVehicle* Balloon = FShamanSelectionRules::IsSelectable(U, GetPlayerTribe()) ? U->GetVehicle() : nullptr;
+		if (!Balloon || !Balloon->Flies() || Balloon->GetTribeId() != GetPlayerTribe()) continue;
+		if (!Going.Contains(Balloon) && Balloon->SailTo(Where, true)) Going.Add(Balloon);
+		if (U->IsShaman()) StopShamanMove(TEXT("flies"));
+		else if (TakeBravesForOrder({ U }).Num() > 0) U->SetVehicleOrder(Balloon);
+	}
+	if (Going.Num() > 0) MarkCommand(Where, false);
+	return Going.Num();
+}
+
 int32 AShamanPlayerController::CommandBoard(const TArray<AShamanUnitBase*>& Units, AShamanVehicle* Boat)
 {
 	RefreshPlayerTribe();
@@ -1705,7 +1726,17 @@ int32 AShamanPlayerController::CommandBoard(const TArray<AShamanUnitBase*>& Unit
 			if (U->IsShaman()) StopShamanMove(TEXT("stays aboard"));
 			else if (TakeBravesForOrder({ U }).Num() > 0) U->SetVehicleOrder(Boat);
 		}
-		else if (AShamanVehicle* Other = U->GetVehicle())
+		else if (AShamanVehicle* Other = U->GetVehicle(); Other && (Other->Flies() || Boat->Flies())) // comes down or puts in near it, and they walk over
+		{
+			FVector Beside = At;
+			Boat->FindLanding(Beside); // the shore, for a boat
+			if (!Other->SailTo(Beside)) continue;
+			if (Boat->IsAirborne() && Boat->GetCrew().Num() > 0) Boat->SailTo(At);
+			if (U->IsShaman()) { StartShamanMove(Beside); ShamanBoatGoal = Boat; }
+			else if (TakeBravesForOrder({ U }).Num() > 0) U->SetVehicleOrder(Boat);
+			++Ordered;
+		}
+		else if (Other)
 		{
 			if (Other->GetTarget() == Boat || Other->Attack(Boat, EVehicleOrder::Board)) ++Ordered; // they take it from theirs
 		}
@@ -1757,7 +1788,7 @@ int32 AShamanPlayerController::CommandAttackVehicle(const TArray<AShamanUnitBase
 		}
 	int32 Going = 0;
 	for (AShamanVehicle* B : Boats)
-		Going += B->Attack(Enemy, bBoard && B->GetStats().bCanBoard ? EVehicleOrder::Board : B->GetUsualAttack(Enemy)) ? 1 : 0;
+		Going += B->Attack(Enemy, bBoard && B->CanBoard(Enemy) ? EVehicleOrder::Board : B->GetUsualAttack(Enemy)) ? 1 : 0;
 	if (Going > 0) MarkCommand(Enemy->GetActorLocation(), false);
 	return Going;
 }

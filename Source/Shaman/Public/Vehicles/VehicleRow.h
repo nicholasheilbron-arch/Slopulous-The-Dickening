@@ -31,7 +31,13 @@ struct SHAMAN_API FVehicleRow : public FTableRowBase
 	GENERATED_BODY()
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FText DisplayName;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly) FText Description;
-	/** It needs water this deep under it. */
+	/** Above 0 it flies, this high over the ground or the sea, and lands on dry ground. 0 = a boat. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float FlyHeight = 0.f;
+	/** uu per second, up and down. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="1")) float ClimbSpeed = 300.f;
+	/** Share of full health lost by whoever falls from its full height. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0", ClampMax="1")) float FallDamage = 0.f;
+	/** Boats: it needs water this deep under it. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="1")) float Draught = 60.f;
 	/** Units get on and off over this distance between it and dry ground. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta=(ClampMin="0")) float LandingReach = 700.f;

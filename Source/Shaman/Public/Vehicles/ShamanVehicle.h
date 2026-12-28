@@ -21,9 +21,10 @@ enum class EVehicleOrder : uint8
 };
 
 /**
- * A vehicle run by its FVehicleRow (boats so far, planets only). It floats at sea level and moves only while somebody of its
- * tribe is aboard. Whoever is aboard stands on its deck (AShamanUnitBase::EnterVehicle), like a unit up a guard tower: it can
- * throw, cast and preach but not walk. An empty one can be taken by any tribe. At 0 health it sinks, and those aboard drown.
+ * A vehicle run by its FVehicleRow, planets only. A boat floats at sea level; a balloon (FlyHeight above 0) flies over land and sea
+ * and lands on dry ground, where people get on and off. It moves only while somebody of its tribe is aboard. Whoever is aboard stands on its deck (AShamanUnitBase::EnterVehicle), like a unit up a guard tower: it can
+ * throw, cast and preach but not walk. An empty one can be taken by any tribe. At 0 health it sinks and those aboard
+ * drown, or it comes down and they fall.
  */
 UCLASS()
 class SHAMAN_API AShamanVehicle : public AActor, public ITribeOwned, public IShamanInteractable, public IShamanDamageReceiver, public IShamanSaveable
@@ -46,7 +47,7 @@ public:
 	static const FVehicleRow* FindRow(const UObject* Ctx, FName Id);
 	/** Puts a new one on the water. Null without such a row or a planet. */
 	static AShamanVehicle* Launch(UWorld* World, FName Id, int32 Tribe, int32 Level, const FVector& Where, const FVector& Facing);
-	/** Free water of the open sea, deep enough, within Within of Near. */
+	/** Free water of the open sea, deep enough, within Within of Near. For one that flies: dry ground to stand on. */
 	static bool FindLaunchSpot(const UObject* Ctx, const FVehicleRow& Row, const FVector& Near, float Within, FVector& Out);
 
 	const FVehicleRow& GetRow() const { return Row; }
@@ -57,6 +58,15 @@ public:
 	float GetMaxHealth() const { return GetStats().MaxHealth; }
 	float GetLength() const;
 	static constexpr float Beam = 190.f;
+
+	// ---- In the air ----
+	bool Flies() const { return Row.FlyHeight > 0.f; }
+	/** Of its bottom over the ground or the sea. 0 for boats. */
+	float GetHeight() const;
+	/** Too high for swords, and for what lies or burns on the ground. */
+	/** Share of full health that whoever falls out now will lose. */
+	float GetFallShare() const { return IsAirborne() ? Row.FallDamage * FMath::Min(1.f, GetHeight() / Row.FlyHeight) : 0.f; }
+	bool IsAirborne() const { return Flies() && GetHeight() > 150.f; }
 
 	// ---- Who is aboard ----
 	/** Everybody alive aboard, whatever their tribe. */
@@ -74,7 +84,7 @@ public:
 	bool FindLanding(FVector& Out, const FVector* Towards = nullptr) const;
 	/** Unit, on land, is near enough to come aboard. */
 	bool IsInBoardingReach(const AShamanUnitBase* Unit) const;
-	/** Unit steps ashore. False out at sea. */
+	/** Unit steps ashore. False out at sea. One that hovers begins to land. */
 	bool Disembark(AShamanUnitBase* Unit, const FVector* Towards = nullptr);
 	/** An enemy on this deck, or on that of the vessel alongside, for Unit to fight. */
 	AShamanUnitBase* FindDeckEnemy(const AShamanUnitBase* Unit) const;
@@ -82,8 +92,11 @@ public:
 	static bool AreHandToHand(const AShamanUnitBase* A, const AShamanUnitBase* B);
 
 	// ---- Orders ----
-	/** As near to Goal as the water goes; for a goal on land to the shore nearest to it. False: nobody to sail it, or no way. */
-	bool SailTo(const FVector& Goal);
+	/** One that flies: lands on the free ground nearest to Goal, or stays in the air over it (bHover, or over the sea).
+	 *  Boats: as near to Goal as the water goes; for a goal on land to the shore nearest to it. False: nobody to sail it, or no way. */
+	bool SailTo(const FVector& Goal, bool bHover = false);
+	/** It could go alongside Other and take it. */
+	bool CanBoard(const AShamanVehicle* Other) const { return Other && GetStats().bCanBoard && !Flies() && !Other->Flies(); }
 	/** Board, Ram or Follow. False if it can't do that, or not to Target. */
 	bool Attack(AShamanVehicle* Target, EVehicleOrder How);
 	/** What it does to an enemy vessel when not told how: ram, else board, else follow. An empty one is simply taken. */
@@ -100,8 +113,9 @@ public:
 
 	/** Returns the damage taken. */
 	float ApplyVehicleDamage(float Amount, AActor* Causer);
-	/** Damage to every vessel whose hull is within Range of Where. Amount gets the distance to the hull. */
-	static void HurtNear(const UObject* Ctx, const FVector& Where, float Range, AActor* Causer, TFunctionRef<float(const AShamanVehicle&, float)> Amount);
+	/** Damage to every vessel whose hull is within Range of Where. Amount gets the distance to the hull. For one in the air height
+	 *  counts too, unless bAnyHeight (a tornado). */
+	static void HurtNear(const UObject* Ctx, const FVector& Where, float Range, AActor* Causer, TFunctionRef<float(const AShamanVehicle&, float)> Amount, bool bAnyHeight = false);
 	/** From Where to its hull, along the ground. */
 	float DistanceToHull(const FVector& Where) const;
 
@@ -122,6 +136,14 @@ protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	void BuildLook();
+	void BuildBalloon();
+	void Fly(float Dt);
+	/** Altitude of the ground or the sea at Where. */
+	float SurfaceAt(const FVector& Where) const;
+	/** Dry, level, free ground for one that flies, nearest to Near. */
+	static bool FindGround(const UObject* Ctx, const FVector& Near, float Within, const AShamanVehicle* Except, FVector& Out);
+	static bool IsGroundFree(const UObject* Ctx, const FVector& Where, const AShamanVehicle* Except);
+	void KeepApart(float Dt);
 	void RefreshColour();
 	/** Lets go of whoever died, was thrown off or was taken elsewhere, and hands it over when only others are left aboard. */
 	void CheckCrew();
@@ -154,6 +176,16 @@ protected:
 	TWeakObjectPtr<AShamanVehicle> Target;
 	TWeakObjectPtr<AShamanVehicle> Grapple;
 	bool bLeadsGrapple = false;
+	// One that flies.
+	float Altitude = 0.f;
+	/** Its voyage ends on the ground. */
+	bool bLands = false;
+	bool bGroundFree = false;
+	double GroundTime = -10.0;
+	/** The last wide search for ground: it is not repeated at every thought. */
+	double SearchTime = -10.0;
+	/** An empty one over the sea drifts there. */
+	FVector DriftTo = FVector::ZeroVector;
 	/** After a hit it backs off for this long before it comes again. */
 	float BackOff = 0.f;
 	/** Pushed along by a hit. */

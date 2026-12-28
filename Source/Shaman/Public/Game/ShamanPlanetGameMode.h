@@ -95,6 +95,8 @@ public:
 	UFUNCTION(Exec) void ShamanShowMonument(bool bFilm = false);
 	/** Testing: at the shore nearest to the player's circle, a full boat of level Mine for the player and an enemy one of level Theirs
 	 *  out at sea (it only defends itself). The camera goes there. bFilm: they fight; takes a picture (Village_00.png) and quits. */
+	/** Balloons of yours, level 1 to 3, near your circle: the first two in the air with a crew, the blimp on the ground. bFilm: takes a picture and quits. */
+	UFUNCTION(Exec) void ShamanShowBalloons(bool bFilm = false);
 	UFUNCTION(Exec) void ShamanShowBoats(int32 Mine = 3, int32 Theirs = 2, bool bFilm = false);
 	/** Films that raid as the player sees it in RTS mode, with the HUD: a screenshot every EverySeconds of game time, looking at
 	 *  what the raiders are after. The game ends after Shots of them. Tools/film_enemy_village.ps1 -Raid runs it. */

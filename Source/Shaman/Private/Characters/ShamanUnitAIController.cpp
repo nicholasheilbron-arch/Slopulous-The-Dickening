@@ -564,7 +564,7 @@ void AShamanUnitAIController::Engage(AShamanUnitBase* U, AActor* T)
 		MoveToward(T->GetActorLocation(), Row.PreachRadius * 0.6f);
 		return;
 	}
-	if (Dist <= Reach)
+	if (Dist <= Reach && !(TU && TU->IsAirborne())) // under a balloon: throws, if it can
 	{
 		StopMovement();
 		LastMoveGoal = FVector(FLT_MAX);
